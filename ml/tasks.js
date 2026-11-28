@@ -8,7 +8,7 @@
 import { Vector3, Quaternion } from 'three';
 import { rateLimits } from '../src/ml/rates.js';
 import {
-  Strip, climbProfile, takeoffTarget, glideHeight, landingTarget, taxiTarget, TAXI_SPEED, GLIDE, LIGHT_WIND,
+  Strip, climbProfile, takeoffTarget, glideHeight, landingTarget, taxiTarget, TAXI_SPEED, GLIDE, LIGHT_WIND, easeTakeoff, hasNoseWheel,
 } from '../src/ml/guidance.js';
 
 const deg = Math.PI / 180;
@@ -46,6 +46,11 @@ function scraping(ac) {
 // From standing at the start of the strip (or in the pilot's hand, for a
 // hand-launched model) to 35 m up the climb-out, straight along the strip.
 const takeoff = {
+  // The throttle opened smoothly (src/ml/guidance.js easeTakeoff), as the AI
+  // flyers do in the game.
+  adjust(env, ctl) {
+    easeTakeoff(env.ac, env.t, env.vCruise, env.noseWheel ??= hasNoseWheel(env.def), ctl);
+  },
   reset(env, rng) {
     const ac = env.ac;
     const strip = (env.strip = randomStrip(env, rng));

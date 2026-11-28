@@ -261,6 +261,9 @@ export class FlightEnv {
     const ac = this.ac;
     const dtc = 1 / this.controlHz;
     toControls(a, this.ctl);
+    // (A task can temper the network's commands, as the game does: the
+    // take-off's throttle ramp.)
+    this.impl?.adjust?.(this, this.ctl);
     Object.assign(ac.controls, this.ctl);
     ac.update(dtc, this.substep);
     this.t += dtc;

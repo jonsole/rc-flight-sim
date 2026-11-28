@@ -88,6 +88,30 @@ export function takeoffTarget(ac, strip, groundY, vCruise, out) {
   return out;
 }
 
+/**
+ * Opening the throttle on the take-off roll as a pilot does: from a fifth
+ * to full over THROTTLE_RAMP seconds, sooner as the speed builds, carrying on
+ * smoothly once off the ground. And a nose-wheel model gets no down elevator
+ * while rolling slowly (pushing the nose wheel into the grass tipped the
+ * AeroScout onto its nose). Applied to the controls the take-off network asks
+ * for, in training (ml/tasks.js) and in the game (src/ml/aiPilot.js).
+ * `t`: seconds since the take-off began.
+ */
+export const THROTTLE_RAMP = 3;
+export function easeTakeoff(ac, t, vCruise, noseWheel, c = ac.controls) {
+  const gs = Math.hypot(ac.velocity.x, ac.velocity.z);
+  const byTime = 0.2 + (0.8 * t) / THROTTLE_RAMP;
+  const bySpeed = 0.2 + (0.8 * gs) / vCruise;
+  c.throttle = Math.min(c.throttle, Math.max(byTime, bySpeed), 1);
+  if (noseWheel && ac.onGround && gs < 0.5 * vCruise) c.pitch = Math.max(c.pitch, 0);
+  return c;
+}
+
+/** Does the model sit on a nose wheel (a steerable wheel ahead of the CG on the centreline)? */
+export function hasNoseWheel(def) {
+  return def.contacts.some((c) => c.type === 'wheel' && c.pos[0] > 0 && Math.abs(c.pos[2]) < 0.01);
+}
+
 export const GLIDE = (7 * Math.PI) / 180; // approach angle
 
 /** Height above the strip of the glide path at `s` along it (0 past the aim point). */

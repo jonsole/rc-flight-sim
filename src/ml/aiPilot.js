@@ -25,7 +25,7 @@ import { Policy, toControls } from './policy.js';
 import { observe, OBS_NAMES, OBS_SIZE, resolveInputs, selectInputs } from './observe.js';
 import { rateLimits, RateController } from './rates.js';
 import {
-  takeoffTarget, landingTarget, taxiTarget, glideHeight, ManeuverRunner, maneuversFor, MANEUVERS,
+  takeoffTarget, landingTarget, taxiTarget, glideHeight, ManeuverRunner, maneuversFor, MANEUVERS, easeTakeoff, hasNoseWheel,
 } from './guidance.js';
 
 const CONTROL_DT = 1 / 50; // the policies are trained at 50 Hz
@@ -144,7 +144,7 @@ export class AiPilot {
     // hand-launched), it's carried out to the start and back to the pits.
     this.canCircuit = !!(this.skills.takeoff && this.skills.land);
     this.carried = this.hand || !this.skills.taxi;
-    this.noseWheel = def.contacts.some((c) => c.type === 'wheel' && c.pos[0] > 0 && Math.abs(c.pos[2]) < 0.01);
+    this.noseWheel = hasNoseWheel(def);
     this.full = new Float64Array(OBS_SIZE);
     this.act = new Float64Array(4);
     this.prev = new Float64Array(4);
@@ -849,27 +849,6 @@ export class AiPilot {
     return Math.atan2(f.x * d.z - f.z * d.x, f.x * d.x + f.z * d.z);
   }
 
-  /**
-   * Opening the throttle on the take-off roll as a pilot does: smoothly,
-   * from 30% to full over about 1.5 s, faster as the speed builds (the
-   * networks went straight to full).
-   */
-  #easeThrottle() {
-    const ac = this.ac;
-    // (Carrying on smoothly once off the ground: jumping to full power just
-    // after a slow lift-off rolled the Highlander over.)
-    const gs = Math.hypot(ac.velocity.x, ac.velocity.z);
-    const byTime = 0.3 + 0.5 * this.legT;
-    const bySpeed = 0.3 + (0.7 * gs) / this.vCruise;
-    const c = ac.controls;
-    c.throttle = Math.min(c.throttle, Math.max(byTime, bySpeed), 1);
-    // A nose-wheel model rolling slowly on grass: no down elevator (it was
-    // pushing the nose wheel in and the AeroScout tipped onto its nose), as
-    // a pilot holds a little back stick to keep the nose wheel light. (Not a
-    // tail-dragger: held back, the Highlander turned over.)
-    if (this.noseWheel && ac.onGround && gs < 0.5 * this.vCruise) c.pitch = Math.max(c.pitch, 0);
-  }
-
   /** Sticks central, motor off (parked, waiting). */
   #hold() {
     Object.assign(this.ac.controls, { roll: 0, pitch: 0, yaw: 0, throttle: 0 });
@@ -917,7 +896,7 @@ export class AiPilot {
         skill.act(this.full, this.act);
         this.prev.set(this.act);
         toControls(this.act, this.ac.controls);
-        if (this.phase === 'takeoff') this.#easeThrottle();
+        if (this.phase === 'takeoff') easeTakeoff(this.ac, this.legT, this.vCruise, this.noseWheel);
       }
     }
     this.ac.update(dt);
