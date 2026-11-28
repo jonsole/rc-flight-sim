@@ -29,8 +29,8 @@ import {
 } from './guidance.js';
 
 const CONTROL_DT = 1 / 50; // the policies are trained at 50 Hz
-// Sticks moved smoothly (off until every skill is retrained with it).
-const SMOOTH_STICKS = null;
+// Sticks moved smoothly, as a person's thumbs do (every skill is trained so).
+const SMOOTH_STICKS = HAND;
 const CARROT = 150; // m: how far ahead the "fly" target point is (as in training)
 const REACHED = 30; // m (horizontally) from a waypoint to go on to the next
 const RESPAWN = 4; // s after a crash before it's back

@@ -103,7 +103,7 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
       const at = ac.attitude();
       const agl = ac.position.y - ground.heightAt(ac.position.x, ac.position.z);
       const d = (r) => ((r * 180) / Math.PI).toFixed(0).padStart(4);
-      console.log(`${fmt(t)}  ${p.status.padEnd(22)} d ${dist.toFixed(0).padStart(4)}  s ${(strip?.along(ac.position) ?? 0).toFixed(0).padStart(4)} l ${(strip?.lateral(ac.position) ?? 0).toFixed(0).padStart(4)}  agl ${agl.toFixed(1).padStart(5)}  vy ${ac.velocity.y.toFixed(1).padStart(5)}  air ${ac.airspeed.toFixed(1).padStart(4)}  pitch ${d(at.pitch)} roll ${d(at.roll)}  thr ${ac.controls.throttle.toFixed(2)}  stall ${ac.wingStall.toFixed(2)}  target dy ${(p.target.y - ac.position.y).toFixed(0)} spd ${p.target.speed.toFixed(1)}`);
+      console.log(`${fmt(t)}  ${p.status.padEnd(22)} d ${dist.toFixed(0).padStart(4)}  s ${(strip?.along(ac.position) ?? 0).toFixed(0).padStart(4)} l ${(strip?.lateral(ac.position) ?? 0).toFixed(0).padStart(4)}  agl ${agl.toFixed(1).padStart(5)}  vy ${ac.velocity.y.toFixed(1).padStart(5)}  air ${ac.airspeed.toFixed(1).padStart(4)}  pitch ${d(at.pitch)} roll ${d(at.roll)}  thr ${ac.controls.throttle.toFixed(2)}  ail ${ac.controls.roll.toFixed(2)}/${(p.want?.roll ?? 0).toFixed(2)} ele ${ac.controls.pitch.toFixed(2)}/${(p.want?.pitch ?? 0).toFixed(2)}  stall ${ac.wingStall.toFixed(2)}  target dy ${(p.target.y - ac.position.y).toFixed(0)} spd ${p.target.speed.toFixed(1)}`);
     }
     if (p.status !== last[i]) {
       last[i] = p.status;

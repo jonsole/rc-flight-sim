@@ -66,6 +66,16 @@ Roll, pitch, yaw sticks (-1..1) and throttle (0..1), sent straight to the
 servos with flight assist off (no AS3X / SAFE), 50 times a second. On the
 EasyStar the roll stick works the rudder, as in the game.
 
+With `--hand` (every policy in `src/ml/policies/` is trained so, and the AI
+flyers in the game fly so) the sticks follow the network's wishes as a
+person's thumbs do, not instantly: a lag (0.15 s, throttle 0.3 s) and a top
+speed (full travel in a third of a second, throttle 0 to full in 1 s): `HAND`
+in `src/ml/policy.js`. Networks trained without it relied on very quick
+corrections and crashed with it (the Highlander took off 9 times in 100, the
+ShockCub landed once). Most came round warm-started from their old network
+in 80 generations; the ShockCub's landing learnt only to overshoot until
+trained in steps, `--hand-scale 0.4`, then `0.7`, then full, at `--lr 0.01`.
+
 ### Tasks and rewards
 
 | Task | Episode | Reward |
@@ -148,6 +158,8 @@ wrapped for Python over a pipe.
 | `--sigma` | 0.05 | Size of the random changes. |
 | `--lr` | 0.03 | Adam step size. |
 | `--l2` | 0.005 | Weight decay. |
+| `--hand` | | Sticks moved smoothly, as in the game (above). |
+| `--hand-scale` | 1 | With `--hand`: its lags times this and its speeds divided by it (under 1: quicker sticks, a gentler start). |
 | `--glide` | `7` | Landing approach angle in degrees, or a range (`7-13`). |
 | `--wind` | task's own | Strongest mean wind (m/s): 4 for the flying tasks, 8 take-off and landing, 6 taxi and aerobatics. |
 | `--control-hz` | 50 | Stick updates per second. |
@@ -253,4 +265,12 @@ on the aircraft and task the policy was trained for and prints height,
 heading and speed errors, crashes and waypoints. `--trace out.csv` writes
 every step of the first flight (position, attitude, target, sticks, reward
 and all the observations) for plotting. `--aircraft`, `--task`, `--seconds`,
-`--wind` and `--episodes` override.
+`--wind` and `--episodes` override. `--hand on` moves the sticks smoothly, as
+in the game (or `--hand tau,rate,throttleTau,throttleRate`, to try other
+values). Validation's 16 flights are few: before exporting, compare `best.json`
+and `latest.json` over 100 flights (`--episodes 100`); the Highlander's landing
+`best.json` landed 48 times in 100, `latest.json` 75.
+
+`ml/fly-day.js` (whole days of AI flyers at a field) uses the game's
+smoothing; `HAND=0` turns it off, `HAND=tau,rate[,throttleTau,throttleRate]`
+changes it.
