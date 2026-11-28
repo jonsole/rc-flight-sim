@@ -179,7 +179,8 @@ In the game `src/ml/aiPilot.js` plans the flight and picks the skill:
 
 - **With `takeoff` and `land`**: a day at the field. Parked in the pits on
   the far side of the strip from the pilots; taxi out (or, without `taxi`
-  or hand-launched, carried out) once the runway is free; take off; a
+  or hand-launched, carried out at walking pace to beside the strip, and
+  on to its start once the runway is free); take off; a
   circuit on the far side (crosswind, downwind 40 m out at 30 m, base);
   final from about 85 m out, following the centreline 2 m above the glide
   path until the landing skill takes over; land (or a low pass and round

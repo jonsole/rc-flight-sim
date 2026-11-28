@@ -619,7 +619,7 @@ export class Panel {
       btnRow('camera', 'Change camera'),
       btnRow('assist', 'Flight assist (cycle)')),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · G: flight assist · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

@@ -31,7 +31,10 @@ import {
 const CONTROL_DT = 1 / 50; // the policies are trained at 50 Hz
 const CARROT = 150; // m: how far ahead the "fly" target point is (as in training)
 const REACHED = 30; // m (horizontally) from a waypoint to go on to the next
-const RESPAWN = 4; // s after a crash (or a belly landing) before it's back
+const RESPAWN = 4; // s after a crash before it's back
+const WALK = 1.3; // m/s: carrying a model across the field
+const CARRY_H = 0.9; // m: the model's middle above the ground, carried
+const _yAxis = new Vector3(0, 1, 0);
 const MIN_AGL = 30; // m: when wandering, below this the target is raised
 const CIRCUIT = 30; // m: circuit height (low and close, as you'd fly one)
 const SIDE = 40; // m: downwind leg out from the centreline
@@ -358,9 +361,7 @@ export class AiPilot {
       this.ac.resetHandLaunch(p.x, p.z, s.heading);
     } else {
       const p = this.#parkingSpot();
-      // Facing the strip.
-      const h = Math.atan2(this.#side * s.right.z, -this.#side * s.right.x);
-      this.ac.resetOnGround(p.x, p.z, h);
+      this.ac.resetOnGround(p.x, p.z, this.#parkHeading());
     }
     this.ac.step(1e-6);
     this.phase = 'parked';
@@ -393,6 +394,106 @@ export class AiPilot {
   /** Now and then something aerobatic on the way down the far side, higher and a little further out. */
   #maybeAero() {
     return this.maneuvers.length && !this.lowBattery && this.rng() < 0.6 ? this.#pickManeuver() : null;
+  }
+
+  // --- Carried across the field (models that can't taxi, or got stuck) ------------
+  // Walked at WALK, held level at CARRY_H, nose first, turning to face the
+  // way it's set down over the last few metres; not flown (no physics).
+  // Nothing jumps from the pits to the strip and back.
+
+  /** Carry it along `pts` ({ x, z }), ending facing `heading`, then `then()`; `setDown`: lowered to the ground at the end. */
+  #carry(pts, heading, then, setDown = false) {
+    this.#hold();
+    const ac = this.ac;
+    this.carryPos = new Vector3(ac.position.x, ac.position.y, ac.position.z);
+    this.#goto('carry', { carryPts: pts, carryHeading: heading, carryThen: then, carrySetDown: setDown });
+  }
+
+  /** Out to beside the start of the strip, to wait there for it to be free, then on to the start. */
+  #carryOut() {
+    const strip = this.#strip;
+    const beside = this.#pt(strip.startS, strip.width / 2 + 4, 0);
+    this.#carry([beside], strip.heading, () => this.#goto('carryHold'));
+  }
+
+  /** Back to its place in the pits (in the pilot's hand at the start, for a hand-launched model). */
+  #carryHome() {
+    const s = this.field.strip;
+    if (this.hand) {
+      const p = s.point(s.startS, this.#side * 3);
+      this.#carry([p], s.heading, () => this.#park(), false);
+    } else {
+      const p = this.#parkingSpot();
+      this.#carry([p], this.#parkHeading(), () => this.#park(), true);
+    }
+  }
+
+  /** The model's middle above the ground, sitting on its wheels. */
+  get #sitH() {
+    const gear = this.def.contacts.filter((c) => c.type === 'wheel' || c.type === 'skid');
+    return gear.length ? -Math.min(...gear.map((c) => c.pos[1])) : 0.15;
+  }
+
+  /** One step of being carried (or held, waiting at the side of the strip). */
+  #carryStep(dt) {
+    const ac = this.ac;
+    const strip = this.#strip;
+    this.#hold();
+    ac.velocity.set(0, 0, 0);
+    ac.omega.set(0, 0, 0);
+    const held = this.hand ? this.def.handLaunch.height : CARRY_H;
+    if (this.phase === 'carryHold') {
+      // Beside the start: onto the strip once it's free.
+      if (this.#claim()) {
+        const p = strip.point(strip.startS, 0);
+        this.#carry([p], strip.heading, () => {
+          this.#fresh();
+          if (this.hand) this.ac.resetHandLaunch(p.x, p.z, strip.heading);
+          else this.ac.resetOnGround(p.x, p.z, strip.heading);
+          this.ac.step(1e-6);
+          this.#goto('takeoff');
+        }, !this.hand);
+      }
+      return;
+    }
+    const pts = this.carryPts;
+    const pos = this.carryPos;
+    const to = pts[0];
+    const dx = to.x - pos.x;
+    const dz = to.z - pos.z;
+    const d = Math.hypot(dx, dz);
+    const step = Math.min(d, WALK * dt);
+    if (d > 1e-6) {
+      pos.x += (dx / d) * step;
+      pos.z += (dz / d) * step;
+    }
+    const last = pts.length === 1;
+    const left = d - step;
+    // Facing the way it's walked, turning over the last 3 m to the way it's set down.
+    const walkYaw = d > 0.05 ? Math.atan2(-dz, dx) : this.carryYaw ?? this.carryHeading;
+    let yaw = walkYaw;
+    if (last && left < 3) {
+      const f = 1 - left / 3;
+      let dYaw = this.carryHeading - walkYaw;
+      dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+      yaw = walkYaw + dYaw * f;
+    }
+    this.carryYaw = yaw;
+    // Lowered to the ground over the last 2 m, if being set down.
+    const h = last && this.carrySetDown && left < 2 ? this.#sitH + (held - this.#sitH) * (left / 2) : held;
+    pos.y = this.groundY(pos.x, pos.z) + h;
+    ac.position.copy(pos);
+    ac.orientation.setFromAxisAngle(_yAxis, yaw);
+    if (left <= 1e-6) {
+      pts.shift();
+      if (!pts.length) this.carryThen();
+    }
+  }
+
+  /** Facing the strip, from its place in the pits. */
+  #parkHeading() {
+    const s = this.field.strip;
+    return Math.atan2(this.#side * s.right.z, -this.#side * s.right.x);
   }
 
   #goto(phase, extra = {}) {
@@ -443,13 +544,9 @@ export class AiPilot {
           return this.#plan(0);
         }
         if (this.carried) {
-          // Carried out to the start of the strip once it's free.
-          if (!this.#claim()) return null;
-          this.#fresh();
-          const p = strip.point(strip.startS, 0);
-          this.ac.resetOnGround(p.x, p.z, strip.heading);
-          this.ac.step(1e-6);
-          this.#goto('takeoff');
+          // Carried out (walking) to beside the start of the strip, to wait
+          // there for it to be free.
+          this.#carryOut();
           return null;
         }
         this.#goto('taxiOut', { taxiPts: [this.#pt(strip.startS - 15, 0, 0)], taxiStop: true });
@@ -475,13 +572,8 @@ export class AiPilot {
         // carried out to the start instead (parking again, it tried the
         // same taxi for ever); taxiing in, back to the pits.
         if (this.legT > 60) {
-          if (this.phase === 'taxiOut') {
-            this.#fresh();
-            const p = strip.point(strip.startS, 0);
-            this.ac.resetOnGround(p.x, p.z, strip.heading);
-            this.ac.step(1e-6);
-            this.#goto('holding');
-          } else this.#park();
+          if (this.phase === 'taxiOut') this.#carryOut();
+          else this.#carryHome();
           return null;
         }
         taxiTarget(ac, pt, this.groundY, last && this.taxiStop, this.taxiLine ?? null, t);
@@ -514,7 +606,8 @@ export class AiPilot {
           return null;
         }
         if (this.legT > 40) {
-          this.#park();
+          this.#release();
+          this.#carryHome();
           return null;
         }
         taxiTarget(ac, pt, this.groundY, true, strip.dir, t);
@@ -685,9 +778,9 @@ export class AiPilot {
           // through long grass in a crosswind).
           const spot0 = this.#parkingSpot();
           if (this.carried || Math.hypot(spot0.x - ac.position.x, spot0.z - ac.position.z) > 40) {
-            // Walk out and pick it up.
+            // Walk out and pick it up (off the strip, so the next can land).
             this.#release();
-            this.#goto('pickUp', { wait: RESPAWN });
+            this.#goto('pickUp', { wait: 2 });
             return null;
           }
           // Off the strip to the pits.
@@ -700,7 +793,7 @@ export class AiPilot {
       }
       case 'pickUp': {
         this.#hold();
-        if ((this.wait -= dt) <= 0) this.#park();
+        if ((this.wait -= dt) <= 0) this.#carryHome();
         return null;
       }
       case 'lowPass': {
@@ -765,6 +858,10 @@ export class AiPilot {
   /** Advance by `dt` seconds: the planner and policies move the sticks 50 times a second. */
   update(dt) {
     const ac = this.ac;
+    if (this.phase === 'carry' || this.phase === 'carryHold') {
+      this.#carryStep(dt);
+      return;
+    }
     // Crashed (or, wandering, landed somewhere): back a few seconds later.
     const stopped = ac.onGround && ac.airspeed < 2 && !ac.held;
     // Upside down on the ground, or still not off it long after starting

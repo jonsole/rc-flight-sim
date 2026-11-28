@@ -185,6 +185,9 @@ function openEditor() {
 
 let entry = null; // selected aircraft (registry entry)
 let aircraft = null; // flight model
+// Watching an AI flyer (V): the camera follows it instead of you, in
+// whichever camera mode you're in. You keep flying meanwhile.
+let watching = null; // its id ('ai2'), or null for your own plane
 let model = null; // 3D model
 let modelBack = 0; // how far the model reaches behind its middle (m; set in replaceModel, for handHold)
 
@@ -229,6 +232,7 @@ function loadAircraft(id) {
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   aircraft.assistMode = settings.assist;
   replaceModel();
+  watching = null;
   rig.setAircraft(entry);
 }
 
@@ -615,6 +619,22 @@ function updateAiStripSoon() {
   clearTimeout(aiStripTimer);
   aiStripTimer = setTimeout(updateAiStrip, 400);
 }
+function watchedPilot() {
+  return watching ? ai.pilots.find((p) => p.id === watching) ?? null : null;
+}
+/** V: your plane → AI 1 → AI 2 → … → your plane. */
+function cycleView() {
+  const order = [null, ...ai.pilots.map((p) => p.id)];
+  if (order.length === 1) {
+    watching = null;
+    toast('No AI flyers to watch: add some in Menu → Flying');
+    return;
+  }
+  watching = order[(order.indexOf(watching) + 1) % order.length];
+  const p = watchedPilot();
+  rig.setAircraft(p ? getAircraft(p.aircraft) : entry);
+  toast(p ? `Watching AI ${p.id.slice(2)} (${getAircraft(p.aircraft).name}) · V for the next` : 'Back to your plane');
+}
 function applyAi() {
   updateAiStrip();
   ai.set(Number(settings.aiFlyers) || 0, settings.aiAircraft, entry.id).catch((e) => console.warn('AI flyers:', e));
@@ -792,6 +812,9 @@ input.onAction = (code) => {
       break;
     case 'KeyX':
       savePosition();
+      break;
+    case 'KeyV':
+      cycleView();
       break;
     case 'KeyC':
       settings.cameraMode = rig.cycle();
@@ -1027,12 +1050,18 @@ function frame(now) {
 
   const fpv = rig.mode === 'fpv';
   const cockpitCam = fpv && settings.fpvMount === 'cockpit';
-  model.setPilotVisible(!cockpitCam, cockpitCam ? entry.views.cockpit : null);
+  // (The AI flyer being watched, if any: gone, e.g. fewer flyers now, back to you.)
+  const watched = watchedPilot();
+  if (watching && !watched) {
+    watching = null;
+    rig.setAircraft(entry);
+  }
+  model.setPilotVisible(!cockpitCam || !!watched, cockpitCam && !watched ? entry.views.cockpit : null);
   if (editor.active) editor.update(dt);
   else {
     // Towing (the insect net): the chase camera stands back to see it.
-    rig.towReach = aircraft.tow && !aircraft.tow.snapped ? aircraft.tow.cordLength + aircraft.tow.diameter * 2 : 0;
-    rig.update(aircraft, dt);
+    rig.towReach = !watched && aircraft.tow && !aircraft.tow.snapped ? aircraft.tow.cordLength + aircraft.tow.diameter * 2 : 0;
+    rig.update(watched ? watched.pilot.ac : aircraft, dt);
   }
   if (googleTiles?.visible) googleTiles.update(rig.camera, renderer, dt);
   // Other players (after the camera has moved, so their labels line up).
@@ -1044,7 +1073,7 @@ function frame(now) {
   peers.shadowCtx = { renderer, lightDir: world.lightDir, strength: shadowDark };
   // (AI flyers are drawn the same way, alongside them.)
   const others = ai.peers.size ? new Map([...mp.peers, ...ai.peers]) : mp.peers;
-  const hit = peers.update(others, dt, rig.camera, { aircraft, id: entry.id, solid });
+  const hit = peers.update(others, dt, rig.camera, { aircraft, id: entry.id, solid, watching });
   if (hit) {
     // Mid-air (or on the ground): the part that hit breaks off, and the other
     // player is told so they crash too (their view of us is a little older).
