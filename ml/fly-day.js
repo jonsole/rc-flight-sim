@@ -97,7 +97,7 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
       log(`${fmt(t)}  ai${i + 1}  crash: ${ac.crashReason} in ${p.status} at ${(ac.position.y - ground.heightAt(ac.position.x, ac.position.z)).toFixed(1)} m up, s ${(strip?.along(ac.position) ?? 0).toFixed(0)} side ${(strip?.lateral(ac.position) ?? 0).toFixed(0)} (aim ${(strip?.aimS ?? 0).toFixed(0)}), ${ac.airspeed.toFixed(1)} m/s`);
     } else if (!ac.crashed) p._logged = false;
     // --trace ai3 --from 360: that flyer once a second from then.
-    if (o.trace === `ai${i + 1}` && t >= o.from && Math.floor(t) !== Math.floor(t - dt)) {
+    if (o.trace === `ai${i + 1}` && t >= o.from && (process.env.EVERY ? Math.floor(t * 10) !== Math.floor((t - dt) * 10) : Math.floor(t) !== Math.floor(t - dt))) {
       const at = ac.attitude();
       const agl = ac.position.y - ground.heightAt(ac.position.x, ac.position.z);
       const d = (r) => ((r * 180) / Math.PI).toFixed(0).padStart(4);
