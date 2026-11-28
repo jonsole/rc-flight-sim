@@ -15,7 +15,7 @@ import { Evaluator, Pool } from './evaluate.js';
 import { makeRng, TASKS } from './env.js';
 import { TASK_SECONDS, TASK_WIND, TASK_THROTTLE_BIAS } from './tasks.js';
 import { aircraftIds } from './aircraft.js';
-import { Policy } from '../src/ml/policy.js';
+import { Policy, HAND } from '../src/ml/policy.js';
 import { resolveInputs } from '../src/ml/observe.js';
 
 export const DEFAULTS = {
@@ -31,6 +31,7 @@ export const DEFAULTS = {
   lr: 0.03,
   l2: 0.005,
   hand: false, // sticks moved smoothly, as the AI flyers' are in the game (src/ml/policy.js HAND)
+  handScale: 1, // with --hand: under 1 is quicker sticks (a gentler start for a network trained without)
   glide: '7', // landing glide path angle (degrees), or a range '7-12'
   wind: 0, // strongest mean wind (m/s); 0: the task's own (4 for hold, 6-8 for the others)
   controlHz: 50,
@@ -47,6 +48,11 @@ export const DEFAULTS = {
 };
 
 /** '7' or '7-12' (degrees) to [min, max]. */
+/** HAND with its lags × s and its rates ÷ s. */
+export function scaleHand(s) {
+  return { tau: HAND.tau * s, rate: HAND.rate / s, throttleTau: HAND.throttleTau * s, throttleRate: HAND.throttleRate / s };
+}
+
 export function parseGlide(g) {
   const [a, b = a] = String(g).split('-').map(Number);
   return [a, b];
@@ -110,7 +116,7 @@ export async function train(opts) {
   const config = {
     aircraft,
     hidden,
-    env: { task: o.task, inputs, seconds, windMax, glide: parseGlide(o.glide), hand: o.hand, controlHz: o.controlHz, substep: o.substep },
+    env: { task: o.task, inputs, seconds, windMax, glide: parseGlide(o.glide), hand: o.hand && scaleHand(o.handScale), controlHz: o.controlHz, substep: o.substep },
   };
   const log = (...a) => o.quiet || console.log(...a);
 
