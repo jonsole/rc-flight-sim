@@ -39,10 +39,18 @@ const aircraft = (o.aircraft || (meta.aircraft || ['hobbyzone-aeroscout']).join(
 const task = o.task || meta.task || 'hold';
 const seconds = o.seconds || (PHASE_TASKS[task] ? TASK_SECONDS[task] : meta.trainedFor) || 20;
 
+// --hand on, or tau,rate,throttleTau,throttleRate (src/ml/policy.js HAND).
+function parseHand(h) {
+  if (!h || h === 'off') return null;
+  if (h === 'on') return true;
+  const [tau, rate, throttleTau, throttleRate] = h.split(',').map(Number);
+  return { tau, rate, throttleTau, throttleRate };
+}
+
 const rows = [];
 let trace = null;
 for (const id of aircraft) {
-  const env = new FlightEnv(getEntry(id).def, { task, seconds, windMax: o.wind, glide: parseGlide(o.glide), hand: o.hand === 'on', inputs: meta.inputs ?? (o.policy === 'none' ? 'sim' : 'v1') });
+  const env = new FlightEnv(getEntry(id).def, { task, seconds, windMax: o.wind, glide: parseGlide(o.glide), hand: parseHand(o.hand), inputs: meta.inputs ?? (o.policy === 'none' ? 'sim' : 'v1') });
   for (let i = 0; i < o.episodes; i++) {
     const seed = o.seed + i;
     let onStep;
