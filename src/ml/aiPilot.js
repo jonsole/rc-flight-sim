@@ -21,7 +21,7 @@
 // Plain JavaScript with no browser parts, so it runs in the tests too.
 import { Vector3 } from 'three';
 import { Aircraft } from '../sim/aircraft.js';
-import { Policy, toControls } from './policy.js';
+import { Policy, toControls, smoothControls, HAND } from './policy.js';
 import { observe, OBS_NAMES, OBS_SIZE, resolveInputs, selectInputs } from './observe.js';
 import { rateLimits, RateController } from './rates.js';
 import {
@@ -29,6 +29,8 @@ import {
 } from './guidance.js';
 
 const CONTROL_DT = 1 / 50; // the policies are trained at 50 Hz
+// Sticks moved smoothly (off until every skill is retrained with it).
+const SMOOTH_STICKS = null;
 const CARROT = 150; // m: how far ahead the "fly" target point is (as in training)
 const REACHED = 30; // m (horizontally) from a waypoint to go on to the next
 const RESPAWN = 4; // s after a crash before it's back
@@ -149,6 +151,10 @@ export class AiPilot {
     this.act = new Float64Array(4);
     this.prev = new Float64Array(4);
     this.target = { x: 0, y: 0, z: 0, speed: 0, line: null, rates: null };
+    this.want = { roll: 0, pitch: 0, yaw: 0, throttle: 0 }; // what the network asks for (smoothed onto the sticks)
+    // How smoothly the sticks move (src/ml/policy.js HAND; null: as the
+    // networks ask, at once).
+    this.thumbs = o.hand === undefined ? SMOOTH_STICKS : o.hand;
     this.crashes = 0;
     this.flights = 0; // take-offs
     this.landings = 0;
@@ -887,16 +893,22 @@ export class AiPilot {
       if (this.nextControl < 0) this.nextControl = 0;
       const skillName = this.phase === 'wander' ? this.#wander() : this.#plan(CONTROL_DT);
       const skill = skillName && (this.skills[skillName] ?? (skillName === 'aero' ? null : this.skills.fly));
+      const want = this.want;
       if (skillName === 'aero' && !skill) {
         this.rateCtl.act(this.ac, this.target.rates, this.act);
         this.prev.set(this.act);
-        toControls(this.act, this.ac.controls);
+        toControls(this.act, want);
       } else if (skill) {
         observe(this.ac, this.target, this.prev, this.groundY(this.ac.position.x, this.ac.position.z), this.full);
         skill.act(this.full, this.act);
         this.prev.set(this.act);
-        toControls(this.act, this.ac.controls);
-        if (this.phase === 'takeoff') easeTakeoff(this.ac, this.legT, this.vCruise, this.noseWheel);
+        toControls(this.act, want);
+        if (this.phase === 'takeoff') easeTakeoff(this.ac, this.legT, this.vCruise, this.noseWheel, want);
+      }
+      // Moved smoothly, as a pilot's thumbs do.
+      if (skillName) {
+        if (this.thumbs) smoothControls(this.ac.controls, want, CONTROL_DT, this.thumbs);
+        else Object.assign(this.ac.controls, want);
       }
     }
     this.ac.update(dt);

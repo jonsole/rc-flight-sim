@@ -62,7 +62,9 @@ if (o.stripOnly) {
 }
 const field = { x: cx, z: cz, radius: 90, strip, pilot: { x: px, z: pz }, runway: { owner: null }, windSpeed: o.wind };
 const rng = makeRng(o.seed);
-const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i, airborne: o.airborne }));
+// HAND=tau,rate[,throttleTau,throttleRate]: how smoothly the sticks move (src/ml/policy.js HAND); HAND=0: as the networks ask, at once.
+const hand = process.env.HAND ? (([tau, rate, throttleTau = 0.3, throttleRate = 1]) => (tau === 0 ? null : { tau, rate, throttleTau, throttleRate }))(process.env.HAND.split(',').map(Number)) : undefined;
+const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i, airborne: o.airborne, hand }));
 
 const log = (...a) => o.quiet || console.log(...a);
 log(`${ids.join(', ')} | ${strip?.kind ?? 'no'} strip ${strip?.length ?? 0} m ${glideDeg(strip)}° approach, heading ${((heading * 180) / Math.PI).toFixed(0)}° | wind ${o.wind} m/s from ${o.windDir}° | circuits: ${pilots.map((p) => p.circuits).join(', ')}`);

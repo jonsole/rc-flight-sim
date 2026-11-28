@@ -17,7 +17,7 @@
 import { Vector3, Quaternion } from 'three';
 import { Aircraft } from '../src/sim/aircraft.js';
 import { observe, OBS_SIZE, OBS_NAMES, resolveInputs, selectInputs } from '../src/ml/observe.js';
-import { toControls } from '../src/ml/policy.js';
+import { toControls, smoothControls, HAND } from '../src/ml/policy.js';
 import { cruiseSpeed } from './aircraft.js';
 import { PHASE_TASKS, TASK_SECONDS } from './tasks.js';
 
@@ -103,6 +103,8 @@ export class FlightEnv {
     // Landing glide path angle (degrees), [min, max]: a steeper approach is
     // flown over trees short of a strip (src/ml/fieldStrip.js).
     this.glide = o.glide ?? [7, 7];
+    // Sticks moved smoothly, as in the game (true: src/ml/policy.js HAND).
+    this.hand = o.hand === true ? HAND : o.hand || null;
     this.randomizeMass = o.randomizeMass ?? true;
     this.vCruise = cruiseSpeed(def);
     this.surface = { roll: 0.05, stiction: 0.5, drag: 1, bump: 0 };
@@ -264,7 +266,10 @@ export class FlightEnv {
     // (A task can temper the network's commands, as the game does: the
     // take-off's throttle ramp.)
     this.impl?.adjust?.(this, this.ctl);
-    Object.assign(ac.controls, this.ctl);
+    // As in the game, moved onto the sticks smoothly (src/ml/policy.js
+    // smoothControls), if this.hand.
+    if (this.hand) smoothControls(ac.controls, this.ctl, dtc, this.hand);
+    else Object.assign(ac.controls, this.ctl);
     ac.update(dtc, this.substep);
     this.t += dtc;
     this.steps++;

@@ -30,6 +30,7 @@ export const DEFAULTS = {
   sigma: 0.05,
   lr: 0.03,
   l2: 0.005,
+  hand: false, // sticks moved smoothly, as the AI flyers' are in the game (src/ml/policy.js HAND)
   glide: '7', // landing glide path angle (degrees), or a range '7-12'
   wind: 0, // strongest mean wind (m/s); 0: the task's own (4 for hold, 6-8 for the others)
   controlHz: 50,
@@ -109,7 +110,7 @@ export async function train(opts) {
   const config = {
     aircraft,
     hidden,
-    env: { task: o.task, inputs, seconds, windMax, glide: parseGlide(o.glide), controlHz: o.controlHz, substep: o.substep },
+    env: { task: o.task, inputs, seconds, windMax, glide: parseGlide(o.glide), hand: o.hand, controlHz: o.controlHz, substep: o.substep },
   };
   const log = (...a) => o.quiet || console.log(...a);
 

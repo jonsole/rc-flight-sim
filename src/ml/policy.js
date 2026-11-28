@@ -112,3 +112,22 @@ export function gaussian(rng) {
   while (u === 0) u = rng();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng());
 }
+
+/**
+ * A human hand on the sticks: the network's commands (`target`, as
+ * toControls gives them) followed with a short lag and no faster than a
+ * thumb moves a stick, from where the sticks are now (`cur`, changed in
+ * place). The networks alone twitch the sticks several times a second.
+ * `dt`: seconds since the last command.
+ */
+export const HAND = { tau: 0.15, rate: 3, throttleTau: 0.3, throttleRate: 1 };
+export function smoothControls(cur, target, dt, hand = HAND) {
+  for (const k of ['roll', 'pitch', 'yaw', 'throttle']) {
+    const thr = k === 'throttle';
+    const tau = thr ? hand.throttleTau : hand.tau;
+    const rate = (thr ? hand.throttleRate : hand.rate) * dt;
+    const want = (target[k] - cur[k]) * (tau > 0 ? 1 - Math.exp(-dt / tau) : 1);
+    cur[k] += Math.max(-rate, Math.min(rate, want));
+  }
+  return cur;
+}
