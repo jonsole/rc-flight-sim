@@ -412,6 +412,52 @@ export class AiPilot {
   }
 
   /** Its spot in the pits: beside the start of the strip, on the far side from the pilots. */
+  /** Where it waits for the strip: short of it, side by side (towards the pits) by slot. */
+  #holdPoint() {
+    return this.#pt(this.#strip.startS - 15, 7 * this.slot, 0);
+  }
+
+  /**
+   * Other AI flyers on the ground just ahead, taxiing to `pt`: 'wait' for
+   * one moving (it'll be gone in a moment); a point beside one standing
+   * still (parked, holding) to go round it; or null, the way is clear. Two
+   * meeting head on: the lower slot goes round, the other waits (both
+   * waiting, they'd wait for ever).
+   */
+  #traffic(pt) {
+    const others = this.field.traffic?.() ?? [];
+    const ac = this.ac;
+    const p = ac.position;
+    const span = this.def.wingSpan || 1;
+    // The way it's going: to the point.
+    let dx = pt.x - p.x;
+    let dz = pt.z - p.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    dx /= dist;
+    dz /= dist;
+    for (const o of others) {
+      if (o === this || !o.ac || o.ac.crashed || !o.ac.onGround || o.phase === 'carry' || o.phase === 'carryHold') continue;
+      const q = o.ac.position;
+      const rx = q.x - p.x;
+      const rz = q.z - p.z;
+      const along = rx * dx + rz * dz;
+      const across = -rx * dz + rz * dx;
+      const room = (span + (o.def.wingSpan || 1)) / 2 + 2;
+      // Ahead, near, in the way (and not past the point it's going to).
+      if (along < 0 || along > room + 6 || Math.abs(across) > room || along > dist + room) continue;
+      const moving = Math.hypot(o.ac.velocity.x, o.ac.velocity.z) > 0.3 && o.phase !== 'parked' && o.phase !== 'holding';
+      // Is it waiting for me (me ahead of it)?
+      const ov = o.ac.velocity;
+      const ovh = Math.hypot(ov.x, ov.z) || 1;
+      const headOn = moving && (-rx * ov.x - rz * ov.z) / ovh > 0;
+      if (moving && !(headOn && this.slot < o.slot)) return 'wait';
+      // Round it: a point beside it, on the side it's less in the way.
+      const side = across > 0 ? -1 : 1;
+      return { x: q.x - dz * side * (room + 1), z: q.z + dx * side * (room + 1) };
+    }
+    return null;
+  }
+
   #parkingSpot() {
     const s = this.field.strip;
     const p = s.point(s.startS + 4 + 7 * this.slot, this.#side * (s.width / 2 + 10));
@@ -619,7 +665,9 @@ export class AiPilot {
           this.#carryOut();
           return null;
         }
-        this.#goto('taxiOut', { taxiPts: [this.#pt(strip.startS - 15, 0, 0)], taxiStop: true });
+        // (Each to its own holding point, side by side short of the strip:
+        // all at one, they sat on top of each other.)
+        this.#goto('taxiOut', { taxiPts: [this.#holdPoint()], taxiStop: true });
         return this.#plan(0);
       }
       case 'taxiOut':
@@ -646,7 +694,12 @@ export class AiPilot {
           else this.#carryHome();
           return null;
         }
-        taxiTarget(ac, pt, this.groundY, last && this.taxiStop, this.taxiLine ?? null, t);
+        const way = this.#traffic(pt);
+        if (way === 'wait') {
+          this.#hold();
+          return null;
+        }
+        taxiTarget(ac, way ?? pt, this.groundY, last && this.taxiStop && !way, this.taxiLine ?? null, t);
         return 'taxi';
       }
       case 'holding': {
@@ -680,7 +733,12 @@ export class AiPilot {
           this.#carryHome();
           return null;
         }
-        taxiTarget(ac, pt, this.groundY, true, strip.dir, t);
+        const way = this.#traffic(pt);
+        if (way === 'wait') {
+          this.#hold();
+          return null;
+        }
+        taxiTarget(ac, way ?? pt, this.groundY, !way, way ? null : strip.dir, t);
         return 'taxi';
       }
       case 'takeoff':

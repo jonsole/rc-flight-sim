@@ -55,6 +55,8 @@ export class AiFlyers {
     this.env = env;
     // One runway for them all: whoever has it is taking off or landing.
     this.field = { ...field, runway: { owner: null } };
+    // Each other's whereabouts, to keep out of each other's way taxiing.
+    this.field.traffic = () => this.pilots.map((p) => p.pilot);
     this.getEntry = getEntry;
     this.pilots = []; // { id, aircraft, pilot }
     /** For src/view/peers.js: id -> { id, name, aircraft, ai: true, buf }. */

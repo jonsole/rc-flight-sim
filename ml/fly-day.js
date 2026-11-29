@@ -64,6 +64,7 @@ const field = { x: cx, z: cz, radius: 90, strip, pilot: { x: px, z: pz }, runway
 const rng = makeRng(o.seed);
 // HAND=tau,rate[,throttleTau,throttleRate]: how smoothly the sticks move (src/ml/policy.js HAND); HAND=0: as the networks ask, at once.
 const hand = process.env.HAND ? (([tau, rate, throttleTau = 0.3, throttleRate = 1]) => (tau === 0 ? null : { tau, rate, throttleTau, throttleRate }))(process.env.HAND.split(',').map(Number)) : undefined;
+field.traffic = () => pilots;
 const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i, airborne: o.airborne, hand }));
 
 const log = (...a) => o.quiet || console.log(...a);
@@ -75,8 +76,26 @@ const farthest = pilots.map(() => 0); // horizontal distance from the pilots (li
 const airT = pilots.map(() => 0); // seconds in the air
 const farT = pilots.map(() => 0); // ...of them more than 150 m from the pilots
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+// AI flyers touching on the ground (taxiing into each other): wingtips overlapping.
+let touches = 0;
+const touching = new Set();
 for (let t = 0; t < o.minutes * 60; t += dt) {
   wind.update(dt);
+  for (let i = 0; i < pilots.length; i++) {
+    for (let j = i + 1; j < pilots.length; j++) {
+      const a = pilots[i];
+      const b = pilots[j];
+      const key = `${i},${j}`;
+      const ground = (q) => q.ac.onGround && !q.ac.crashed && !['carry', 'carryHold'].includes(q.phase);
+      const near = ground(a) && ground(b) && a.ac.position.distanceTo(b.ac.position) < ((a.def.wingSpan || 1) + (b.def.wingSpan || 1)) / 2;
+      if (near && !touching.has(key)) {
+        touches++;
+        log(`${fmt(t)}  ai${i + 1} and ai${j + 1} touch on the ground (${a.status}, ${b.status})`);
+      }
+      if (near) touching.add(key);
+      else touching.delete(key);
+    }
+  }
   pilots.forEach((p, i) => {
     p.update(dt);
     const ac = p.ac;
@@ -112,5 +131,6 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
     }
   });
 }
+console.log(`ground touches: ${touches}`);
 console.log('\nai    aircraft                  flights  landings  crashes  furthest  manoeuvres');
 pilots.forEach((p, i) => console.log(`ai${i + 1}   ${ids[i].padEnd(24)}  ${String(p.flights).padStart(7)}  ${String(p.landings).padStart(8)}  ${String(p.crashes + (p.ac.crashed ? 1 : 0)).padStart(7)}  ${String(Math.round(farthest[i])).padStart(6)} m (${p._farPhase}, ${Math.round((100 * farT[i]) / Math.max(1, airT[i]))}% of the time over 150 m)  charge ${Math.round(p.charge * 100)}%${p.minCharge != null ? `, lowest ${Math.round(p.minCharge * 100)}%` : ''}  ${p.done.join(' ')}`));
