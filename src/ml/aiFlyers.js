@@ -20,6 +20,14 @@ const loaders = Object.fromEntries(Object.entries(POLICY_FILES).map(([path, load
 export const SKILLS = ['takeoff', 'land', 'taxi', 'aero'];
 
 /**
+ * Skills the networks fly in the air, in the game ('fly', 'takeoff',
+ * 'land'); the rest are flown by the autopilot and the classic take-off and
+ * landing (src/ml/aiPilot.js). None: the networks flew far too roughly (see
+ * ml/AGENTS.md for the bar a network must meet to be switched on here).
+ */
+export const NETWORK_SKILLS = [];
+
+/**
  * Aircraft ids that can be AI flyers: a "fly" policy, and take-off and
  * landing (every flight ends in a landing, before the battery is flat; the
  * S.E.5a and Mini F-22 can't land yet, so they aren't offered).
@@ -87,7 +95,7 @@ export class AiFlyers {
       const def = this.getEntry(aircraft).def;
       const id = `ai${i + 1}`;
       // Each starts in the pits and takes off in turn.
-      return { id, aircraft, pilot: new AiPilot(def, policies[i], this.env, this.field, Math.random, { id, slot: i }) };
+      return { id, aircraft, pilot: new AiPilot(def, policies[i], this.env, this.field, Math.random, { id, slot: i, networks: NETWORK_SKILLS }) };
     });
     this.pilots = next;
     this.peers.clear();

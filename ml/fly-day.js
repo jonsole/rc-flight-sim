@@ -6,13 +6,18 @@
 //   node ml/fly-day.js --aircraft hobbyzone-aeroscout --minutes 10
 //   node ml/fly-day.js --aircraft mix --flyers 4 --quiet
 //   node ml/fly-day.js --field waterbeach --wind 7 --windDir 200
+//   node ml/fly-day.js --aircraft buschtrottel-shockcub --networks fly,takeoff,land --stats
+//
+// --networks: skills flown by their networks in the air (fly, takeoff, land)
+// instead of the autopilot (the game's default: see ml/AGENTS.md).
+// --stats: how smoothly each flyer flew, phase by phase (bank, stick travel).
 //
 // Uses the policies in src/ml/policies/ (as the game does).
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setLocation } from '../src/sim/location.js';
 
-const o = { aircraft: 'hobbyzone-aeroscout', flyers: 1, minutes: 10, seed: 1, wind: 3, windDir: 270, field: 'home', airborne: false, stripOnly: false, trace: '', from: 0, quiet: false };
+const o = { aircraft: 'hobbyzone-aeroscout', flyers: 1, minutes: 10, seed: 1, wind: 3, windDir: 270, field: 'home', airborne: false, stripOnly: false, trace: '', from: 0, quiet: false, networks: '', stats: false };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i].slice(2);
@@ -65,7 +70,11 @@ const rng = makeRng(o.seed);
 // HAND=tau,rate[,throttleTau,throttleRate]: how smoothly the sticks move (src/ml/policy.js HAND); HAND=0: as the networks ask, at once.
 const hand = process.env.HAND ? (([tau, rate, throttleTau = 0.3, throttleRate = 1]) => (tau === 0 ? null : { tau, rate, throttleTau, throttleRate }))(process.env.HAND.split(',').map(Number)) : undefined;
 field.traffic = () => pilots;
-const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i, airborne: o.airborne, hand }));
+const networks = o.networks ? o.networks.split(',') : [];
+const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i, airborne: o.airborne, hand, networks }));
+// --stats: per flyer, per phase in the air: |bank| samples (degrees) and stick travel (roll + pitch, full throws).
+const stats = pilots.map(() => new Map());
+const lastStick = pilots.map(() => null);
 
 const log = (...a) => o.quiet || console.log(...a);
 log(`${ids.join(', ')} | ${strip?.kind ?? 'no'} strip ${strip?.length ?? 0} m ${glideDeg(strip)}° approach, heading ${((heading * 180) / Math.PI).toFixed(0)}° | wind ${o.wind} m/s from ${o.windDir}° | circuits: ${pilots.map((p) => p.circuits).join(', ')}`);
@@ -99,6 +108,16 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
   pilots.forEach((p, i) => {
     p.update(dt);
     const ac = p.ac;
+    if (o.stats && !ac.onGround && !ac.crashed && !['carry', 'carryHold', 'parked', 'holding', 'taxiOut', 'taxiIn', 'lineUp', 'pickUp'].includes(p.phase)) {
+      let st = stats[i].get(p.phase);
+      if (!st) stats[i].set(p.phase, (st = { bank: [], travel: 0, t: 0 }));
+      st.bank.push(Math.abs((ac.attitude().roll * 180) / Math.PI));
+      const c = ac.controls;
+      const l = lastStick[i];
+      if (l) st.travel += Math.abs(c.roll - l.roll) + Math.abs(c.pitch - l.pitch);
+      st.t += dt;
+      lastStick[i] = { roll: c.roll, pitch: c.pitch };
+    } else lastStick[i] = null;
     if (!ac.onGround) p.minCharge = Math.min(p.minCharge ?? 1, p.charge);
     const dist = Math.hypot(ac.position.x - px, ac.position.z - pz);
     if (!ac.onGround && !ac.crashed) {
@@ -132,5 +151,16 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
   });
 }
 console.log(`ground touches: ${touches}`);
+if (o.stats) {
+  // Bank: 90th percentile and most, degrees; travel: stick throws per second.
+  console.log('\nsmoothness (per phase in the air: bank p90/max in degrees, stick travel in full throws per second)');
+  stats.forEach((m, i) => {
+    const parts = [...m].map(([ph, st]) => {
+      const b = st.bank.sort((x, y) => x - y);
+      return `${ph} ${b[Math.floor(b.length * 0.9)].toFixed(0)}/${b[b.length - 1].toFixed(0)}° ${(st.travel / Math.max(st.t, 1e-6)).toFixed(2)}/s`;
+    });
+    console.log(`ai${i + 1}  ${parts.join('  ')}`);
+  });
+}
 console.log('\nai    aircraft                  flights  landings  crashes  furthest  manoeuvres');
 pilots.forEach((p, i) => console.log(`ai${i + 1}   ${ids[i].padEnd(24)}  ${String(p.flights).padStart(7)}  ${String(p.landings).padStart(8)}  ${String(p.crashes + (p.ac.crashed ? 1 : 0)).padStart(7)}  ${String(Math.round(farthest[i])).padStart(6)} m (${p._farPhase}, ${Math.round((100 * farT[i]) / Math.max(1, airT[i]))}% of the time over 150 m)  charge ${Math.round(p.charge * 100)}%${p.minCharge != null ? `, lowest ${Math.round(p.minCharge * 100)}%` : ''}  ${p.done.join(' ')}`));

@@ -159,6 +159,10 @@ export class AiPilot {
     // How smoothly the sticks move (src/ml/policy.js HAND; null: as the
     // networks ask, at once).
     this.thumbs = o.hand === undefined ? SMOOTH_STICKS : o.hand;
+    // Skills flown by their networks in the air rather than the autopilot
+    // and the classic take-off and landing: 'fly', 'takeoff', 'land' (for
+    // trying newly trained networks: ml/fly-day.js --networks; ml/AGENTS.md).
+    this.networks = new Set(o.networks ?? []);
     this.crashes = 0;
     this.flights = 0; // take-offs
     this.landings = 0;
@@ -787,7 +791,7 @@ export class AiPilot {
         // centreline). (The take-off networks rolled the ShockCub and the
         // Highlander right over just after lifting off.) Hand launches: the
         // network.
-        if (!this.hand) {
+        if (!this.hand && !this.networks.has('takeoff')) {
           if (ac.onGround && ac.airspeed < ROTATE * this.vCruise) return 'groundRoll';
           const ahead = this.#pt(sNow + 30, 0, CIRCUIT + 5);
           this.pathCmd = { line: { x: strip.x, z: strip.z, dx: strip.dir.x, dz: strip.dir.z }, y: ahead.y, speed: this.vCruise, throttle: 0.9, gentle: true, maxBank: 10 * deg, maxClimb: 10 * deg, minAgl: 0, id: 'climb' };
@@ -947,7 +951,7 @@ export class AiPilot {
         }
         landingTarget(ac, strip, this.groundY, 1.15 * this.vCruise, this.down, t);
         const gs = Math.hypot(ac.velocity.x, ac.velocity.z);
-        const classic = !this.hand;
+        const classic = !this.hand && !this.networks.has('land');
         if (this.down && gs < 0.5) {
           this.landings++;
           // Carried back if it can't taxi, or if the pits are a long way off
@@ -1106,7 +1110,7 @@ export class AiPilot {
       // In the air, the point to fly to is flown by the autopilot, gently
       // (src/ml/autopilot.js): smooth curves round the sky. (The fly
       // network banked 60-120° in circuit turns.)
-      if (skillName === 'fly' && !this.ac.onGround) {
+      if (skillName === 'fly' && !this.ac.onGround && !this.networks.has('fly')) {
         const t = this.target;
         this.pathCmd = { x: t.x, z: t.z, line: this.targetLine, y: t.y, speed: t.speed, gentle: true, minAgl: 2, id: 'circuit' };
         skillName = 'path';

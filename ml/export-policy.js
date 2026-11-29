@@ -31,8 +31,9 @@ if (!SKILLS.includes(task)) {
   process.exit(1);
 }
 const name = task === 'hold' ? id : `${id}.${task}`;
+const { es: _optimiser, ...policy } = j; // (a run's latest.json carries the optimiser's state too: not wanted in the game)
 const out = {
-  ...j,
+  ...policy,
   meta: { aircraft: [id], task: j.meta?.task, inputs: j.meta?.inputs, generation: j.meta?.generation, valScore: j.meta?.valScore && Number(j.meta.valScore.toFixed(3)), source: file },
   params: j.params.map((x) => Number(x.toPrecision(5))),
 };

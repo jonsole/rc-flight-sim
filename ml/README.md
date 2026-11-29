@@ -1,5 +1,7 @@
 # Neural-network pilots
 
+Training the networks (an agent, or you): start with [AGENTS.md](AGENTS.md).
+
 A harness for training a small neural network to fly the sim's models. It
 runs the game's own flight model (`src/sim/aircraft.js`) under Node, with no
 browser and no graphics, so a policy learnt here sees exactly the physics it
