@@ -26,6 +26,10 @@ if (o.field !== 'home') {
   const data = JSON.parse(readFileSync(fileURLToPath(new URL(`../src/locations/${o.field}.json`, import.meta.url)), 'utf8'));
   setLocation(o.field, data);
 }
+// Scenery edits for the field (as the game loads them), before anything is built.
+const { LOCATION } = await import('../src/sim/location.js');
+const { loadEdits } = await import('../src/sim/edits.js');
+loadEdits(LOCATION.id, LOCATION.layout.edits);
 const { physicsGround: ground, RUNWAY } = await import('../src/sim/terrain.js');
 const { Obstacles } = await import('../src/sim/obstacles.js');
 const { Wind } = await import('../src/sim/wind.js');
@@ -136,5 +140,5 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
 }
 console.log('');
 for (const e of entrants.list) {
-  console.log(`${e.id}  ${e.aircraft.padEnd(24)} tries ${e.tries}  crashes ${e.pilot.crashes}  best ${e.best?.text ?? '-'}  last ${e.last?.text ?? '-'}`);
+  console.log(`${e.id}  ${e.aircraft.padEnd(24)} tries ${e.tries}  crashes ${e.pilot.crashes}  best ${e.best?.text ?? '-'}  last ${e.last?.text ?? '-'}  now ${entrants.lines().find((x) => x.id === e.id)?.now}`);
 }

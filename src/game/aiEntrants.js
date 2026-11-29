@@ -11,6 +11,17 @@ import { makeGuide } from '../ml/challengeGuides.js';
 /** Per aircraft: how low under the limbo bar it will try (m). */
 const LIMBO_FLOOR = {};
 
+/** What an AI flyer is up to, in a few words, when it isn't flying the challenge. */
+function activity(pilot) {
+  if (pilot.ac.crashed) return 'crashed';
+  const ph = pilot.phase;
+  if (['parked', 'taxiOut', 'holding', 'lineUp', 'carry', 'carryHold'].includes(ph)) return 'getting ready';
+  if (ph === 'takeoff' || ph === 'climbOut') return 'taking off';
+  if (['final', 'landing', 'base', 'downwind', 'crosswind', 'lowPass', 'goAround'].includes(ph)) return 'coming in to land';
+  if (['taxiIn', 'pickUp'].includes(ph)) return 'landed';
+  return 'flying';
+}
+
 export class AiEntrants {
   constructor() {
     this.list = []; // { id, name, pilot, course, guide, ... }
@@ -50,7 +61,7 @@ export class AiEntrants {
   /** A new attempt: a fresh course, the clock at zero. */
   #fresh(e) {
     e.course?.dispose?.();
-    e.course = new this.Course(this.env);
+    e.course = new this.Course({ ...this.env }); // (its own env: env.me is its aeroplane, not yours)
     e.time = 0;
     e.hasPrev = false;
     e.prev = e.prev ?? new Vector3();
@@ -128,7 +139,7 @@ export class AiEntrants {
       let now;
       if (e.scored) now = e.last?.text ?? '';
       else if (flying) now = c.status().line;
-      else now = e.tries ? e.pilot.phase : 'getting ready';
+      else now = activity(e.pilot);
       return { id: e.id, name: e.name, now, best: e.best?.text ?? '' };
     });
   }

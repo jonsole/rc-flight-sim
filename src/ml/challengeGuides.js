@@ -10,8 +10,11 @@
 // A guide with nothing more to do (course done, or given up: the limbo bar
 // lower than the flyer will go) returns null, and the flyer goes in to land.
 
+import { blocked } from '../game/arena.js';
+
 const SETUP = 45; // m out from a hoop (or the limbo bar) to line up from
-const TRANSIT = 30; // m up outside the arena (clear of the trees round it)
+const TRANSIT = 30; // m up well outside the arena (clear of the trees round it)
+const LOOK = [8, 16, 25, 35, 45, 60]; // m ahead checked for trees
 
 /** Unit direction of { x, z }. */
 function unit(x, z) {
@@ -42,6 +45,31 @@ function room(arena, c, d, want, least = 20) {
   return Math.max(least, Math.min(want, b + Math.sqrt(disc)));
 }
 
+const G = 9.81;
+
+/**
+ * The circle (radius `r`) that ends on the line through `e` the way `d`, at
+ * e, on whichever side is the shorter way round from `p` (or, given the
+ * `arena`, nearer its middle): { x, z, r, turn } (src/ml/autopilot.js flies
+ * round it).
+ */
+function arcOnto(p, e, d, r, arena = null) {
+  let best = null;
+  for (const s of [1, -1]) {
+    const cx = e.x - d.z * s * r;
+    const cz = e.z + d.x * s * r;
+    const dist = Math.hypot(p.x - cx, p.z - cz);
+    const a0 = Math.atan2(p.z - cz, p.x - cx);
+    const a1 = Math.atan2(e.z - cz, e.x - cx);
+    let arc = s * (a1 - a0);
+    while (arc < 0) arc += 2 * Math.PI;
+    // (In an arena, the side nearer its middle: the other may be in the trees.)
+    const cost = arena ? Math.hypot(cx - arena.x, cz - arena.z) : Math.abs(dist - r) + r * arc;
+    if (!best || cost < best.cost) best = { x: cx, z: cz, r, turn: s, cost };
+  }
+  return best;
+}
+
 class Guide {
   constructor(getCourse) {
     this.getCourse = getCourse;
@@ -69,13 +97,48 @@ class Guide {
   steer(pilot) {
     const cmd = this.fly(pilot);
     if (!cmd) return null;
-    const a = this.course?.env?.arena;
+    const env = this.course?.env;
+    const a = env?.arena;
     const p = pilot.ac.position;
-    if (a && Math.hypot(p.x - a.x, p.z - a.z) > a.r - 5) {
+    // Well outside the arena (on the way from the runway), or for a race
+    // (height doesn't matter) outside it at all: up at TRANSIT.
+    if (a && Math.hypot(p.x - a.x, p.z - a.z) > a.r + (this.highOutside ? -5 : 15)) {
       cmd.y = Math.max(cmd.y, pilot.groundY(p.x, p.z) + TRANSIT);
       cmd.minAgl = Math.max(cmd.minAgl ?? 3, 15);
     }
+    // Trees (or anything) on the way ahead at that height: over them.
+    if (env?.obstacles) cmd.y = Math.max(cmd.y, this.#clearAhead(pilot, cmd.y, env, cmd.circle));
     return cmd;
+  }
+
+  /** The height to fly at to clear what's ahead (up to 60 m, round the circle if it's flying one), from `y`. */
+  #clearAhead(pilot, y, env, circle = null) {
+    const ac = pilot.ac;
+    const p = ac.position;
+    const v = ac.velocity;
+    const h = Math.hypot(v.x, v.z) || 1;
+    const span = (pilot.def.wingSpan || 1) / 2 + 1.5;
+    // The way ahead: straight on, or round the circle.
+    const ahead = (d) => {
+      if (!circle) return [p.x + (v.x / h) * d, p.z + (v.z / h) * d, v.x / h, v.z / h];
+      const a = Math.atan2(p.z - circle.z, p.x - circle.x) + (circle.turn * d) / circle.r;
+      const r = Math.max(circle.r, Math.hypot(p.x - circle.x, p.z - circle.z));
+      return [circle.x + Math.cos(a) * r, circle.z + Math.sin(a) * r, -Math.sin(a) * circle.turn, Math.cos(a) * circle.turn];
+    };
+    let need = y;
+    for (const d of LOOK) {
+      const [ax, az, dx, dz] = ahead(d);
+      for (const side of [-span, 0, span]) {
+        const x = ax - dz * side;
+        const z = az + dx * side;
+        let k = 0;
+        while (k < 15 && (blocked(env.obstacles, env.ground, x, need - 1.5, z) || blocked(env.obstacles, env.ground, x, need, z))) {
+          need += 2.5;
+          k++;
+        }
+      }
+    }
+    return need > y ? need + 2 : y;
   }
 
   /** Anything left to fly? */
@@ -104,14 +167,19 @@ class HoopsGuide extends Guide {
     if (!c || c.state === 'done') return null;
     const p = pilot.ac.position;
     const h = c.hoops[c.next];
-    const speed = 1.2 * pilot.vCruise;
+    // (Slower in a small arena: tighter turns.)
+    const speed = (c.env.arena?.r ?? 75) < 65 ? pilot.vCruise : 1.2 * pilot.vCruise;
     if (c.next !== this.k) {
       this.k = c.next;
       // Through from the side it's on.
       const sgn = Math.sign((h.c.x - p.x) * h.n.x + (h.c.z - p.z) * h.n.z) || 1;
       this.dir = unit(h.n.x * sgn, h.n.z * sgn);
       const f = frame(p, h.c, this.dir);
-      this.mode = f.along < -30 && Math.abs(f.lat) < -0.8 * f.along ? 'line' : 'setup';
+      // Straight in if it's ahead and roughly that way already (the next
+      // hoop round the loop is only 20-30 m on in a small arena).
+      const v = pilot.ac.velocity;
+      const toward = (v.x * this.dir.x + v.z * this.dir.z) / (Math.hypot(v.x, v.z) || 1);
+      this.mode = f.along < -12 && Math.abs(f.lat) < -0.7 * f.along && toward > 0.65 ? 'line' : 'setup';
     }
     const d = this.dir;
     const f = frame(p, h.c, d);
@@ -130,14 +198,13 @@ class HoopsGuide extends Guide {
 // --- Limbo -------------------------------------------------------------------
 // As a pilot flies it: in along the course's axis (across between the
 // poles), lined up well out and down to half the bar's height only once
-// lined up; through, on out to LIMBO_OUT, then a teardrop turn (out to the
-// side and back) to line up the other way, LIMBO_IN out. Not lined up close
+// lined up; through, on out to LIMBO_OUT, then round an arc that ends on the
+// line the other way, LIMBO_IN out (both less in a small arena). Not lined up close
 // in: over the top instead (doesn't count, no harm done). It stops when the
 // bar is lower than this flyer will go (`limboFloor`, m).
 
 const LIMBO_OUT = 45; // m past the bar before turning round
 const LIMBO_IN = 70; // m out where it lines up
-const LIMBO_SIDE = 25; // m to the side for the teardrop
 const LIMBO_HIGH = 8; // m up, away from the bar
 
 class LimboGuide extends Guide {
@@ -148,6 +215,7 @@ class LimboGuide extends Guide {
 
   reset() {
     this.dir = null;
+    this.arc = null;
   }
 
   fly(pilot) {
@@ -177,18 +245,27 @@ class LimboGuide extends Guide {
       // Far enough out: round for the next go, the other way.
       this.dir = { x: -d.x, z: -d.z };
       this.mode = 'turn';
+      this.arc = null;
       this.n++;
       return this.fly(pilot);
     }
     if (this.mode === 'turn') {
-      // Out to the side, then in to the line well out.
-      const side = 1;
-      const tx = o.x - d.x * this.inD + d.z * side * LIMBO_SIDE;
-      const tz = o.z - d.z * this.inD - d.x * side * LIMBO_SIDE;
+      // Round an arc that ends on the line, inD out, lined up (from a
+      // point there it was still swinging onto the line at the bar).
       const v = pilot.ac.velocity;
-      const along = (v.x * d.x + v.z * d.z) / (Math.hypot(v.x, v.z) || 1);
-      if ((Math.hypot(tx - p.x, tz - p.z) < 20 || f.along < -this.inD + 10) && along > 0.3) this.mode = 'in';
-      else return { x: tx, z: tz, y: g + Math.max(LIMBO_HIGH, c.barHeight + 3), id: `l${this.n}t` };
+      const vh = Math.hypot(v.x, v.z) || 1;
+      if (!this.arc) {
+        const V = Math.max(pilot.vCruise, vh);
+        const r = Math.max(10, (V * V) / (G * Math.tan(35 * (Math.PI / 180))));
+        // (The arc reaches r further out than where it ends: all of it in the clear.)
+        this.inE = Math.max(15, Math.min(this.inD, room(c.env.arena, o, d, LIMBO_IN, 15) - r));
+        this.arc = arcOnto(p, { x: o.x - d.x * this.inE, z: o.z - d.z * this.inE }, d, r, c.env.arena);
+      }
+      const along = (v.x * d.x + v.z * d.z) / vh;
+      if (f.along < -8 && f.along > -this.inE - 25 && Math.abs(f.lat) < 3 && along > 0.9) {
+        this.mode = 'in';
+        this.arc = null;
+      } else return { circle: this.arc, y: g + Math.max(LIMBO_HIGH, c.barHeight + 3), id: `l${this.n}t` };
     }
     const line = { x: o.x, z: o.z, dx: d.x, dz: d.z };
     if (this.mode === 'in') {
@@ -197,7 +274,13 @@ class LimboGuide extends Guide {
         // Down to the bar only once lined up; close in and off the line:
         // over the top instead.
         const low = g + Math.max(0.5, 0.5 * c.barHeight);
-        if (f.along > -15 && Math.abs(f.lat) > 0.25 * c.width) {
+        // Where it will cross the bar's line, at the rate it's drifting across.
+        const v0 = pilot.ac.velocity;
+        const closing = Math.max(3, v0.x * d.x + v0.z * d.z);
+        const drift = -v0.x * d.z + v0.z * d.x;
+        // (No more than 1.5 s ahead: it's correcting the drift as it goes.)
+        const cross = f.lat + drift * Math.min(1.5, -f.along / closing);
+        if (f.along > -30 && (Math.abs(f.lat) > 0.3 * c.width || Math.abs(cross) > 0.35 * c.width)) {
           // Not lined up close in: no go this time. Stays above the bar and
           // keeps clear of the poles: between them if nearer the middle,
           // else outside them.
@@ -226,7 +309,8 @@ class LimboGuide extends Guide {
       else {
         const off = this.offset ?? 0;
         const side = { x: o.x - d.z * off, z: o.z + d.x * off, dx: d.x, dz: d.z };
-        return { line: side, y: g + Math.max(LIMBO_HIGH, c.barHeight + 3), id: `l${this.n}o` };
+        // (Over the pole tops too: near them, it's no place to be at their height.)
+        return { line: side, y: g + c.poleH + 3, id: `l${this.n}o` };
       }
     }
     // Out: straight on, climbing away.
@@ -244,6 +328,8 @@ const PYLON_OUT = 12;
 const RACE_H = 12;
 
 class PylonsGuide extends Guide {
+  highOutside = true;
+
   reset() {
     this.way = 0;
     this.lineMode = null;

@@ -87,7 +87,13 @@ export class PathAutopilot {
     const at = ac.attitude();
     // Slow: gentler turns (a steep turn near the stall drops a wing).
     const slow = clamp((V - 0.75 * this.vCruise) / (0.3 * this.vCruise), 0.3, 1);
-    const bank = clamp(Math.atan((V * turn) / G), -K.maxBank * slow, K.maxBank * slow);
+    // Right down low, gentler still (a steep turn near the ground loses
+    // height a pilot can't spare): from 60% of it below 2 m to all of it from
+    // 6 m (the lowest hoops are 4-6 m up).
+    const agl = p.y - groundY(p.x, p.z);
+    const low = clamp(0.6 + (0.4 * (agl - 2)) / 4, 0.6, 1);
+    const maxBank = K.maxBank * Math.min(slow, low);
+    const bank = clamp(Math.atan((V * turn) / G), -maxBank, maxBank);
     const rollRate = clamp(K.rollGain * (bank - at.roll), -0.8 * this.limits.roll, 0.8 * this.limits.roll);
     // Height: never below minAgl over the ground here or a little ahead.
     const ahead = 1.5 * vh;

@@ -297,6 +297,7 @@ const challenges = new Challenges({
   },
   makeProxy: (e) => new Aircraft(e.def, { ground }),
   aircraftName: () => entry.name,
+  aiFlyers: () => ai.pilots,
 });
 const analog = document.getElementById('analog');
 {
