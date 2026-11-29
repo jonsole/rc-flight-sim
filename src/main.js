@@ -1126,7 +1126,13 @@ function frame(now) {
     vfov: rig.camera.fov,
     tilt: (settings.fpvTilt * Math.PI) / 180,
   });
-  sound.update(aircraft, dist, fpv, eye);
+  // The sound is the plane you're watching: yours, or the AI flyer you
+  // switched to (V). Bumps and crashes heard only from that one (the others'
+  // dropped, not saved up to all play at once when you switch to them).
+  const heard = watched ? watched.pilot.ac : aircraft;
+  for (const p of ai.pilots) if (p.pilot.ac !== heard) p.pilot.ac.impacts?.splice(0);
+  if (heard !== aircraft) aircraft.impacts?.splice(0);
+  sound.update(heard, heard === aircraft ? dist : eye.distanceTo(heard.position), fpv, eye);
 }
 
 // Before the Fly button comes on: get the graphics card ready, so the first
