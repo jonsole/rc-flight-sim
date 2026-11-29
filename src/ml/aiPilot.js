@@ -48,6 +48,9 @@ const LOW_PASS = 3.5; // m: low passes along the strip (belly-landers: 20, see l
 // started late and carried on 100 m past the end of the circuit).
 const AERO_MIN = 50;
 const aeroHeight = (key) => (MANEUVERS[key]?.minHeight ?? AERO_MIN) + 15;
+const FLARE = 2; // m up: the flare starts
+const APPROACH = 1.05; // × cruise on the approach
+const ROTATE = 0.85; // × cruise: lifting off, the autopilot takes over the take-off
 const LOW_BATTERY = 0.35; // charge left at which it comes in to land
 const LOS = 180; // m from the pilots: further than this and it turns back (line of sight)
 // Circuit corners, in metres along the strip from the aim point (negative:
@@ -292,6 +295,7 @@ export class AiPilot {
 
   /** "fly" target: a point 150 m along the way to (wx, wz), at height y (world). */
   #flyTo(wx, wz, y, speed, minAgl = null) {
+    this.targetLine = null;
     const p = this.ac.position;
     const dx = wx - p.x;
     const dz = wz - p.z;
@@ -321,6 +325,9 @@ export class AiPilot {
   #followLine(lat, y, speed, minAgl = null) {
     const strip = this.#strip;
     this.#followAlong(strip.dir, lat, y, speed, minAgl);
+    // (The line itself, for the autopilot: it follows a line better than a
+    // point ahead, and with gentle turns it swung wide of the centreline.)
+    this.targetLine = { x: strip.x, z: strip.z, dx: strip.dir.x, dz: strip.dir.z };
   }
 
   /**
@@ -706,7 +713,9 @@ export class AiPilot {
             this.#goto('challenge');
             return this.#plan(0);
           }
-          this.#goto('crosswind', { aeroPlanned: this.#maybeAero() });
+          // (No aerobatics on the first lap: a plain circuit first, as a
+          // pilot flies, settling in, not climbing for a loop off the runway.)
+          this.#goto('crosswind', { aeroPlanned: null });
           return this.#plan(0);
         }
         if (this.phase === 'climbOut') {
@@ -716,6 +725,16 @@ export class AiPilot {
           return 'fly';
         }
         takeoffTarget(ac, strip, this.groundY, this.vCruise, t);
+        // Wheels: a pilot's take-off (#groundRoll, then the autopilot up the
+        // centreline). (The take-off networks rolled the ShockCub and the
+        // Highlander right over just after lifting off.) Hand launches: the
+        // network.
+        if (!this.hand) {
+          if (ac.onGround && ac.airspeed < ROTATE * this.vCruise) return 'groundRoll';
+          const ahead = this.#pt(sNow + 30, 0, CIRCUIT + 5);
+          this.pathCmd = { line: { x: strip.x, z: strip.z, dx: strip.dir.x, dz: strip.dir.z }, y: ahead.y, speed: this.vCruise, throttle: 0.9, gentle: true, maxBank: 10 * deg, maxClimb: 10 * deg, minAgl: 0, id: 'climb' };
+          return 'path';
+        }
         return 'takeoff';
       }
       case 'challenge': {
@@ -744,11 +763,6 @@ export class AiPilot {
         }
         // Flown by the path autopilot (src/ml/autopilot.js): precise enough
         // for a hoop, where the fly network is metres out.
-        if (this.phase !== this.pathPhase) {
-          this.pathPhase = this.phase;
-          this.autopilot ??= new PathAutopilot(this.def, this.vCruise);
-          this.autopilot.reset();
-        }
         this.pathCmd = cmd;
         this.#steer(cmd); // (the target, for the HUD and the networks' last look)
         return 'path';
@@ -875,6 +889,7 @@ export class AiPilot {
         }
         landingTarget(ac, strip, this.groundY, 1.15 * this.vCruise, this.down, t);
         const gs = Math.hypot(ac.velocity.x, ac.velocity.z);
+        const classic = !this.hand;
         if (this.down && gs < 0.5) {
           this.landings++;
           // Carried back if it can't taxi, or if the pits are a long way off
@@ -892,6 +907,22 @@ export class AiPilot {
           const off = this.#pt(sNow, strip.width / 2 + 6, 0);
           this.#goto('taxiIn', { taxiPts: [off, { x: spot.x, z: spot.z }], taxiStop: true, taxiLine: null });
           return this.#plan(0);
+        }
+        // Wheels: a pilot's landing. Down the glide path along the centreline
+        // (the autopilot, gently), then the flare: below FLARE, motor off and
+        // the sink eased off as it gets lower, nose coming up, onto the
+        // wheels; then the roll-out (#rollOut). (The landing networks slipped
+        // in on crossed aileron and rudder.) Belly-landers: the network.
+        if (classic) {
+          if (this.down) return 'rollOut';
+          const line = { x: strip.x, z: strip.z, dx: strip.dir.x, dz: strip.dir.z };
+          if (agl > FLARE) {
+            const y = this.groundY(ac.position.x, ac.position.z) + Math.max(FLARE - 0.5, glideHeight(strip, sNow));
+            this.pathCmd = { line, y, speed: APPROACH * this.vCruise, gentle: true, maxBank: 15 * deg, maxDive: 12 * deg, minAgl: 0, id: 'approach' };
+          } else {
+            this.pathCmd = { line, y: 0, sink: Math.max(0.2, 0.6 * agl), throttle: 0, speed: this.vCruise, gentle: true, maxBank: 8 * deg, minAgl: 0, id: 'flare' };
+          }
+          return 'path';
         }
         return 'land';
       }
@@ -952,6 +983,31 @@ export class AiPilot {
     return Math.atan2(f.x * d.z - f.z * d.x, f.x * d.x + f.z * d.z);
   }
 
+  /**
+   * The take-off roll, as a pilot does it: rudder to keep straight down the
+   * centreline (heading a little towards it if off it), ailerons to keep the
+   * wings level, elevator neutral (a nose-wheel held on: easeTakeoff), full
+   * throttle eased in (easeTakeoff). Lifts off once fast enough (ROTATE).
+   */
+  #groundRoll(out) {
+    const ac = this.ac;
+    const strip = this.#strip;
+    const at = ac.attitude();
+    const w = ac.omega;
+    const lat = strip.lateral(ac.position);
+    const want = Math.atan2(strip.dir.z, strip.dir.x) - Math.atan(lat / 12);
+    const err = Math.atan2(Math.sin(want - at.heading), Math.cos(want - at.heading));
+    out[0] = Math.max(-0.5, Math.min(0.5, -1.5 * at.roll - 0.2 * w.x));
+    // Up elevator to keep the nose light in the grass (a nose-wheel model
+    // pitched onto its nose and over), less as the speed builds; more if the
+    // nose drops.
+    const slowness = Math.max(0, 1 - ac.airspeed / (ROTATE * this.vCruise));
+    out[1] = Math.max(-1, Math.min(1, (this.noseWheel ? 0.5 : 0.15) * slowness - 3 * Math.min(0, at.pitch)));
+    out[2] = Math.max(-1, Math.min(1, 2.5 * err + 0.4 * w.y));
+    out[3] = 1;
+    return out;
+  }
+
   /** Sticks central, motor off (parked, waiting). */
   #hold() {
     Object.assign(this.ac.controls, { roll: 0, pitch: 0, yaw: 0, throttle: 0 });
@@ -988,10 +1044,33 @@ export class AiPilot {
     if (this.nextControl <= 0) {
       this.nextControl += CONTROL_DT;
       if (this.nextControl < 0) this.nextControl = 0;
-      const skillName = this.phase === 'wander' ? this.#wander() : this.#plan(CONTROL_DT);
+      let skillName = this.phase === 'wander' ? this.#wander() : this.#plan(CONTROL_DT);
+      // In the air, the point to fly to is flown by the autopilot, gently
+      // (src/ml/autopilot.js): smooth curves round the sky. (The fly
+      // network banked 60-120° in circuit turns.)
+      if (skillName === 'fly' && !this.ac.onGround) {
+        const t = this.target;
+        this.pathCmd = { x: t.x, z: t.z, line: this.targetLine, y: t.y, speed: t.speed, gentle: true, minAgl: 2, id: 'circuit' };
+        skillName = 'path';
+      }
+      if (skillName === 'path' && this.phase !== this.pathPhase) {
+        this.pathPhase = this.phase;
+        this.autopilot ??= new PathAutopilot(this.def, this.vCruise);
+        this.autopilot.reset();
+      }
       const skill = skillName && skillName !== 'path' && (this.skills[skillName] ?? (skillName === 'aero' ? null : this.skills.fly));
       const want = this.want;
-      if (skillName === 'path') {
+      if (skillName === 'rollOut') {
+        this.#groundRoll(this.act);
+        this.act[3] = -1; // (motor off)
+        this.prev.set(this.act);
+        toControls(this.act, want);
+      } else if (skillName === 'groundRoll') {
+        this.#groundRoll(this.act);
+        this.prev.set(this.act);
+        toControls(this.act, want);
+        easeTakeoff(this.ac, this.legT, this.vCruise, this.noseWheel, want);
+      } else if (skillName === 'path') {
         this.autopilot.act(this.ac, this.pathCmd, this.groundY, CONTROL_DT, this.act);
         this.prev.set(this.act);
         toControls(this.act, want);

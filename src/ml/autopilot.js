@@ -31,7 +31,15 @@ export const AUTOPILOT = {
   pathI: 2, // and per radian-second (holds the trim)
   speedGain: 0.12, // throttle per m/s off the speed wanted
   speedI: 0.05,
+  yawGain: 3, // rudder per radian of sideslip (turns coordinated: no skid or slip)
 };
+
+/**
+ * Gentle flying (cmd.gentle: circuits, take-off and landing): as a pilot
+ * flies a circuit, smooth curves round the sky. Banks at most 30°, rolled
+ * into and out of slowly.
+ */
+export const GENTLE = { maxBank: 30 * deg, rollGain: 2, maxRollRate: 0.7 };
 
 export class PathAutopilot {
   constructor(def, vCruise) {
@@ -40,6 +48,13 @@ export class PathAutopilot {
     this.limits = rateLimits(def, vCruise);
     const hasRudder = def.surfaces.some((s) => s.controls.some((c) => c.input === 'yaw'));
     this.kp = hasRudder ? 1 : 0; // (as RateController: elevons saturate with the correction)
+    // Rudder to keep the turns coordinated: with ailerons and a separate
+    // rudder (not the EasyStar, whose roll stick is its rudder).
+    const ailerons = def.surfaces.some((s) => s.controls.some((c) => c.input === 'roll') && !s.controls.some((c) => c.input === 'yaw' || c.input === 'pitch'));
+    this.coordinate = hasRudder && ailerons;
+    // Rolled with the rudder (the EasyStar): slow to answer, through the
+    // dihedral, so gently, without the rate correction (it overdrove the stick).
+    this.rudderRoll = def.surfaces.some((s) => s.controls.some((c) => c.input === 'roll') && s.controls.some((c) => c.input === 'yaw'));
     this.reset();
   }
 
@@ -92,15 +107,19 @@ export class PathAutopilot {
     // 6 m (the lowest hoops are 4-6 m up).
     const agl = p.y - groundY(p.x, p.z);
     const low = clamp(0.6 + (0.4 * (agl - 2)) / 4, 0.6, 1);
-    const maxBank = K.maxBank * Math.min(slow, low);
+    const style = cmd.gentle ? GENTLE : K;
+    const maxBank = (cmd.maxBank ?? style.maxBank) * Math.min(slow, low);
     const bank = clamp(Math.atan((V * turn) / G), -maxBank, maxBank);
-    const rollRate = clamp(K.rollGain * (bank - at.roll), -0.8 * this.limits.roll, 0.8 * this.limits.roll);
+    const maxRate = Math.min(0.8 * this.limits.roll, style.maxRollRate ?? Infinity);
+    const rollRate = clamp(style.rollGain * (this.rudderRoll ? 0.5 : 1) * (bank - at.roll), -maxRate, maxRate);
     // Height: never below minAgl over the ground here or a little ahead.
     const ahead = 1.5 * vh;
     const floor = Math.max(groundY(p.x, p.z), groundY(p.x + (v.x / vh) * ahead, p.z + (v.z / vh) * ahead)) + (cmd.minAgl ?? 3);
     const y = Math.max(cmd.y, floor);
-    let climb = clamp(Math.atan2(K.heightGain * (y - p.y), V), -K.maxDive, K.maxClimb);
+    let climb = clamp(Math.atan2(K.heightGain * (y - p.y), V), -(cmd.maxDive ?? K.maxDive), cmd.maxClimb ?? K.maxClimb);
     if (V < 0.8 * this.vCruise) climb = Math.min(climb, 0); // (slow: no climbing, get the speed back)
+    // Or a sink rate to hold (m/s, the flare), whatever the height.
+    if (cmd.sink != null) climb = Math.atan2(-cmd.sink, V);
     const gamma = Math.asin(clamp(v.y / Math.max(1, v.length()), -1, 1));
     const eg = climb - gamma;
     this.iPath = clamp(this.iPath + eg * dt, -0.3, 0.3);
@@ -111,14 +130,14 @@ export class PathAutopilot {
     const pitchRate = K.pathGain * eg + K.pathGain * K.pathI * this.iPath + turnRate * Math.sin(Math.abs(at.roll)) * (Math.cos(at.roll) > 0 ? 1 : -1);
     const L = this.limits;
     const w = ac.omega;
-    out[0] = clamp((rollRate + this.kp * (rollRate - w.x)) / L.roll, -1, 1);
+    out[0] = clamp((rollRate + (this.rudderRoll ? 0 : this.kp) * (rollRate - w.x)) / L.roll, -1, 1);
     out[1] = clamp((pitchRate + this.kp * (pitchRate - w.z)) / L.pitch, -1, 1);
-    out[2] = 0;
+    out[2] = this.coordinate ? clamp(K.yawGain * ac.beta, -0.6, 0.6) : 0;
     // Speed with the throttle (more to climb, less to descend).
     const speed = cmd.speed ?? this.vCruise;
     const es = speed - V;
     this.iSpeed = clamp(this.iSpeed + es * dt * K.speedI, -0.4, 0.4);
-    const thr = clamp(0.5 + K.speedGain * es + this.iSpeed + 1.5 * climb, 0, 1);
+    const thr = cmd.throttle ?? clamp(0.5 + K.speedGain * es + this.iSpeed + 1.5 * climb, 0, 1);
     out[3] = 2 * thr - 1;
     return out;
   }

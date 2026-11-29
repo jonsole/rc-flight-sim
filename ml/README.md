@@ -258,6 +258,32 @@ phase. `tests/ai-flyers.test.js` flies every exported policy round the club
 field, and every model with take-off and landing through a 10-minute day,
 and fails on a crash.
 
+## Who flies what (AI flyers)
+
+The networks fly only on the ground now: taxiing, and hand launches and
+belly landings (the EasyStar's). Everything else in the air is flown by the
+classic autopilot (src/ml/autopilot.js), gently: at most 30° of bank in the
+circuit, rolled into and out of slowly, turns coordinated with the rudder
+(no skid or slip), the speed held with the throttle. Watched in the game,
+the networks flew jerkily: 60-120° of bank in circuit turns, the ShockCub
+and Highlander rolling right round just after lifting off (the take-off
+reward never asked for wings level), the landings slipped in on crossed
+aileron and rudder. With smoothed sticks or without, they asked for far
+more than a pilot would.
+
+- Take-off (wheels): rudder down the centreline, wings level, a little up
+  elevator to keep the nose light in the grass, the throttle eased in; at
+  85% of cruise the autopilot climbs out straight ahead at 90% throttle.
+- Circuit: the planner's legs as before (src/ml/aiPilot.js), the point ahead
+  (or, on final, low passes and go-arounds, the centreline itself) flown by
+  the autopilot. No aerobatics on the first lap after taking off.
+- Landing (wheels): down the glide path on the centreline, then the flare
+  below 2 m (motor off, the sink eased off as it gets lower, the nose coming
+  up), then the roll-out straight down the strip.
+
+Days of five flyers at four fields (ml/fly-day.js, 12 of 10 minutes): 2
+crashes, where the networks had 14 (and 20 before smoothed sticks).
+
 ## AI flyers at the challenges
 
 With AI flyers on and a challenge chosen (Menu → Challenges), they have a go
