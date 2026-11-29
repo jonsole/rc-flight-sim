@@ -22,6 +22,7 @@
 import { Vector3 } from 'three';
 import { Aircraft } from '../sim/aircraft.js';
 import { Policy, toControls, smoothControls, HAND } from './policy.js';
+import { PathAutopilot } from './autopilot.js';
 import { observe, OBS_NAMES, OBS_SIZE, resolveInputs, selectInputs } from './observe.js';
 import { rateLimits, RateController } from './rates.js';
 import {
@@ -159,6 +160,8 @@ export class AiPilot {
     this.flights = 0; // take-offs
     this.landings = 0;
     this.done = []; // manoeuvres flown, latest last
+    // A challenge to fly (src/ml/challengeGuides.js): { wants(), steer(pilot) }, set by the game.
+    this.challenge = null;
     this.ac = null;
     // Every flight starts on the ground (or in the hand) with a take-off, if
     // it has the skill; only without one does it start in the air.
@@ -306,9 +309,16 @@ export class AiPilot {
    */
   #followLine(lat, y, speed, minAgl = null) {
     const strip = this.#strip;
-    const d = strip.dir;
+    this.#followAlong(strip.dir, lat, y, speed, minAgl);
+  }
+
+  /**
+   * The same along any line: `d` its direction { x, z } (unit), `lat` how far
+   * to the right of it (d turned clockwise seen from above) it is now.
+   */
+  #followAlong(d, lat, y, speed, minAgl = null) {
     const v = this.ac.velocity;
-    const latSoon = lat + 3 * (v.x * strip.right.x + v.z * strip.right.z);
+    const latSoon = lat + 3 * (-v.x * d.z + v.z * d.x);
     this.latSum = Math.max(-300, Math.min(300, (this.latSum ?? 0) + lat * CONTROL_DT));
     const cut = Math.max(-40 * deg, Math.min(40 * deg, (-2 * latSoon - 0.15 * this.latSum) * deg));
     const c = Math.cos(cut);
@@ -320,7 +330,41 @@ export class AiPilot {
     this.#flyTo(p.x + hx * CARROT, p.z + hz * CARROT, y, speed, minAgl);
   }
 
+  /**
+   * Fly a guide's command: `{ x, z, y }` a point to fly to, `line: { x, z,
+   * dx, dz }` a line to fly along (through x, z, the way dx, dz), or
+   * `circle: { x, z, r, turn }` a circle to fly round (src/ml/autopilot.js), at height
+   * `y` (world); `speed` (default cruise), `minAgl` (lowest it may go, 3 m),
+   * and `id`, changed for each new line (its steady offset correction starts
+   * again).
+   */
+  #steer(cmd) {
+    const speed = cmd.speed ?? this.vCruise;
+    const minAgl = cmd.minAgl ?? 3;
+    if (cmd.id !== this.steerId) {
+      this.steerId = cmd.id;
+      this.latSum = 0;
+    }
+    const l = cmd.line;
+    if (cmd.circle) {
+      this.#flyTo(cmd.circle.x, cmd.circle.z, cmd.y, speed, minAgl);
+      return;
+    }
+    if (!l) {
+      this.#flyTo(cmd.x, cmd.z, cmd.y, speed, minAgl);
+      return;
+    }
+    const p = this.ac.position;
+    const lat = -(p.x - l.x) * l.dz + (p.z - l.z) * l.dx;
+    this.#followAlong({ x: l.dx, z: l.dz }, lat, cmd.y, speed, minAgl);
+  }
+
   #wander() {
+    // A challenge on: have a go at it (once up and clear of the ground).
+    if (!this.lowBattery && this.challenge?.wants() && this.ac.position.y - this.groundY(this.ac.position.x, this.ac.position.z) > 15) {
+      this.#goto('challenge');
+      return this.#plan(0);
+    }
     // Battery getting low and it can land: come in, on the strip it took off
     // from or, if that's for take-off only (trees on its approaches), on the
     // landing strip found for it (fieldStrip.js landAt), or failing that on
@@ -505,6 +549,7 @@ export class AiPilot {
 
   #goto(phase, extra = {}) {
     this.phase = phase;
+    this.pathPhase = null;
     this.legT = 0;
     this.latSum = 0;
     // Each take-off trained from rest, with no earlier stick movements: the
@@ -644,6 +689,12 @@ export class AiPilot {
             return this.#wander();
           }
           this.laps = 1 + Math.floor(this.rng() * 3);
+          // A challenge on (Menu → Challenges): off to have a go at it.
+          if (this.challenge?.wants()) {
+            this.laps = 0;
+            this.#goto('challenge');
+            return this.#plan(0);
+          }
           this.#goto('crosswind', { aeroPlanned: this.#maybeAero() });
           return this.#plan(0);
         }
@@ -655,6 +706,41 @@ export class AiPilot {
         }
         takeoffTarget(ac, strip, this.groundY, this.vCruise, t);
         return 'takeoff';
+      }
+      case 'challenge': {
+        // Flying the challenge (src/ml/challengeGuides.js says where), until
+        // it's done or the battery's getting low: then in to land.
+        let cmd = !this.lowBattery && this.challenge?.steer(this);
+        // Done: first back up to circuit height, straight on (the fly
+        // network, taking over low and slow, drops a wing).
+        if (cmd) this.leaveT = 0;
+        else this.leaveT = (this.leaveT ?? 0) + dt;
+        if (!cmd && agl < CIRCUIT - 5 && this.leaveT < 30) {
+          const v = ac.velocity;
+          const h = Math.hypot(v.x, v.z) || 1;
+          cmd = { x: ac.position.x + (v.x / h) * CARROT, z: ac.position.z + (v.z / h) * CARROT, y: this.groundY(ac.position.x, ac.position.z) + CIRCUIT + 5, id: 'climb' };
+        }
+        if (!cmd) {
+          if (!this.circuits) {
+            // (No circuits: back to flying round, which lands when it's time.)
+            this.phase = 'wander';
+            this.#nextWanderPoint();
+            return this.#wander();
+          }
+          this.laps = 0;
+          this.#goto('downwind', { aeroPlanned: null });
+          return this.#plan(0);
+        }
+        // Flown by the path autopilot (src/ml/autopilot.js): precise enough
+        // for a hoop, where the fly network is metres out.
+        if (this.phase !== this.pathPhase) {
+          this.pathPhase = this.phase;
+          this.autopilot ??= new PathAutopilot(this.def, this.vCruise);
+          this.autopilot.reset();
+        }
+        this.pathCmd = cmd;
+        this.#steer(cmd); // (the target, for the HUD and the networks' last look)
+        return 'path';
       }
       case 'crosswind': {
         // (Climbing for an aerobatic manoeuvre on the way, if one's planned:
@@ -892,9 +978,13 @@ export class AiPilot {
       this.nextControl += CONTROL_DT;
       if (this.nextControl < 0) this.nextControl = 0;
       const skillName = this.phase === 'wander' ? this.#wander() : this.#plan(CONTROL_DT);
-      const skill = skillName && (this.skills[skillName] ?? (skillName === 'aero' ? null : this.skills.fly));
+      const skill = skillName && skillName !== 'path' && (this.skills[skillName] ?? (skillName === 'aero' ? null : this.skills.fly));
       const want = this.want;
-      if (skillName === 'aero' && !skill) {
+      if (skillName === 'path') {
+        this.autopilot.act(this.ac, this.pathCmd, this.groundY, CONTROL_DT, this.act);
+        this.prev.set(this.act);
+        toControls(this.act, want);
+      } else if (skillName === 'aero' && !skill) {
         this.rateCtl.act(this.ac, this.target.rates, this.act);
         this.prev.set(this.act);
         toControls(this.act, want);
