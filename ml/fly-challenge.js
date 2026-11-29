@@ -68,9 +68,17 @@ const rng = makeRng(o.seed);
 const pilots = ids.map((id, i) => new AiPilot(getEntry(id).def, skillsFor(id), { ground, wind, obstacles }, field, rng, { id: `ai${i + 1}`, slot: i }));
 
 const arena = findArena(obstacles, ground);
-const env = { arena, ground, obstacles, level: o.level, minutes: 5, droneTypes: [], makeProxy: null };
+const { Group, Vector3, Quaternion } = await import('three');
+// (Streamer planes: stand-in models, no drawing here.)
+const droneTypes = ['buschtrottel-agro', 'hobbyzone-aeroscout', 'multiplex-easystar'].map((id) => ({ def: getEntry(id).def, createModel: () => ({ root: new Group(), update() {}, setPilotVisible() {} }) }));
+const makeProxy = () => ({ position: new Vector3(), orientation: new Quaternion(), velocity: new Vector3() });
+const env = { arena, ground, obstacles, level: o.level, minutes: 5, droneTypes, makeProxy };
+// Balloons and streamers are shared (yours, chased by the AI flyers too): one
+// course, moved on each step as the game does with yours (you: parked, out of the way).
+const shared = Course.prototype.touch ? new Course({ ...env }) : null;
+const you = { position: new Vector3(0, -50, 0), orientation: new Quaternion(), velocity: new Vector3(), held: true, onGround: true, crashed: false };
 const entrants = new AiEntrants();
-entrants.set(o.challenge, Course, env, pilots.map((pilot, i) => ({ id: `ai${i + 1}`, name: `AI ${i + 1}`, aircraft: ids[i], pilot })));
+entrants.set(o.challenge, Course, env, pilots.map((pilot, i) => ({ id: `ai${i + 1}`, name: `AI ${i + 1}`, aircraft: ids[i], pilot })), shared);
 
 const log = (...a) => o.quiet || console.log(...a);
 if (o.challenge === 'spot' && strip) {
@@ -115,6 +123,11 @@ for (let t = 0; t < o.minutes * 60; t += dt) {
       }
       e.lp = (e.lp ?? p.clone()).copy(p);
     }
+  }
+  if (shared) {
+    const { bodyShape } = await import('../src/game/geom.js');
+    shared.env.me = you;
+    shared.update({ dt, time: t, ac: you, pose: { p: you.position, q: you.orientation }, prev: you.position, span: 1, shape: bodyShape(1), sweep: 0, wind: fWind, floor: fFloor, say() {}, sfx() {}, sun: null, shade: 0 });
   }
   entrants.update(dt, fWind, fFloor);
   entrants.list.forEach((e, i) => {

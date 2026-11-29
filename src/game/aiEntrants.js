@@ -34,13 +34,16 @@ export class AiEntrants {
    * The challenge (`mode`, its Course class and the course env) and the AI
    * flyers to fly it: [{ id, name, aircraft, pilot }]. Everyone starts again.
    */
-  set(mode, Course, env, flyers) {
+  set(mode, Course, env, flyers, shared = null) {
     this.clear();
     this.mode = mode;
     this.Course = Course;
     this.env = env;
+    // Balloons and streamers: everyone after the same ones (yours), each
+    // counting its own (Course.touch).
+    this.shared = shared && typeof shared.touch === 'function' ? shared : null;
     for (const f of flyers) {
-      const e = { id: f.id, name: f.name, aircraft: f.aircraft, pilot: f.pilot, course: null, best: null, last: null, tries: 0 };
+      const e = { id: f.id, name: f.name, aircraft: f.aircraft, pilot: f.pilot, course: null, best: null, last: null, tries: 0, count: 0 };
       e.guide = makeGuide(mode, () => e.course, { aircraft: f.aircraft, limboFloor: LIMBO_FLOOR[f.aircraft] });
       if (!e.guide) continue;
       this.#fresh(e);
@@ -53,15 +56,18 @@ export class AiEntrants {
   clear() {
     for (const e of this.list) {
       if (e.pilot.challenge === e.guide) e.pilot.challenge = null;
-      e.course?.dispose?.();
+      if (e.course !== this.shared) e.course?.dispose?.();
     }
     this.list = [];
   }
 
   /** A new attempt: a fresh course, the clock at zero. */
   #fresh(e) {
-    e.course?.dispose?.();
-    e.course = new this.Course({ ...this.env }); // (its own env: env.me is its aeroplane, not yours)
+    if (this.shared) e.course = this.shared;
+    else {
+      e.course?.dispose?.();
+      e.course = new this.Course({ ...this.env }); // (its own env: env.me is its aeroplane, not yours)
+    }
     e.time = 0;
     e.hasPrev = false;
     e.prev = e.prev ?? new Vector3();
@@ -78,7 +84,11 @@ export class AiEntrants {
       // A new flight: off the ground, or back after a crash.
       const takingOff = pilot.phase === 'takeoff' && e.phase !== 'takeoff';
       e.phase = pilot.phase;
-      if (ac !== e.ac || takingOff) {
+      if (this.shared) {
+        // Your course (it moves on with your update): just its pops or cuts.
+        e.ac = ac;
+        e.phase = pilot.phase;
+      } else if (ac !== e.ac || takingOff) {
         if (e.course.state === 'running' && !e.scored) e.last = { text: 'not finished' };
         this.#fresh(e);
         if (takingOff || e.course.state === 'ready') e.tries++;
@@ -109,6 +119,17 @@ export class AiEntrants {
       // keep clear of the limbo poles taking off), unless the challenge is
       // the whole flight (spot landing).
       const flying = pilot.phase === 'challenge' || e.guide.always;
+      if (this.shared) {
+        if (flying && !ac.crashed) {
+          const n = this.shared.touch(ctx);
+          if (n) {
+            e.count += n;
+            e.best = { value: e.count, text: this.#counted(e.count) };
+          }
+        }
+        e.prev.copy(p);
+        continue;
+      }
       if (flying) {
         e.course.env.me = ac;
         e.course.update(ctx);
@@ -131,11 +152,17 @@ export class AiEntrants {
     if (better) e.best = s;
   }
 
+  /** "3 balloons", "5 cuts". */
+  #counted(n) {
+    return this.mode === 'balloons' ? `${n} balloon${n === 1 ? '' : 's'}` : `${n} cut${n === 1 ? '' : 's'}`;
+  }
+
   /** One line each for the HUD: what it's doing now, and its best. */
   lines() {
     return this.list.map((e) => {
       const c = e.course;
       const flying = e.pilot.phase === 'challenge';
+      if (this.shared) return { id: e.id, name: e.name, now: flying ? this.#counted(e.count) : `${activity(e.pilot)} · ${this.#counted(e.count)}`, best: '' };
       let now;
       if (e.scored) now = e.last?.text ?? '';
       else if (flying) now = c.status().line;

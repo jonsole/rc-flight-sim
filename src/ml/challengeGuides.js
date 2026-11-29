@@ -438,7 +438,126 @@ class SpotGuide extends Guide {
   }
 }
 
-const GUIDES = { hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide, spot: SpotGuide };
+// --- Balloon burst and streamer cutting ------------------------------------------
+// Your course, shared (src/game/aiEntrants.js): the same balloons and
+// streamers. A target picked (a balloon getting away first, else the nearest
+// at least CHASE_MIN off; a streamer's tail end, behind its plane), then
+// along a line through it, the way it was from the flyer when picked (moved
+// with the target as it drifts), at its height. Popped, cut, gone or missed
+// (well past it): the next.
+
+const CHASE_MIN = 30; // m: no closer than this when picking (room to line up)
+
+class ChaseGuide extends Guide {
+  reset() {
+    this.t = null;
+  }
+
+  wants() {
+    const c = this.c;
+    return !!c && c.state !== 'done' && this.targets(c).length > 0;
+  }
+
+  fly(pilot) {
+    const c = this.c;
+    if (!c || c.state === 'done') return null;
+    const p = pilot.ac.position;
+    let t = this.t;
+    const at = t && this.where(t);
+    const f = at && frame(p, at, t.dir);
+    if (!at || f.along > 8 || (this.since += 1 / 50) > 25) t = this.t = this.#pick(c, p);
+    if (!t) return null;
+    const q = this.where(t);
+    return { line: { x: q.x, z: q.z, dx: t.dir.x, dz: t.dir.z }, y: q.y, minAgl: 2, speed: 1.1 * pilot.vCruise, id: `c${t.n}` };
+  }
+
+  #pick(c, p) {
+    let best = null;
+    let bd = Infinity;
+    for (const t of this.targets(c)) {
+      const q = this.where(t);
+      if (!q) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      const score = (d < CHASE_MIN ? 1000 : 0) + d - (t.urgent ? 500 : 0);
+      if (score < bd) {
+        bd = score;
+        best = { ...t, dir: unit(q.x - p.x, q.z - p.z) };
+      }
+    }
+    this.n = (this.n ?? 0) + 1;
+    this.since = 0;
+    if (best) best.n = this.n;
+    return best;
+  }
+}
+
+class BalloonsGuide extends ChaseGuide {
+  /** Live balloons: { b, urgent (getting away) }. */
+  targets(c) {
+    return c.balloons.filter((b) => !b.popped && !b.gone).map((b) => ({ b, urgent: b.free }));
+  }
+
+  where(t) {
+    return t.b.popped || t.b.gone ? null : t.b.pos;
+  }
+}
+
+class StreamersGuide extends ChaseGuide {
+  /** Streamers with some left: { r (the ribbon), d (its plane) }. */
+  targets(c) {
+    const out = [];
+    for (const d of c.drones) if (!d.out && !d.down) for (const r of d.ribbons) if (r.count >= 3) out.push({ r, d });
+    return out;
+  }
+
+  where(t) {
+    // Its tail end (furthest from the plane towing it).
+    if (t.d.out || t.d.down || t.r.count < 3) return null;
+    return t.r.points[Math.max(1, t.r.count - 1)];
+  }
+
+  // (Not along a line through it: the streamer planes go about as fast as
+  // the flyers, so following it never closed. Across its way instead, at
+  // where it will be by the time the flyer gets there.)
+  fly(pilot) {
+    const c = this.c;
+    if (!c || c.state === 'done') return null;
+    const p = pilot.ac.position;
+    const speed = 1.3 * pilot.vCruise;
+    let t = this.t;
+    let q = t && this.where(t);
+    if (!q || (this.since += 1 / 50) > 20 || (this.near && Math.hypot(q.x - p.x, q.z - p.z) > this.near + 15)) {
+      t = this.t = this.pickNow(c, p);
+      q = t && this.where(t);
+      this.near = null;
+    }
+    if (!t) return null;
+    const dist = Math.hypot(q.x - p.x, q.z - p.z);
+    this.near = Math.min(this.near ?? dist, dist); // (passed it and going away: the next)
+    const lead = Math.min(4, dist / speed);
+    const v = t.d.vel;
+    return { x: q.x + v.x * lead, z: q.z + v.z * lead, y: q.y + v.y * lead, minAgl: 3, speed, id: `s${t.n}` };
+  }
+
+  pickNow(c, p) {
+    let best = null;
+    let bd = Infinity;
+    for (const t of this.targets(c)) {
+      const q = this.where(t);
+      const d = q ? Math.hypot(q.x - p.x, q.z - p.z) : Infinity;
+      if (d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    this.n = (this.n ?? 0) + 1;
+    this.since = 0;
+    if (best) best.n = this.n;
+    return best;
+  }
+}
+
+const GUIDES = { hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide, spot: SpotGuide, balloons: BalloonsGuide, streamers: StreamersGuide };
 
 /** Can AI flyers fly this challenge? */
 export function aiCanFly(mode) {

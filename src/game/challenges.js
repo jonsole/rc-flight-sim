@@ -266,7 +266,7 @@ export class Challenges {
       return;
     }
     const flyers = list.map((f) => ({ id: f.id, aircraft: f.aircraft, pilot: f.pilot, name: `AI ${f.id.slice(2)} · ${getAircraft(f.aircraft)?.name ?? f.aircraft}` }));
-    this.entrants.set(this.mode, M.Course, this.env, flyers);
+    this.entrants.set(this.mode, M.Course, this.env, flyers, this.course);
   }
 
   #clear() {
@@ -479,6 +479,12 @@ export class Challenges {
       return;
     }
     const Course = MODES[this.mode].Course;
+    if (this.course.helped) {
+      // (AI flyers cut streamers too: not a time to keep.)
+      this.finished = { text: `${s.text}, with AI help` };
+      this.say(`Finished: ${s.text}, with AI help`);
+      return;
+    }
     const all = loadBest();
     const old = all[this.key];
     const better = !old || (Course.higher ? s.value > old.value : s.value < old.value);

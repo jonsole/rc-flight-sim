@@ -258,6 +258,45 @@ phase. `tests/ai-flyers.test.js` flies every exported policy round the club
 field, and every model with take-off and landing through a 10-minute day,
 and fails on a crash.
 
+## AI flyers at the challenges
+
+With AI flyers on and a challenge chosen (Menu → Challenges), they have a go
+too: what each is doing and its best this session show under the challenge
+box (never with your best scores).
+
+- **Hoops, limbo, pylon race, spot landing:** each flies its own copy of the
+  course (not drawn: you see only yours), after taking off, then lands and
+  tries again on its next flight (src/game/aiEntrants.js).
+- **Balloon burst, streamer cutting:** your course, shared: they pop your
+  balloons and cut the streamers too, each counting its own. A streamer
+  time with AI cuts in it isn't kept as your best.
+- **Insect net tow:** not yet (the net would be one you can't see); they fly
+  their circuits.
+
+The fly network is a few metres out, too far for a hoop, so the challenge
+part is flown by a classic autopilot (src/ml/autopilot.js): a line, circle
+or point to follow (from each challenge's guide, src/ml/challengeGuides.js)
+to a bank, climb and speed, to roll and pitch rates, to the sticks through
+the same smoothing as the networks'. The guides line up on each hoop's axis
+(as far back as the arena has room for), round the outside of the pylons,
+under the limbo bar only once lined up (else over the top, clear of the
+poles; round to the next go on an arc that ends on the line), chase balloons
+and streamers (aiming ahead of the streamers: the planes towing them go
+about as fast), and look ahead for trees.
+
+`ml/fly-challenge.js` flies them without the browser:
+
+```
+node ml/fly-challenge.js --challenge hoops --field waterbeach --aircraft mix --flyers 3 --minutes 10
+node ml/fly-challenge.js --challenge limbo --aircraft hobbyzone-aeroscout --trace ai1 --from 60
+```
+
+At Barrack Field (the default field: a small arena, trees all round), one
+flyer, 10 minutes, two days per model: hoops finished on 9 of 10 days (40 s
+to 4 min), the pylon race 10 of 10 (no crashes), limbo mostly 2-5 under, a
+few balloons or streamer cuts each. Spot landings are as good as the landing
+networks: a few metres off for some, 15-30 m for those that float.
+
 ## Evaluating
 
 `ml/eval.js --policy <file>` flies 20 unseen flights (seeds from 5 000 000)
