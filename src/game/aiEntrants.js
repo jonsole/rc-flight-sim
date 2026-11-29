@@ -41,7 +41,7 @@ export class AiEntrants {
     this.env = env;
     for (const f of flyers) {
       const e = { id: f.id, name: f.name, aircraft: f.aircraft, pilot: f.pilot, course: null, best: null, last: null, tries: 0 };
-      e.guide = makeGuide(mode, () => e.course, { limboFloor: LIMBO_FLOOR[f.aircraft] });
+      e.guide = makeGuide(mode, () => e.course, { aircraft: f.aircraft, limboFloor: LIMBO_FLOOR[f.aircraft] });
       if (!e.guide) continue;
       this.#fresh(e);
       f.pilot.challenge = e.guide;

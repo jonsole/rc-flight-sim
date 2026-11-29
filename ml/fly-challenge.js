@@ -73,6 +73,10 @@ const entrants = new AiEntrants();
 entrants.set(o.challenge, Course, env, pilots.map((pilot, i) => ({ id: `ai${i + 1}`, name: `AI ${i + 1}`, aircraft: ids[i], pilot })));
 
 const log = (...a) => o.quiet || console.log(...a);
+if (o.challenge === 'spot' && strip) {
+  const sp = entrants.list[0]?.course.spot;
+  if (sp) log(`spot: ${strip.along(sp).toFixed(1)} along the AI strip (length ${strip.length}, aim ${strip.aimS.toFixed(1)}), ${strip.lateral(sp).toFixed(1)} to the side (width ${strip.width})`);
+}
 log(`${Course.title} (${o.level}) | ${ids.join(', ')} | arena r ${arena.r} m, ${arena.d.toFixed(0)} m from the pilot | wind ${o.wind} m/s from ${o.windDir}°`);
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const dt = 1 / 60;

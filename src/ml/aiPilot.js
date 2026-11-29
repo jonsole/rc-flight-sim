@@ -219,7 +219,18 @@ export class AiPilot {
    * landing strip found for that (fieldStrip.js landAt).
    */
   get #strip() {
-    return (this.diverted && this.field.strip?.landAt) || this.field.strip;
+    const s = (this.diverted && this.field.strip?.landAt) || this.field.strip;
+    // A challenge that says where to touch down (spot landing): the same
+    // strip, moved across to run over that point, aiming there.
+    const at = s && this.challenge?.aimFor?.(s);
+    if (!at) return s;
+    const c = this.aimed;
+    if (c && c.base === s && c.aim === at) return c.strip;
+    const across = s.lateral(at);
+    const aim = s.along(at);
+    const strip = Object.assign(Object.create(Object.getPrototypeOf(s)), s, { x: s.x + s.right.x * across, z: s.z + s.right.z * across, aimAt: aim });
+    this.aimed = { base: s, aim: at, strip };
+    return strip;
   }
 
   /** Battery charge left, 0..1 (the flight model drains it as the motor runs). */
@@ -994,6 +1005,8 @@ export class AiPilot {
         this.prev.set(this.act);
         toControls(this.act, want);
         if (this.phase === 'takeoff') easeTakeoff(this.ac, this.legT, this.vCruise, this.noseWheel, want);
+        // A challenge that says the motor's off (spot landing, after the cut).
+        if (this.challenge?.motorOff?.(this)) want.throttle = 0;
       }
       // Moved smoothly, as a pilot's thumbs do.
       if (skillName) {

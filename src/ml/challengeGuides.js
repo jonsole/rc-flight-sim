@@ -71,8 +71,9 @@ function arcOnto(p, e, d, r, arena = null) {
 }
 
 class Guide {
-  constructor(getCourse) {
+  constructor(getCourse, o = {}) {
     this.getCourse = getCourse;
+    this.aircraft = o.aircraft ?? ''; // (its id)
     this.course = null;
     this.gaveUp = false;
   }
@@ -209,7 +210,7 @@ const LIMBO_HIGH = 8; // m up, away from the bar
 
 class LimboGuide extends Guide {
   constructor(getCourse, o = {}) {
-    super(getCourse);
+    super(getCourse, o);
     this.floor = o.limboFloor ?? 2;
   }
 
@@ -368,7 +369,76 @@ class PylonsGuide extends Guide {
   }
 }
 
-const GUIDES = { hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide };
+// --- Spot landing -----------------------------------------------------------
+// Off the ground and up (the take-off and climb-out as on any flight), then
+// a wide 360° turn round a circle over the arena, above the climb height
+// (the course counts it); then in to land the usual way (circuit, final,
+// the landing network), aiming to touch down on the spot if its strip runs
+// over it, and the throttle cut right back on the last stretch of final,
+// under CUT_BELOW (where the landing network has the motor nearly at idle
+// anyway), and kept off till it's stopped. Checked the whole flight.
+
+const CUT_BELOW = 4; // m up on final (less float than cutting at touchdown)
+const CUT_AT = { 'hobbyzone-aeroscout': 1 }; // (cut at 4 m, the AeroScout dropped a wing in the flare)
+// How far past where they aim each model's landing network usually puts it
+// down (median, m, with smoothed sticks: ml/eval.js touchFromAim): they aim
+// that much short of the spot, where the strip has room before it.
+const FLOATS = { 'hobbyzone-aeroscout': -5, 'buschtrottel-agro': 12, 'buschtrottel-highlander': 31, 'buschtrottel-shockcub': 28, 'multiplex-easystar': 5 };
+
+class SpotGuide extends Guide {
+  always = true;
+
+  reset() {
+    this.circle = null;
+  }
+
+  wants() {
+    const c = this.c;
+    return !!c && c.state !== 'done' && (c.stage === 'climb' || c.stage === 'circuit');
+  }
+
+  fly(pilot) {
+    const c = this.c;
+    if (!c || c.state === 'done' || (c.stage !== 'climb' && c.stage !== 'circuit')) return null;
+    const a = c.env.arena;
+    const g = pilot.groundY(a.x, a.z);
+    if (!this.circle) {
+      const V = pilot.vCruise;
+      const r = Math.max(c.minR + 8, (V * V) / (G * Math.tan(25 * (Math.PI / 180))), 0);
+      this.circle = { x: a.x, z: a.z, r: Math.min(r, Math.max(c.minR + 3, a.r - 15)), turn: 1 };
+    }
+    return { circle: this.circle, y: g + c.climb + 10, minAgl: c.climb + 3, id: 'spot360' };
+  }
+
+  /**
+   * Where to aim to touch down ({ x, z }): the spot, less how far this model
+   * floats (as far as the strip has room before it), if the spot's on or
+   * beside this strip (within 10 m), well along it.
+   */
+  aimFor(strip) {
+    const c = this.c;
+    if (!c || c.state === 'done' || (c.stage !== 'cut' && c.stage !== 'glide')) return null;
+    const along = strip.along(c.spot);
+    if (Math.abs(strip.lateral(c.spot)) > 10 || along < -strip.length / 2 + 8 || along > strip.length / 2 - 15) return null;
+    const float = FLOATS[this.aircraft] ?? 0;
+    const aim = Math.max(-strip.length / 2 + 10, Math.min(along, along - float));
+    const back = along - aim;
+    if (!this.aimPt || this.aimPt.back !== back) this.aimPt = { x: c.spot.x - strip.dir.x * back, z: c.spot.z - strip.dir.z * back, back };
+    return this.aimPt;
+  }
+
+  /** The throttle cut (and kept off). */
+  motorOff(pilot) {
+    const c = this.c;
+    if (!c || c.state === 'done') return false;
+    if (c.stage === 'glide' || c.stage === 'rolling') return true;
+    if (c.stage !== 'cut' || pilot.phase !== 'landing') return false;
+    const p = pilot.ac.position;
+    return p.y - pilot.groundY(p.x, p.z) < (CUT_AT[this.aircraft] ?? CUT_BELOW);
+  }
+}
+
+const GUIDES = { hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide, spot: SpotGuide };
 
 /** Can AI flyers fly this challenge? */
 export function aiCanFly(mode) {
