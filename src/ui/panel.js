@@ -141,6 +141,10 @@ export class Panel {
             challenge === 'none' ? null : this.#pick('challengeLevel', LEVELS)),
           sub('Flight assist'),
           this.#pick('assist', { off: 'Off (manual)', as3x: 'AS3X (gyro stabilised)', safe: 'SAFE (self-levelling)' }),
+          sub('Aerobatics'),
+          this.#check('Aerobatic smoke (B)', 'smoke'),
+          this.#check('Extra propeller effects', 'propEffects'),
+          el('p', { class: 'hint' }, 'Adds gyroscopic reaction, P-factor and spiralling propwash. Try a powered climb in manual mode.'),
           sub('Camera'),
           this.#pick('cameraMode', CAMERA_LABELS),
           sub('Start'),
@@ -617,9 +621,10 @@ export class Panel {
       group('Switches',
       btnRow('reset', 'Reset aircraft'),
       btnRow('camera', 'Change camera'),
-      btnRow('assist', 'Flight assist (cycle)')),
+      btnRow('assist', 'Flight assist (cycle)'),
+      btnRow('smoke', 'Toggle smoke')),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · B: smoke · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

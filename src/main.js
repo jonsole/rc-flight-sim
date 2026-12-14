@@ -10,6 +10,7 @@ import { AircraftPreview } from './ui/preview.js';
 import { Input } from './input/input.js';
 import { TouchControls, isTouchDevice } from './input/touch.js';
 import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
+import { SmokeTrail } from './view/smoke.js';
 import { Debris } from './view/debris.js';
 import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
@@ -194,12 +195,16 @@ let modelBack = 0; // how far the model reaches behind its middle (m; set in rep
 
 /** Swap in another aircraft: new flight model, 3D model and camera mounts. */
 const debris = new Debris(world.scene, ground);
-// Tracks in lying snow from the wheels, skids and airframe (src/world/snowTracks.js).
+const smoke = new SmokeTrail();
+const smokeLight = world.sun.color.clone();
+world.scene.add(smoke.mesh);
+// Tracks in lying snow from the wheels, skids and airframe.
 const snowTracks = new SnowTracks();
 world.scene.add(snowTracks.mesh);
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
+  smoke.clear();
   debris.clear();
   if (model) {
     world.scene.remove(model.root);
@@ -477,6 +482,7 @@ function handHold(def) {
 }
 
 function resetAircraft() {
+  smoke.clear();
   // Put the model back together if anything broke off.
   if (aircraft.broken.size || debris.items.length) replaceModel();
   // Take off into wind along the runway (which may be turned: the club frame).
@@ -835,6 +841,11 @@ input.onAction = (code) => {
     case 'KeyP':
       paused = !paused;
       break;
+    case 'KeyB':
+      settings.smoke = !settings.smoke;
+      saveSettings(settings);
+      if (panel.visible) panel.render();
+      break;
     case 'KeyH':
       settings.showHud = !settings.showHud;
       osd.showHud = settings.showHud;
@@ -1025,7 +1036,13 @@ function frame(now) {
     // points on the model as its tracks: src/world/snowTracks.js).
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
     aircraft.snowDepth = snowDepth(world.snow.cover);
+    aircraft.propEffects = settings.propEffects;
     aircraft.update(dt);
+    smoke.update(dt, aircraft, wind, settings.smoke);
+    if (smoke.mesh.visible) {
+      smoke.mesh.material.color.copy(world.hemi.color).multiplyScalar(world.hemi.intensity * 0.45)
+        .add(smokeLight.copy(world.sun.color).multiplyScalar(world.sun.intensity * 0.4));
+    }
     // Parts that broke off in a crash fly away as debris.
     while (aircraft.breakEvents.length) {
       const ev = aircraft.breakEvents.shift();

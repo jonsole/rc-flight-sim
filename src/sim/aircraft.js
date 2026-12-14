@@ -6,6 +6,7 @@
 // rather than being scripted.
 
 import { Vector3, Quaternion } from 'three';
+import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
 import { batteryDrive } from './battery.js';
 import { coefficients, liftSlope, stallBlend } from './aero.js';
 import { Obstacles } from './obstacles.js';
@@ -113,6 +114,8 @@ export class Aircraft {
     this.broken = new Set();
     this.breakEvents = []; // drained by the renderer to spawn debris
     this.motorPos = vec(def.motor.position);
+    this.propEffects = false;
+    this.propDynamics = propDynamics(def.motor);
 
     // Points checked against obstacles (trees, buildings...): every ground
     // contact plus the leading edge of each wing panel, so a wing can't slice
@@ -354,6 +357,10 @@ export class Aircraft {
     _m.add(_tmp.cross(_r).negate()); // r × F
     _m.x -= Math.max(0, thrust) * def.motor.torqueFactor;
 
+    if (this.propEffects && !this.propBroken) {
+      addPropMoments(_m, this.propDynamics, this.rpm, thrust, _v, this.omega);
+    }
+
     // --- Aerodynamic surfaces --------------------------------------------
     // Ground effect: within about a wingspan of the ground the wing's
     // downwash and tip vortices are blocked. McCormick's factor
@@ -399,7 +406,10 @@ export class Aircraft {
         _sw.sub(_windCG).applyQuaternion(_qi);
         _u.sub(_sw);
       }
-      if (s.propwash) _u.x += this.propWash * s.propwash;
+      if (s.propwash) {
+        _u.x += this.propWash * s.propwash;
+        if (this.propEffects && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
+      }
       // Remove spanwise flow
       _up.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
       const speed2 = _up.lengthSq();

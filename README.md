@@ -89,6 +89,18 @@ npm run build      # output in dist/
 npm run preview
 ```
 
+## Aerobatics
+
+Press **B** in flight to start or stop a white smoke trail. The smoke drifts
+with the wind and disperses over six seconds. It is visible locally only.
+You can also toggle it under **Flying → Aerobatics** or assign a button in
+**Transmitter**.
+
+**Extra propeller effects** in the same Flying menu adds gyroscopic reaction,
+P-factor and spiralling propwash to your aircraft. Try a powered climb and
+a tight pull-up with flight assist off. The propeller inertia, asymmetric
+loading and swirl are estimates. Both options default to off.
+
 ## Battery and landing
 
 The motor responds to voltage under load. The flight display shows **LAND SOON**
@@ -269,7 +281,7 @@ be assigned to *reset* and *change camera*. Settings are saved in the browser.
 
 Keyboard fallback: arrows = aileron/elevator, A/D = rudder, W/S = throttle,
 Hand launch: before throttling up, aileron or rudder turns you round and elevator walks you forward or back, to aim clear of trees.
-R = reset, X = save start position, C = camera, G = flight assist, P = pause, H = HUD, M = mute, Esc = menu.
+R = reset, X = save start position, C = camera, G = flight assist, B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
 
 *Start* (Menu → Flying) is *On the runway* (the field's own take-off spot), *In the air* (30 m up) or *Saved position* (greyed out until there is one): press X wherever you are, on the ground and stopped, in the air (height, heading and speed), or with a hand-launch model in your hand after walking and turning, and you start there from then on. One saved position per field, kept in this browser.
 

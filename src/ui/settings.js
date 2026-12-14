@@ -51,6 +51,8 @@ export const DEFAULT_SETTINGS = {
   // Misc
   volume: 0.6,
   showHud: true,
+  smoke: false,
+  propEffects: false,
   fullscreen: true,      // phones and tablets: full screen when you press Fly (src/ui/fullscreen.js)
   // Touch screens
   touchControls: 'auto', // 'auto' | 'on' | 'off'
