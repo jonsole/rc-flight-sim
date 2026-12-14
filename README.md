@@ -380,6 +380,11 @@ fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
 
+The ground effect calculation accounts for wing bank and the area of each
+attached panel. Wing airflow takes time to separate and reattach during
+quick pitch changes. The player model also shows each wing bending with
+its load. This is a visual approximation. Collision geometry stays rigid.
+
 The E-flite numbers (`src/aircraft/se5a.js`) follow E-flite's published specs:
 899 mm span, 716 mm length, 1303 g with a 4S 2200 mAh pack, 3513-1100Kv motor
 with a 10x5 prop, and the CG at 72 mm behind the top-wing leading edge. Wing

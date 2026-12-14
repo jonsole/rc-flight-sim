@@ -257,6 +257,7 @@ export class Aircraft {
     this.held = null;
     for (const s of this.surfaces) {
       s.sep = null;
+      s.load = 0;
       s.deflection = 0;
     }
   }
@@ -368,17 +369,20 @@ export class Aircraft {
     // at the tail, and the wing behaves as if its aspect ratio were AR/phi
     // (steeper lift curve). h = each panel's height above the terrain.
     let phiSum = 0;
-    let phiN = 0;
+    let activeArea = 0;
     for (const s of this.surfaces) {
-      if (!s.wing) continue;
+      if (!s.wing || this.broken.has(s.part)) continue;
       _cp.copy(s.pos).applyQuaternion(q).add(this.position);
       const h = Math.max(0.01, _cp.y - this.env.ground.heightAt(_cp.x, _cp.z));
       const x = (16 * h) / this.wingSpan;
-      s.ge = (x * x) / (1 + x * x);
-      phiSum += s.ge;
-      phiN++;
+      // Only the component of downwash normal to the ground is blocked.
+      // Fade out in knife-edge flight, retaining the effect when inverted.
+      const vertical = _tmp.copy(s.normal).applyQuaternion(q).y;
+      s.ge = 1 - vertical * vertical / (1 + x * x);
+      phiSum += s.ge * s.area;
+      activeArea += s.area;
     }
-    const phiWing = phiN ? phiSum / phiN : 1;
+    const phiWing = activeArea ? phiSum / activeArea : 1;
     this.groundEffect = 1 - phiWing;
     // Downwash at the tail from the previous wing CL (reduced near the ground).
     const downwash = (phiWing * def.downwashGain * 2 * this.wingCL) / (Math.PI * def.wingAspectRatio);
@@ -393,6 +397,7 @@ export class Aircraft {
       c[axis] += Math.max(-travel, Math.min(travel, target - c[axis]));
     }
     for (const s of this.surfaces) {
+      s.load = 0;
       if (s.part && this.broken.has(s.part)) continue; // broken off
       // Panel velocity through the air = V + ω × r
       _u.crossVectors(this.omega, s.pos).add(_v);
@@ -436,11 +441,19 @@ export class Aircraft {
       // stall angle, but the flow only reattaches once the angle of attack is
       // that much below it, and then takes several chord lengths to do so.
       // So letting the stick go doesn't unstall the wing at once: the nose
-      // has to drop first. Without it the stall follows the angle of attack.
+      // has to drop first. Other wings have a shorter delay with no lock-in.
       const sepOn = stallBlend(alpha, s.foil);
       const hyst = s.foil.stallHysteresis;
-      if (!hyst || s.sep == null) s.sep = sepOn;
-      else {
+      if (s.sep == null || (!hyst && !s.wing)) s.sep = sepOn;
+      else if (!hyst) {
+        // Convective lag in chord lengths. Bound the delay to one degree
+        // so a sudden reversal cannot carry attached lift into backwards flight.
+        const chords = dt * Math.sqrt(speed2) / (s.chordLen || 0.15);
+        const entering = sepOn > s.sep;
+        s.sep += (sepOn - s.sep) * -Math.expm1(-chords / (entering ? 0.5 : 1));
+        const limit = stallBlend(alpha, s.foil, (entering ? 1 : -1) * Math.PI / 180);
+        s.sep = entering ? Math.max(limit, s.sep) : Math.min(limit, s.sep);
+      } else {
         const lenTime = (s.chordLen ?? 0.15) / Math.sqrt(speed2);
         if (sepOn >= s.sep) s.sep += (sepOn - s.sep) * Math.min(1, dt / (SEPARATE_CHORDS * lenTime));
         else if (stallBlend(alpha, s.foil, -hyst) < 0.5) {
@@ -448,7 +461,9 @@ export class Aircraft {
           s.sep += (sepOn - s.sep) * Math.min(1, dt / (REATTACH_CHORDS * lenTime));
         }
       }
-      const co = coefficients(alpha, s.foil, s.sep);
+      // Without explicit hysteresis only part of the flow lags the steady polar.
+      const separation = s.wing && !hyst ? sepOn + 0.25 * (s.sep - sepOn) : s.sep;
+      const co = coefficients(alpha, s.foil, separation);
       let cl = co.cl;
       // Control deflection adds a little profile drag; an aileron deflected
       // down (into the wing's pressure side) much more than one deflected up,
@@ -484,6 +499,7 @@ export class Aircraft {
         _m.add(_r.crossVectors(s.pos, _tmp));
       }
       if (s.wing) {
+        s.load = _tmp.y; // signed body-up force in newtons for visual wing bending
         wingLift += cl * s.area;
         wingArea += s.area;
         wingStall += co.stalled * s.area;

@@ -12,6 +12,7 @@ import { TouchControls, isTouchDevice } from './input/touch.js';
 import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
 import { SmokeTrail } from './view/smoke.js';
 import { Debris } from './view/debris.js';
+import { wingFlex } from './view/wingFlex.js';
 import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
 import { updateLandingShadows } from './world/landing.js';
@@ -192,6 +193,7 @@ let aircraft = null; // flight model
 // whichever camera mode you're in. You keep flying meanwhile.
 let watching = null; // its id ('ai2'), or null for your own plane
 let model = null; // 3D model
+let updateFlex;
 let modelBack = 0; // how far the model reaches behind its middle (m; set in replaceModel, for handHold)
 
 /** Swap in another aircraft: new flight model, 3D model and camera mounts. */
@@ -226,6 +228,7 @@ function replaceModel() {
   const box = new Box3().setFromObject(model.root);
   modelBack = box.isEmpty() ? 0 : Math.max(0, -box.min.x);
   navLights = addNavLights(model, { shine: true });
+  updateFlex = wingFlex(model, aircraft.wingSpan, navLights);
   planeShadow.setModel(model, entry.def.wingSpan);
   world.scene.add(model.root);
   snowTracks.setModel(model);
@@ -1069,6 +1072,7 @@ function frame(now) {
   model.root.position.copy(aircraft.position);
   model.root.quaternion.copy(aircraft.orientation);
   model.update(aircraft, paused ? 0 : dt);
+  updateFlex(aircraft, paused ? 0 : dt);
   navLights.update(world.night, now / 1000, rig.camera, window.innerHeight, aircraft.broken);
 
   const fpv = rig.mode === 'fpv';
