@@ -7,6 +7,7 @@
 // twenty. Eddies are a swirling pattern carried along with the wind, sampled
 // wherever you ask, so the two wings of a model can feel different air.
 import { Vector3 } from 'three';
+import { slopeLift, thermalLift } from './soaring.js';
 import { heightAt } from './terrain.js';
 import { noise3 } from './treeShapes.js';
 
@@ -23,6 +24,9 @@ export class Wind {
     this.speed = 3;          // m/s at 10 m
     this.directionDeg = 270; // direction wind blows FROM, compass-style (0 = -z/"north")
     this.turbulence = 0.3;   // 0..1
+    this.thermalStrength = 0;
+    this.thermalX = this.thermalZ = 0;
+    this.slopeLift = false;
     this.gust = new Vector3();
     this._t = 0;
     this.trees = null;
@@ -183,6 +187,11 @@ export class Wind {
     const s = U * gradient * (1 - fx.slow);
     const g = Math.min(1, agl / 3);
     out.set(dx * s + this.gust.x * g, this.gust.y * g * Math.min(1, agl / 10) + U * fx.lift, dz * s + this.gust.z * g);
+    if (this.slopeLift) out.y += slopeLift(heightAt, pos.x, pos.z, agl, dx, dz, s);
+    if (this.thermalStrength > 0) {
+      out.y += thermalLift(pos.x - this.thermalX, pos.z - this.thermalZ, agl,
+        dx * U, dz * U, this._t, this.thermalStrength);
+    }
     if (fx.eddy > 0.005 && U > 0.1) {
       // Eddies: a swirling pattern carried along with the wind (and slowly
       // changing), as big as the trees that made them.

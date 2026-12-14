@@ -90,6 +90,18 @@ npm run build      # output in dist/
 npm run preview
 ```
 
+## Soaring
+
+Under **Weather → Soaring**, both lift options start off. Try the EasyStar
+with wind speed at zero and **Thermals** at 4 m/s. Start in the air, cut
+power and circle near the start. **AIR** shows vertical air movement in m/s.
+**V/S** shows your climb or descent. Weak lift can slow a descent even
+when the aircraft is still losing height.
+
+Thermals widen and lean downwind with height. Expect sink around the core.
+For **Slope lift**, set a wind blowing uphill and fly parallel to the ridge
+on its windward side. Expect sinking air behind the ridge.
+
 ## Aerobatics
 
 Select **Kestrel 3D 900** for a purpose-built aerobatic model. Its estimated

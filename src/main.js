@@ -109,6 +109,7 @@ const world = new World(obstacles, { quality, viewDistance: viewDistance(setting
 // Built a step at a time, the start screen showing how far it's got.
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
+[wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
 wind.setTrees(obstacles.trees); // trees shelter the field and stir up the air behind them
 const input = new Input();
 const rig = new CameraRig(settings);
@@ -360,6 +361,8 @@ function applySettings() {
   wind.speed = settings.windSpeed;
   wind.directionDeg = settings.windDir;
   wind.turbulence = settings.turbulence;
+  wind.thermalStrength = settings.thermalStrength;
+  wind.slopeLift = settings.slopeLift;
   applyTime(); // (and the cloud cover)
   world.setGodRays(settings.godRays === false ? 0 : 1);
   world.setVolumetricClouds(settings.clouds3d !== false);
@@ -1052,7 +1055,8 @@ function frame(now) {
     debris.update(dt);
     ai.update(dt);
     snowTracks.update(aircraft, dt, world.snow, debris.items);
-    osd.update(dt, aircraft);
+    const soaring = wind.thermalStrength > 0 || wind.slopeLift;
+    osd.update(dt, aircraft, soaring ? wind.at(aircraft.position, aircraft.time, windTmp).y : null);
   }
   // Following the clock: move the sun along every 20 s.
   if (settings.useClock && (clockTimer -= dt) <= 0) {

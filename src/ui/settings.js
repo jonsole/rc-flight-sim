@@ -36,6 +36,8 @@ export const DEFAULT_SETTINGS = {
   googleKey: '',         // your Google Maps Platform API key (stays in this browser)
   // Environment
   windSpeed: 3,
+  thermalStrength: 0,
+  slopeLift: false,
   windDir: 270,
   turbulence: 0.3,
   timeOfDay: 14,         // hours, local solar time

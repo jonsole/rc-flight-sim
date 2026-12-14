@@ -1,5 +1,9 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
+function signed(v) {
+  return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
+}
+
 function batteryWarning(ac) {
   const used = ac.battery.used / ac.def.battery.capacity;
   if (used >= 1) return 'MOTOR OFF';
@@ -11,8 +15,7 @@ export class OSD {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.flightTime = 0;
-    this.armed = false;
+    this.reset();
     this.showHud = true;
   }
 
@@ -26,12 +29,17 @@ export class OSD {
     this.h = h;
   }
 
-  update(dt, aircraft) {
+  update(dt, aircraft, air = null) {
+    const k = 1 - Math.exp(-dt / 0.45);
+    this.air = air == null ? null : (this.air ?? air) * (1 - k) + k * air;
+    this.climb += (aircraft.velocity.y - this.climb) * k;
     if (aircraft.throttleActual > 0.05) this.armed = true;
     if (this.armed && !aircraft.crashed) this.flightTime += dt;
   }
 
   reset() {
+    this.air = null;
+    this.climb = 0;
     this.flightTime = 0;
     this.armed = false;
   }
@@ -171,6 +179,8 @@ export class OSD {
     const vs = ac.velocity.y;
     this.#text(`${vs >= 0 ? '+' : ''}${vs.toFixed(1)} m/s`, w - pad, h / 2 + fs * 1.3, 'right', fs * 0.8);
 
+    if (this.air != null) this.#text(`AIR ${signed(this.air)} m/s`, w - pad, h / 2 + fs * 2.5, 'right', fs * 0.8);
+
     // Home arrow and distance
     const dx = info.home.x - ac.position.x;
     const dz = info.home.z - ac.position.z;
@@ -211,8 +221,8 @@ export class OSD {
     // Bottom-left normally; top-left when the touch sticks occupy the bottom.
     let y = info.touch ? 64 : h - 16 - fs * 4.2;
     const lines = [
-      `SPD ${Math.round(ac.airspeed * 3.6)} km/h`,
-      `ALT ${ac.position.y.toFixed(1)} m`,
+      `SPD ${Math.round(ac.airspeed * 3.6)} km/h` + (this.air == null ? '' : `   AIR ${signed(this.air)} m/s`),
+      `ALT ${ac.position.y.toFixed(1)} m` + (this.air == null ? '' : `   V/S ${signed(this.climb)} m/s`),
       `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
       `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
     ];
