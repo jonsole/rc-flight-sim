@@ -6,6 +6,7 @@
 // rather than being scripted.
 
 import { Vector3, Quaternion } from 'three';
+import { batteryDrive } from './battery.js';
 import { coefficients, liftSlope, stallBlend } from './aero.js';
 import { Obstacles } from './obstacles.js';
 
@@ -301,7 +302,7 @@ export class Aircraft {
     _qi.copy(q).invert();
 
     // --- Motor -----------------------------------------------------------
-    const target = this.crashed || this.propBroken ? 0 : this.controls.throttle;
+    const target = this.crashed || this.propBroken || this.battery.used >= def.battery.capacity ? 0 : this.controls.throttle;
     const k = Math.min(1, dt / def.motor.spoolTime);
     this.throttleActual += (target - this.throttleActual) * k;
 
@@ -320,9 +321,7 @@ export class Aircraft {
     // throttle, where the motor is lightly loaded); static thrust goes as RPM²
     // and falls off linearly to the prop's pitch speed at that RPM. Above it
     // the prop windmills and adds drag.
-    // A draining battery's voltage drops, and the motor's rpm with it
-    // (1 on a fresh pack: the model's figures are for a fresh one).
-    const rpmFrac = Math.pow(this.throttleActual, 0.75) * (this.battery.restFrac ?? 1);
+    const rpmFrac = batteryDrive(def.battery, this.battery, this.throttleActual, dt);
     const powered = Math.max(
       -0.1 * def.motor.staticThrust * rpmFrac,
       def.motor.staticThrust * (rpmFrac * rpmFrac - (rpmFrac * vAxial) / def.motor.pitchSpeed),
@@ -545,16 +544,6 @@ export class Aircraft {
         this.velocity.set(def.handLaunch.speed, 0, 0).applyQuaternion(q);
       }
     }
-
-    // --- Battery -----------------------------------------------------------
-    const b = def.battery;
-    const current = b.maxCurrent * Math.pow(this.throttleActual, 1.6);
-    this.battery.current = current;
-    this.battery.used += (current * dt * 1000) / 3600;
-    const soc = Math.max(0, 1 - this.battery.used / b.capacity);
-    const restCell = 3.3 + 0.9 * soc - 0.25 * Math.pow(1 - soc, 6);
-    this.battery.restFrac = restCell / 4.2;
-    this.battery.voltage = b.cells * restCell - current * b.internalResistance;
   }
 
   /** Mix stick inputs with gyro/attitude feedback, like AS3X+ and SAFE Select. */

@@ -89,6 +89,14 @@ npm run build      # output in dist/
 npm run preview
 ```
 
+## Battery and landing
+
+The motor responds to voltage under load. The flight display shows **LAND SOON**
+at 20% charge remaining. At 5%, **POWER LIMITED** means motor power is tapering
+off. At empty, **MOTOR OFF** means you can still steer and glide to a landing.
+Resetting the aircraft gives you a fresh pack. These thresholds approximate
+a soft cutoff and apply to all models.
+
 ## Hosting on GitHub Pages
 
 `.github/workflows/pages.yml` publishes one Pages site with two channels:

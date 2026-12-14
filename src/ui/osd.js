@@ -1,5 +1,12 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
+function batteryWarning(ac) {
+  const used = ac.battery.used / ac.def.battery.capacity;
+  if (used >= 1) return 'MOTOR OFF';
+  if (used >= 0.95) return 'POWER LIMITED';
+  return used >= 0.8 ? 'LAND SOON' : '';
+}
+
 export class OSD {
   constructor(canvas) {
     this.canvas = canvas;
@@ -150,8 +157,9 @@ export class OSD {
 
     const v = ac.battery.voltage;
     const cells = ac.def.battery.cells;
+    const warning = batteryWarning(ac);
     const low = v / cells < 3.5;
-    this.#text(`${v.toFixed(1)}V${low && Math.floor(performance.now() / 400) % 2 ? ' LOW' : ''}`, pad, top, 'left', fs);
+    this.#text(`${v.toFixed(1)}V ${warning || (low && Math.floor(performance.now() / 400) % 2 ? 'LOW' : '')}`, pad, top, 'left', fs);
     this.#text(`${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
     const t = this.flightTime;
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
@@ -205,7 +213,7 @@ export class OSD {
     const lines = [
       `SPD ${Math.round(ac.airspeed * 3.6)} km/h`,
       `ALT ${ac.position.y.toFixed(1)} m`,
-      `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V`,
+      `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
       `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
     ];
     for (const l of lines) {
