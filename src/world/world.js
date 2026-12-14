@@ -886,7 +886,7 @@ export class World {
     const tex = grassTexture();
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
-    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))));
+    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))), { sparkle: true });
     const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -909,7 +909,7 @@ export class World {
       g.rotateX(-Math.PI / 2);
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
       const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
-      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)))));
+      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)), { sparkle: true })));
       // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
       rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
       rw.receiveShadow = true;
@@ -920,7 +920,7 @@ export class World {
 
     // Pilot box (gravel pad) and safety fence line, where the club has them.
     if (PILOT_PAD) {
-      const pad = new Mesh(new PlaneGeometry(PILOT_PAD.length, PILOT_PAD.width), addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: gravelTexture(), polygonOffset: true, polygonOffsetFactor: -2 }))));
+      const pad = new Mesh(new PlaneGeometry(PILOT_PAD.length, PILOT_PAD.width), addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: gravelTexture(), polygonOffset: true, polygonOffsetFactor: -2 })), { sparkle: true }));
       addLandingShadows(pad.material);
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(PILOT_PAD.x, 0.002, PILOT_PAD.z);

@@ -137,13 +137,54 @@ vec3 snowColour(vec2 sp, float n) {
 }
 `;
 
+// One crystal per patch, fixed in world space. A narrow range of reflected
+// directions catches the sun. Filter the spot in screen pixels and retire
+// the layer before its individual patches become too small to resolve.
+const GLINT_GLSL = /* glsl */ `
+float snGlint(vec2 p, vec2 dx, vec2 dy, vec3 halfDir) {
+  float footprint = max(length(dx), length(dy));
+  if (footprint >= 0.25) return 0.0;
+  vec2 cell = floor(p);
+  vec2 centre = 0.25 + 0.5 * vec2(snHash(cell), snHash(cell + 37.1));
+  vec2 d = fract(p) - centre;
+  float det = dx.x * dy.y - dx.y * dy.x;
+  vec2 pixel = vec2(d.x * dy.y - d.y * dy.x, d.y * dx.x - d.x * dx.y) / max(abs(det), 1e-10);
+  float r2 = dot(pixel, pixel);
+  if (r2 > 4.0) return 0.0;
+  float phase = snHash(cell + 13.7) + dot(halfDir, vec3(centre - 0.5, 0.16)) * 18.0;
+  float flash = 1.0 - smoothstep(0.01, 0.085, abs(fract(phase) - 0.5));
+  return flash * exp(-1.7 * r2) * (1.0 - smoothstep(0.09, 0.25, footprint));
+}
+`;
+
+const GLINT_LIGHT = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0
+  // The direct contribution already includes tree, aeroplane and cloud
+  // shadows. Exclude moonlight and heavily diffused sunlight as well.
+  float sunlit = smoothstep(1.3, 2.4, directionalLights[0].color.r)
+               * smoothstep(0.06, 0.28, reflectedLight.directDiffuse.r);
+  #ifdef SUN_SHADE
+    sunlit *= smoothstep(0.5, 0.95, sunShade);
+  #endif
+  vec2 snDx = dFdx(vSnowWorld.xz), snDy = dFdy(vSnowWorld.xz);
+  if (snowMask * sunlit > 0.001) {
+    vec3 sunRay = inverseTransformDirection(directionalLights[0].direction, viewMatrix);
+    vec3 halfDir = normalize(normalize(cameraPosition - vSnowWorld) + sunRay);
+    float glint = snGlint(vSnowWorld.xz * 32.0, snDx * 32.0, snDy * 32.0, halfDir)
+                + snGlint(vSnowWorld.xz * 6.0, snDx * 6.0, snDy * 6.0, halfDir);
+    outgoingLight += vec3(5.0, 5.6, 6.0) * glint * sunlit * snowMask;
+  }
+#endif
+`;
+
 /**
  * Snow lying on a Lambert/Standard material: on surfaces facing up, by
  * how much snow there is (snowUniforms.uSnow), patchy where it's thin.
  * Trees and bushes too: the tops of branches and twigs, and snow caught
  * on the upper sides of the leafy and needle crowns.
  * @param {object} material
- * @param {{ flatness?: number, amount?: number, strength?: number, foliage?: boolean }} [opts]
+ * @param {{ sparkle?: boolean, flatness?: number, amount?: number, strength?: number, foliage?: boolean }} [opts]
+ *   sparkle   sun glints on open snow-covered ground
  *   flatness  how flat a surface has to be (the cosine of its slope where
  *             snow starts to stay; default ~55°)
  *   amount    how much of the lying snow it holds (default 1; foliage less)
@@ -159,6 +200,7 @@ export function addSnowCover(material, opts = {}) {
   const amount = (opts.amount ?? 1).toFixed(3);
   const strength = (opts.strength ?? 1).toFixed(3);
   const foliage = !!opts.foliage;
+  const sparkle = !!opts.sparkle;
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
@@ -177,8 +219,10 @@ export function addSnowCover(material, opts = {}) {
         uniform float uSnowAspect;
         varying vec3 vSnowWorld;
         ${SNOW_GLSL}
+        ${sparkle ? GLINT_GLSL : ''}
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        ${sparkle ? 'float snowMask = 0.0;' : ''}
         // (After every change to the normal: the distant trees' pictures
         // set theirs in normal_fragment_maps.)
         if (uSnow > 0.0 || uSnowLine < 9e4) {
@@ -227,11 +271,14 @@ export function addSnowCover(material, opts = {}) {
           #endif
           vec3 snowCol = snowColour(sp, n);
           #endif
+          ${sparkle ? 'snowMask = s;' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);
+    if (sparkle) shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `${GLINT_LIGHT}\n#include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|snow${flat}|${amount}|${strength}|${foliage}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|snow${flat}|${amount}|${strength}|${foliage}|${sparkle}`;
   material.needsUpdate = true;
   return material;
 }
