@@ -19,6 +19,35 @@
 // Z is up: nose towards +X, right wing towards -Y. Metres.
 import { Box3, Group, Matrix4, Quaternion, Vector3 } from 'three';
 
+// Approximate the distant horizon using the scene's changing sky and ground
+// light. Both the reflected ray and the hemisphere axis are in view space.
+// Materials are shared by cloned models, so install just once per material.
+const coated = new WeakSet();
+function addReflections(m) {
+  if (!m?.isMeshStandardMaterial || coated.has(m) || /^decal/i.test(m.name)) return;
+  coated.add(m);
+  const prev = m.onBeforeCompile;
+  const key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => key + '|airframe';
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      #if NUM_HEMI_LIGHTS > 0 && !defined(USE_ENVMAP)
+        vec3 toEye = normalize(vViewPosition);
+        vec3 ray = reflect(-toEye, normal);
+        float elevation = dot(ray, hemisphereLights[0].direction);
+        float spread = 0.04 + 0.8 * material.roughness * material.roughness;
+        vec3 horizon = mix(hemisphereLights[0].groundColor, hemisphereLights[0].skyColor,
+                           smoothstep(-spread, spread, elevation));
+        float grazing = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
+        vec3 sheenF = mix(material.specularColor, vec3(1.0), grazing * (1.0 - material.roughness));
+        outgoingLight += horizon * sheenF * (0.48 - 0.39 * material.roughness);
+      #endif
+      #include <opaque_fragment>`);
+  };
+  m.needsUpdate = true;
+}
+
 const CONTROLS = ['aileron_R', 'aileron_L', 'elevon_R', 'elevon_L', 'elevator', 'rudder'];
 const PARTS = { wing_R: 'wingR', wing_L: 'wingL', tail: 'tail', gear_R: 'wheelR', gear_L: 'wheelL', canopy: 'canopy', prop: 'prop' };
 
@@ -109,6 +138,7 @@ export function createFileModel(scene, { propFrom = null } = {}) {
     o.castShadow = true;
     o.receiveShadow = false;
     for (const m of [o.material].flat()) {
+      addReflections(m);
       if (/^decal/i.test(m?.name || '') && !m.polygonOffset) {
         m.polygonOffset = true;
         m.polygonOffsetFactor = -2;

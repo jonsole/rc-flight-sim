@@ -398,3 +398,28 @@ ${mownGlsl()}
 }
 
 export { TRACK, CAR_PARK };
+
+// Keep the painted strip's wear and markings, with the same blade scale
+// as the adjacent field. Apply before snow so blades never show through it.
+export function addStripGrass(material) {
+  const prev = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + '|stripGrass';
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.uniforms.stripGrass = { value: grassFineTexture() };
+    shader.uniforms.stripMean = { value: fineMean.x };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D stripGrass;
+        uniform float stripMean;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 stripP = vCloudWorld.xz;
+        vec3 cutBlades = texture2D(stripGrass, stripP / 0.9).rgb;
+        vec3 clippings = texture2D(stripGrass, vec2(stripP.y, -stripP.x) / 0.37 + 0.31).rgb;
+        float closeUp = 1.0 - smoothstep(6.0, 35.0, distance(cameraPosition, vCloudWorld));
+        float turf = 1.0 - smoothstep(0.45, 0.75, diffuseColor.b);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(cutBlades, clippings, 0.4) / stripMean, 0.65 * turf * closeUp);`);
+  };
+  return material;
+}

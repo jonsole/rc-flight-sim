@@ -83,26 +83,32 @@ vec4 vfAlong(vec3 from, vec3 to, vec3 hazeCol) {
   vec3 ray = to - from;
   float len = length(ray);
   vec3 dir = ray / max(len, 1e-4);
-  // Only where the line is low enough to meet mist or cloud.
-  float ymax = max(fogMistA.y * 1.6 + 30.0, fogMistA.z > 0.0 ? fogMistB.y + 14.0 : 0.0);
-  float t0 = 0.0, t1 = len;
-  if (abs(dir.y) > 1e-4) {
-    float tTop = (ymax - from.y) / dir.y;
-    if (dir.y > 0.0) t1 = min(t1, max(tTop, 0.0)); else t0 = max(t0, tTop);
-  } else if (from.y > ymax) t1 = 0.0;
+  // Clip to the weather layer. A horizontal ray inside it still has
+  // fog. Use the same 3 km horizon for sky, cloud sheets and scenery.
+  float top = max(fogMistA.x > 0.0 ? fogMistA.y * 2.5 + 20.0 : 0.0,
+                  fogMistA.z > 0.0 ? fogMistB.y + 14.0 : 0.0);
+  float bottom = fogMistA.x > 0.0 ? -1e5 : fogMistB.x - 17.0;
+  float start = 0.0, endT = min(len, 3000.0);
+  if (abs(dir.y) > 1e-6) {
+    float a = (bottom - from.y) / dir.y, b = (top - from.y) / dir.y;
+    start = max(start, min(a, b));
+    endT = min(endT, max(a, b));
+  } else if (from.y > top || from.y < bottom) endT = 0.0;
+
+  // Anchor intervals at entry instead of stretching them to the object.
+  // A tree, the sky behind it and the approaching plane then sample the
+  // same foreground banks. Only the final interval changes with depth.
   float odMist = 0.0, odCloud = 0.0;
-  if (t1 > t0) {
-    // Evenly spaced samples, the same for every pixel (per-pixel jitter
-    // showed as grain).
-    const int N = 10;
-    float j = 0.5;
-    float step = (t1 - t0) / float(N);
-    for (int i = 0; i < N; i++) {
-      vec3 p = from + dir * (t0 + (float(i) + j) * step);
-      vec2 d = vfDensity(p, 0.0);
-      odMist += d.x * step;
-      odCloud += d.y * step;
-    }
+  float t = start;
+  float verticalLimit = 16.0 / max(abs(dir.y), 0.001);
+  for (int i = 0; i < 20; i++) {
+    if (t >= endT || odMist + odCloud > 7.0) break;
+    float width = min(10.0 + 0.37 * (t - start), verticalLimit);
+    float ds = min(width, endT - t);
+    vec2 d = vfDensity(from + dir * (t + ds * 0.5), 0.0);
+    odMist += d.x * ds;
+    odCloud += d.y * ds;
+    t += ds;
   }
   // Cloud: grey from below, white from above (the camera's side of it).
   float fromAbove = smoothstep(fogMistB.x, fogMistB.y, from.y);
@@ -147,18 +153,18 @@ export function installVolumetricFog(hazeDensity) {
 #endif`;
   ShaderChunk.fog_fragment = `#ifdef USE_FOG
 	{
-		float hz = ${hazeDensity.toFixed(7)} * vFogDepth;
+		float rangeM = distance(cameraPosition, vFogWorld);
+		float hz = ${hazeDensity.toFixed(7)} * rangeM;
 		float od = hz * hz;
 		// Falling snow: the air thick with it, evenly.
-		od += fogUnder.w * vFogDepth;
-		vec3 col = fogColor;
+		od += fogUnder.w * rangeM;
+		vec3 col = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-od));
 		if ( fogMistA.x > 0.0 || fogMistA.z > 0.0 ) {
 			vec4 f = vfAlong( cameraPosition, vFogWorld, fogColor );
 			// Mist and cloud over the haze (the nearer of them, mostly).
-			col = mix( fogColor, f.yzw, f.x / max( f.x + od, 1e-5 ) );
-			od += f.x;
+			col = mix(col, f.yzw, 1.0 - exp(-f.x));
 		}
-		gl_FragColor.rgb = mix( gl_FragColor.rgb, col, 1.0 - exp( - od ) );
+		gl_FragColor.rgb = col;
 	}
 #endif`;
 }

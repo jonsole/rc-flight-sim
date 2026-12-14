@@ -13,6 +13,7 @@ import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
 import { Debris } from './view/debris.js';
 import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
+import { updateLandingShadows } from './world/landing.js';
 import { Shadows } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
 import { Peers } from './view/peers.js';
@@ -1088,6 +1089,7 @@ function frame(now) {
   world.updateShadows();
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
   world.updateLod(rig.camera.position); // leafy crowns near the camera (src/world/lod.js)
+  updateLandingShadows(aircraft, ground);
   planeShadow.update(renderer, aircraft.position, world.lightDir, shadowDark);
   world.updateWindsock(wind.at(windsockPos, 0, windTmp), dt, now / 1000);
   if (!paused) world.updateClouds(dt, wind); // (the steady wind: drift aloft)
@@ -1101,7 +1103,7 @@ function frame(now) {
   rssi = Math.max(0, Math.min(99, Math.round(99 - dist / 8)));
   analog.style.opacity = fpv && settings.fpvAnalog ? String(0.06 + Math.max(0, (dist - 250) / 900)) : '0';
 
-  // In fog, nothing beyond what can be seen is drawn (smoother in thick fog).
+  // Only uniform falling snow limits visibility in every direction.
   {
     const far = Math.min(20000, world.visibleFar ?? Infinity);
     if (Math.abs(rig.camera.far - far) > 1) {

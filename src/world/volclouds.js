@@ -214,14 +214,17 @@ export class VolumetricClouds {
         ${SHARED}
         void main() {
           vec4 v = invProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-          vec3 dir = normalize((camWorld * vec4(v.xyz / v.w, 0.0)).xyz);
+          vec3 dir = normalize((camWorld * vec4(v.xyz, 0.0)).xyz);
           float base = cloudShape.x, T = cloudShape.y;
           // Through the layer (slab) along the line of sight.
-          if (abs(dir.y) < 1e-4) { gl_FragColor = vec4(0.0); return; }
-          float ta = (base - camPos.y) / dir.y, tb = (base + T - camPos.y) / dir.y;
-          float t0 = max(min(ta, tb), 0.0), t1 = max(ta, tb);
-          if (t1 <= 0.0) { gl_FragColor = vec4(0.0); return; }
-          t1 = min(t1, t0 + 7000.0); // (far off it's haze anyway)
+          // A level view inside the layer still intersects cloud.
+          float t0 = 0.0, t1 = 7000.0;
+          if (abs(dir.y) > 1e-6) {
+            float ta = (base - camPos.y) / dir.y, tb = (base + T - camPos.y) / dir.y;
+            t0 = max(min(ta, tb), 0.0);
+            t1 = min(max(ta, tb), t0 + 7000.0);
+          } else if (camPos.y < base || camPos.y > base + T) t1 = 0.0;
+          if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
           // Big steps through clear air; on meeting cloud, back a step and
           // through it in small ones (so tall clouds don't show as slices).
           float coarse = clamp((t1 - t0) / 24.0, 20.0, 150.0); // (thin parts aren't stepped over)
@@ -348,7 +351,7 @@ export class VolumetricClouds {
         uniform float godRays;
         void main() {
           vec4 v = invProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-          vec3 dir = normalize((camWorld * vec4(v.xyz / v.w, 0.0)).xyz);
+          vec3 dir = normalize((camWorld * vec4(v.xyz, 0.0)).xyz);
           float toSun = dot(dir, cloudSunDir);
           // (Only within ~60 degrees of the sun, where they show.)
           if (toSun < 0.5 || cloudSunDir.y < 0.03) { gl_FragColor = vec4(0.0); return; }
@@ -424,7 +427,9 @@ export class VolumetricClouds {
     const camPos = this.uniforms.camPos.value.setFromMatrixPosition(camera.matrixWorld);
     renderer.autoClear = true;
     // The pattern map, every few frames, centred on the camera (on whole texels).
-    const step = SPAN / MAP;
+    // Keep mip levels through level 3 aligned as the map recentres.
+    // A one-texel shift changes which cells get averaged at every level.
+    const step = 8 * SPAN / MAP;
     const cx = Math.round(camPos.x / step) * step;
     const cz = Math.round(camPos.z / step) * step;
     if (this.frame++ % 4 === 0 || cx !== this.mapCentre.x || cz !== this.mapCentre.y) {

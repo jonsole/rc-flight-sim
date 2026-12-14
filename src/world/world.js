@@ -12,7 +12,8 @@ import { clubAngle, LOCATION } from '../sim/location.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
-import { addGroundDetail, groundUniforms } from './ground.js';
+import { addLandingShadows } from './landing.js';
+import { addStripGrass, addGroundDetail, groundUniforms } from './ground.js';
 import { seasonFor } from './seasons.js';
 import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, addLeafShading, leafUniforms } from './trees.js';
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
@@ -700,21 +701,14 @@ export class World {
     const H = Math.max(top * 0.3, 4);
     const overhead = mistD * (Math.max(0, top - camPos.y) + H * Math.exp(-Math.max(0, camPos.y - top) / H));
     const veil = 1 - Math.exp(-overhead * 1.2);
-    // How far anything can be seen (m): in the mist (or a cloud), beyond the
-    // point where it's all but solid fog there's no need to draw anything
-    // (the camera's far plane: see main.js).
-    const groundY = heightAt(camPos.x, camPos.z);
-    const inMist = mistD > 0 ? 1 - smooth(groundY + top, groundY + top * 2 + 20, camPos.y) : 0;
-    let far = Infinity;
-    if (inMist > 0) far = 6 / (0.7 * mistD) / Math.max(inMist, 1e-3);
-    if (inCloud > 0.3) far = Math.min(far, 350 / inCloud);
+    // Patchy fog cannot set a global far plane: a clear view through
+    // a gap may extend kilometres beyond the bank around the camera.
     // Falling snow: the air thickens evenly (volfog.js); nothing is seen
     // much past twice the visibility.
     const falling = this.snow.falling;
     const snowVis = snowVisibility(falling);
     fog4.under.w = falling > 0 ? 3 / snowVis : 0;
-    far = Math.min(far, snowVis * 2.5);
-    this.visibleFar = Math.max(250, far);
+    this.visibleFar = snowVis * 2.5;
     const grey = Math.max(veil, inCloud);
     this.fogNow = grey;
     // The haze turns pale grey with mist: its own colour of the moment,
@@ -740,7 +734,7 @@ export class World {
     su.skyFogColor.value.copy(fog.color).convertLinearToSRGB(); // (as the scene's fog uses it)
     this.clouds.uniforms.mistFade.value = Math.min(1, Math.max(grey * 1.3, falling * 1.5));
     // Sunlight through the mist above you, and below the low cloud.
-    const overcast = camPos.y < lc.base ? lc.amount * 0.6 : 0;
+    const overcast = lc.amount * 0.6 * (1 - smooth(lc.base - 10, lc.top, camPos.y));
     const dim = 1 - Math.max(veil * 0.75, overcast, inCloud * 0.8, Math.min(0.85, falling * 1.2));
     this.sun.intensity = (this.sunBase ?? this.sun.intensity) * dim;
     this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + 0.15 * grey);
@@ -893,7 +887,7 @@ export class World {
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
     const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))));
-    const ground = new Mesh(geo, mat);
+    const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.terrainMesh = ground;
@@ -914,7 +908,8 @@ export class World {
       const g = new PlaneGeometry(RUNWAY.length, RUNWAY.width);
       g.rotateX(-Math.PI / 2);
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
-      const rw = new Mesh(g, addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 }))));
+      const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
+      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)))));
       // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
       rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
       rw.receiveShadow = true;
@@ -926,6 +921,7 @@ export class World {
     // Pilot box (gravel pad) and safety fence line, where the club has them.
     if (PILOT_PAD) {
       const pad = new Mesh(new PlaneGeometry(PILOT_PAD.length, PILOT_PAD.width), addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: gravelTexture(), polygonOffset: true, polygonOffsetFactor: -2 }))));
+      addLandingShadows(pad.material);
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(PILOT_PAD.x, 0.002, PILOT_PAD.z);
       pad.receiveShadow = true;

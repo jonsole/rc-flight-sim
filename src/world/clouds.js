@@ -162,7 +162,7 @@ export class CloudLayer {
           vec4 w = modelMatrix * vec4(position, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
-          gl_Position.z = gl_Position.w * 0.99999;
+          gl_Position.z = gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
         ${UNIFORM_DECLS}
@@ -245,7 +245,7 @@ export class CloudLayer {
           vec4 w = modelMatrix * vec4(position, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
-          gl_Position.z = gl_Position.w * 0.99999;
+          gl_Position.z = gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
         uniform vec2 cirrusOffset; uniform float cirrusAmount; uniform vec2 cirrusDir;
