@@ -1,3 +1,4 @@
+import { buildKestrel } from './kestrel.js';
 // The flight-model half of the aircraft registry, with nothing that needs
 // Vite or a browser: turns a model's JSON file (src/aircraft/models/) into
 // its builder's entry ({ id, name, def, ... }) with the built-in tuning
@@ -10,7 +11,7 @@ import { buildAeroScout } from './aeroscout.js';
 import { buildEasyStar } from './easystar.js';
 import { tunedDef } from '../sim/tuning.js';
 
-export const BUILDERS = { se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
+export const BUILDERS = { kestrel: buildKestrel, se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
 
 /** JSON options to the builders' terms: `…Deg` angles to radians (key without "Deg"); notes dropped. */
 export function fromJson(o) {

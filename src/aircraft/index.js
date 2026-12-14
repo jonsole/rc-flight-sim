@@ -1,6 +1,6 @@
 // Aircraft registry. Each model's settings live in a JSON file in
 // src/aircraft/models/ (readable and editable on GitHub): which builder makes
-// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar), its name and summary, and the
+// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar | kestrel), its name and summary, and the
 // builder's options (units: metres, kilograms, newtons, seconds; angles in
 // degrees where the name ends in "Deg"). A "tuning" section holds built-in
 // changes in the Tuning tab's terms (src/sim/tuning.js), applied on top.
@@ -12,6 +12,7 @@ import { buildEntry, fromJson } from './defs.js';
 import { createFileModel } from './fileModel.js';
 import { propModel } from './prop.js';
 import { Group } from 'three';
+import { kestrelModel } from './kestrelModel.js';
 
 /** Stands in until the model file has loaded (and in tests, which don't load them). */
 function emptyModel() {
@@ -29,7 +30,7 @@ export function buildAircraft(json) {
   const withFile = {
     ...entry,
     modelFile: modelFile || null,
-    fileScene: null,
+    fileScene: json.builder === 'kestrel' ? kestrelModel(entry.geometry) : null,
     /** opts.prop: the prop as tuned ({ diameterIn, pitchIn, blades, tip }); default the model's own. */
     createModel(o = {}) {
       if (!withFile.fileScene) return emptyModel();
@@ -65,6 +66,7 @@ export function loadModelFile(id, onProgress) {
   const a = getAircraft(id);
   if (!loads.has(a.id)) {
     loads.set(a.id, (async () => {
+      if (a.fileScene) return true;
       if (!a.modelFile) return false;
       const url = MODEL_URLS[a.modelFile];
       if (!url) {

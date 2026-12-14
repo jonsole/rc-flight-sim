@@ -1,0 +1,9 @@
+{
+  "id": "kestrel-3d",
+  "builder": "kestrel",
+  "name": "Kestrel 3D 900",
+  "summary": "900 mm electric aerobat. Symmetrical wing, full-span ailerons, oversized tail and 3S power. Coral tops, striped undersides. Try vertical climbs and slow rolls. B toggles smoke.",
+  "mass": 0.48,
+  "throwsDeg": { "aileron": 32, "elevator": 28, "rudder": 42 },
+  "prop": { "blades": 2, "pitchIn": 4.5, "rpm": 11600, "staticThrust": 10.2, "pitchSpeed": 22.1, "current": 22 }
+}
