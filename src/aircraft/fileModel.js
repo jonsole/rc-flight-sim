@@ -197,7 +197,7 @@ export function createFileModel(scene, { propFrom = null } = {}) {
       for (const p of pilots) p.visible = v;
       const cam = eye && !v ? _eye.fromArray(eye) : null;
       for (const g of glass) g.node.visible = !cam || g.box.distanceToPoint(cam) > GLASS_NEAR;
-      for (const d of discs) d.material.opacity = cam ? 0.4 : 1;
+      for (const d of discs) d.userData.viewOpacity = cam ? 0.4 : 1;
       for (const c of canopies) {
         let on = true;
         for (let q = c.node; q; q = q.parent) if (q === root) on = false; // (still attached)
