@@ -3,14 +3,15 @@
 import { Group, Mesh, MeshStandardMaterial, Vector3, ConeGeometry, CircleGeometry, CanvasTexture, DoubleSide, SRGBColorSpace } from 'three';
 import { loft } from './geom.js';
 
-function propDiscTexture() {
+function propDiscTexture(coverage) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, 'rgba(30,30,30,0)');
-  g.addColorStop(0.2, 'rgba(30,30,30,0.45)');
-  g.addColorStop(0.9, 'rgba(30,30,30,0.2)');
+  for (const [radius, opacity] of coverage) {
+    g.addColorStop(radius, `rgba(30,30,30,${opacity})`);
+  }
   g.addColorStop(1, 'rgba(30,30,30,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
@@ -31,16 +32,12 @@ export function propGeometry(p) {
   return g;
 }
 
-/**
- * The rpm to draw a prop at. Driven by the motor it spins up to a blurred
- * disc; windmilling (turned only by the air) it shows its blades, turning
- * at an easy-to-watch rate rather than strobing.
- */
-export function shownRpm(aircraft) {
-  const motor = aircraft.motorRpm ?? aircraft.rpm;
-  return motor > DISC_RPM ? aircraft.rpm : Math.min(aircraft.rpm, WINDMILL_SHOWN_RPM);
+// Keep windmilling blades readable. Fade to the swept disc as motor
+// speed rises, before individual blades start to strobe.
+export function propBlur(motorRpm) {
+  const t = Math.min(1, Math.max(0, (motorRpm - 400) / 800));
+  return t * t * (3 - 2 * t);
 }
-export const DISC_RPM = 1200;
 
 /**
  * A propeller as a model part ({ parts: { prop }, update }), for a model file
@@ -53,7 +50,7 @@ export function propModel(prop) {
   return {
     parts: { prop: [propeller.group] },
     update(aircraft, dt) {
-      propeller.update(shownRpm(aircraft), dt, aircraft.propBroken);
+      propeller.update(aircraft.rpm, dt, aircraft.propBroken, aircraft.motorRpm);
     },
   };
 }
@@ -68,11 +65,12 @@ export function createProp(P, { spinner = 0.011 } = {}) {
     group.add(cone);
   }
   const blades = new Group();
-  const bladeMat = new MeshStandardMaterial({ color: '#1e1e1e', roughness: 0.5 });
+  const bladeMat = new MeshStandardMaterial({ color: '#1e1e1e', roughness: 0.5, transparent: true });
   // One blade along +y with the twist of the prop's pitch, copied round the hub.
   const nBlades = P.blades || 2;
   const pitchM = (P.pitchIn || 4) * 0.0254;
   const scale = P.radius / 0.1016; // chord shape drawn for an 8" prop
+  const coverage = [];
   const rings = [];
   for (let i = 0; i <= 6; i++) {
     const r = 0.01 * scale + ((P.radius - 0.01 * scale) * i) / 6;
@@ -82,6 +80,9 @@ export function createProp(P, { spinner = 0.011 } = {}) {
     const shape = (x) => 0.02 * (1 - 0.5 * ((x - 0.045) / 0.06) ** 2) + 0.003;
     const c = (P.tip === 'square' ? shape(Math.min(rr, 0.045)) * (rr > 0.045 ? 1.05 : 1) : shape(rr)) * scale;
     const twist = Math.atan(pitchM / (2 * Math.PI * Math.max(r, 0.02)));
+    // Fraction of this circumference covered by projected blade chords.
+    const opacity = nBlades * c * Math.cos(twist) / (2 * Math.PI * r);
+    coverage.push([Math.min(0.99, r / P.radius), Math.min(1, opacity)]);
     const ring = [];
     for (let j = 0; j < 8; j++) {
       const th = (j / 8) * Math.PI * 2;
@@ -97,7 +98,7 @@ export function createProp(P, { spinner = 0.011 } = {}) {
     blade.rotation.x = (k * 2 * Math.PI) / nBlades;
     blades.add(blade);
   }
-  const disc = new Mesh(new CircleGeometry(P.radius, 40), new MeshStandardMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, side: DoubleSide }));
+  const disc = new Mesh(new CircleGeometry(P.radius, 40), new MeshStandardMaterial({ map: propDiscTexture(coverage), transparent: true, depthWrite: false, side: DoubleSide }));
   disc.rotation.y = Math.PI / 2;
   disc.visible = false;
   group.add(blades, disc);
@@ -105,11 +106,14 @@ export function createProp(P, { spinner = 0.011 } = {}) {
   let angle = 0;
   return {
     group,
-    update(rpm, dt, broken) {
-      const fast = rpm > DISC_RPM;
-      blades.visible = !fast;
-      disc.visible = fast;
-      angle += (rpm / 60) * Math.PI * 2 * dt;
+    update(rpm, dt, broken, motorRpm = rpm) {
+      const blur = broken ? 0 : propBlur(motorRpm);
+      blades.visible = blur < 1;
+      bladeMat.opacity = 1 - blur;
+      disc.visible = blur > 0;
+      disc.material.opacity = blur;
+      const visibleRpm = Math.min(rpm, Math.max(WINDMILL_SHOWN_RPM, motorRpm));
+      angle += (visibleRpm / 60) * Math.PI * 2 * dt;
       group.rotation.x = broken ? 0.4 : angle;
     },
   };

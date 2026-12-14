@@ -80,7 +80,6 @@ export class CameraRig {
       const k = 1 - Math.exp(-dt * 18);
       this.losLook.lerp(aircraft.position, k);
       cam.up.set(0, 1, 0);
-      cam.lookAt(this.losLook);
       const dist = eye.distanceTo(aircraft.position);
       // losFov is across the screen, like FPV's.
       let fov = hToVFov(Math.min(s.losFov, 170), aspect);
@@ -94,6 +93,12 @@ export class CameraRig {
         fov = MathUtils.clamp(wanted, Math.min(fov, strong ? 10 : 20), fov);
       }
       cam.fov = MathUtils.lerp(cam.fov, fov, 1 - Math.exp(-dt * 4));
+      // Limit tracking lag to a tenth of the frame height on fast passes.
+      // Use the narrower dimension so portrait screens keep the plane too.
+      const limit = 0.2 * dist * Math.tan(MathUtils.degToRad(cam.fov / 2)) * Math.min(1, aspect);
+      _v.subVectors(this.losLook, aircraft.position).clampLength(0, limit);
+      this.losLook.copy(aircraft.position).add(_v);
+      cam.lookAt(this.losLook);
       // Nothing is ever this close to the pilot. Every bit nearer costs depth
       // precision far away (where leaf cards of trees, only centimetres
       // apart, would flicker through each other).

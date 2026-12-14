@@ -20,6 +20,11 @@ const MAX_SPIN = 60; // rad/s
 const WINDMILL_SLIP = 0.5;
 const WINDMILL_START = 3;
 const WINDMILL_DRAG = 0.12;
+
+// Approximate a micro servo taking 0.09 s through 60 degrees, with
+// +/-15 degrees of horn travel. Linkages set each surface's actual throw.
+const SERVO_RATE = (60 / 0.09) / 15;
+const AXES = ['roll', 'pitch', 'yaw'];
 // Stall hysteresis (see step): chord lengths of travel for the flow to
 // separate and to reattach.
 const SEPARATE_CHORDS = 2;
@@ -120,6 +125,7 @@ export class Aircraft {
 
     this.controls = { roll: 0, pitch: 0, yaw: 0, throttle: 0 };
     /** Control positions actually sent to the servos (after flight assist). */
+    this.command = { roll: 0, pitch: 0, yaw: 0 };
     this.servo = { roll: 0, pitch: 0, yaw: 0 };
     /** 'off' | 'as3x' (rate damping) | 'safe' (self-levelling with angle limits) */
     this.assistMode = def.assist ? 'as3x' : 'off';
@@ -216,10 +222,17 @@ export class Aircraft {
     this.propBroken = false;
     this.broken.clear();
     this.breakEvents.length = 0;
+    for (const axis of AXES) this.servo[axis] = 0;
     this.battery.used = 0;
+    this.battery.restFrac = 1;
+    this.battery.current = 0;
+    this.battery.voltage = this.def.battery.cells * 4.2;
     this.time = 0;
     this.held = null;
-    for (const s of this.surfaces) s.sep = null; // settles to the steady value on the first step
+    for (const s of this.surfaces) {
+      s.sep = null;
+      s.deflection = 0;
+    }
   }
 
   crash(reason) {
@@ -336,7 +349,13 @@ export class Aircraft {
     let wingLift = 0;
     let wingArea = 0;
     let wingStall = 0;
-    const c = this.#assist(this.servo);
+    const command = this.#assist(this.command);
+    const c = this.servo;
+    const travel = SERVO_RATE * dt;
+    for (const axis of AXES) {
+      const target = Math.max(-1, Math.min(1, command[axis]));
+      c[axis] += Math.max(-travel, Math.min(travel, target - c[axis]));
+    }
     for (const s of this.surfaces) {
       if (s.part && this.broken.has(s.part)) continue; // broken off
       // Panel velocity through the air = V + ω × r
