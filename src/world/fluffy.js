@@ -16,6 +16,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, noise3, crownShape, CROWN_SEEDS } from '../sim/treeShapes.js';
+import { SPECIES } from './species.js';
 import { leafUniforms } from './trees.js';
 
 /** Cards per clump for a detail level (2 full, 1, 0, 'blob' for far away). */
@@ -35,8 +36,17 @@ const LEAF_SIZES = [1, 0.7, 0.5, 0.35];
 const LEAF_FRAC = 0.1;
 /** The atlas's rows: a leaf shape each (in the species' order, SPECIES_ORDER). */
 export const LEAF_ROWS = ['oak', 'ash', 'beech', 'sycamore', 'horseChestnut', 'birch', 'hawthorn', 'scotsPine', 'spruce', 'leyland', 'larch', 'yew', 'cedar'];
+// Use the same bend for leaf cards, their shadows and the distant atlas.
+// The central leader stays fixed. Most of the bend is at the tips.
+export const TIP_BEND = 0.75;
+export const bendGLSL = `float crownBend(float row) {
+  const float bends[${LEAF_ROWS.length}] = float[](${LEAF_ROWS.map(name =>
+    ((SPECIES[name]?.bend ?? 0) * TIP_BEND).toFixed(5)).join(', ')});
+  return bends[int(row + 0.5)];
+}`;
+
 /**
- * Each species' leaf: how big against the 22 cm average, how many more to
+ * Each species' leaf: how big against the 16 cm average, how many more to
  * cover as much (open, compound leaves need more), and its outline, drawn
  * tip up from (0, -len) to the stalk at (0, len).
  */
@@ -697,7 +707,7 @@ function heading(rnd, up, out, outK) {
  * smooth, an extra level of fine twigs) for close up; else plain, for the
  * middle distance. `from`: where the stems start (a bush's at the ground).
  */
-export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twigs = true } = {}) {
+export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twigs = true, bend = 0 } = {}) {
   const W = { ...DEFAULT_WOOD, ...wood };
   const { clumps, hi } = crownShape(seed);
   // Two sets of random choices: the skeleton (limbs and side branches),
@@ -711,8 +721,11 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
   const T = close ? roundTube : (pts, r0, r1, radial, segs) => tube(pts, r0, r1, Math.max(3, radial - 2), Math.max(2, segs - 2));
   const path = (a, b, n, bow, crookK) => (close ? crooked(rx, a, b, n, bow, crookK) : [a, a.clone().lerp(b, 0.5).add(new Vector3(0, bow * a.distanceTo(b), 0)), b]);
   // A leader: one stem on up through the crown.
-  if (W.leader && !bush) {
-    parts.push(T(path(new Vector3(0, -0.6, 0), new Vector3(0, hi * 0.95, 0), 5, 0, 0.03), 0.02 * W.thick, 0.003, 7, 8));
+  if (!bush) {
+    // A shorter central stem supports the low forks of spreading trees.
+    const top = W.leader ? hi * 0.95 : W.start[1] + 0.04;
+    parts.push(T([new Vector3(0, -0.65, 0), new Vector3(0, top, 0)],
+      0.026 * W.thick, (W.leader ? 0.003 : 0.012) * W.thick, 7, 8));
   }
   for (const [cx, cy, cz, r] of clumps.slice(0, -1)) {
     const end = new Vector3(cx, cy, cz).multiplyScalar(0.85 + rnd() * 0.1);
@@ -756,7 +769,14 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
     }
   }
   const geo = mergeGeometries(close ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)));
-  if (!close) geo.computeVertexNormals();
+  if (bend) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const r2 = pos.getX(i) ** 2 + pos.getZ(i) ** 2;
+      pos.setY(i, pos.getY(i) + TIP_BEND * bend * Math.min(1, r2));
+    }
+  }
+  if (!close || bend) geo.computeVertexNormals();
   return barkShade(geo, W.twigDark);
 }
 
@@ -775,6 +795,7 @@ export function crownBranches(seed, opts = {}) {
 const LEAF_FALL = 'clamp(aBare * (1.0 + 0.8 * (1.0 - aCard.y)), 0.0, 1.0)';
 const CARD_VERTEX = /* glsl */ `
   {
+    transformed.y += crownBend(aSpecies) * min(1.0, dot(position.xz, position.xz));
     vLeafDrop = ${LEAF_FALL};
     float grow = vLeafDrop < 0.995 ? 1.0 : 0.0;
     float an = aCard.z * 6.2831853;
@@ -845,7 +866,7 @@ const CARD_VERTEX = /* glsl */ `
 `;
 /** Leaf cards facing the camera's position (1, upright) or its screen (0, the old way). */
 export const cardUniforms = { uFacePos: { value: 1 } };
-const CARD_DECLS = 'attribute vec2 aCorner;\nattribute vec3 aCard;\nattribute vec3 aFlat;\nattribute float aBare;\nattribute float aSpecies;\nuniform float uBare;\nuniform float uCardTypical;\nuniform float uFacePos;\nvarying float vNearFade;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;';
+const CARD_DECLS = bendGLSL + '\nattribute vec2 aCorner;\nattribute vec3 aCard;\nattribute vec3 aFlat;\nattribute float aBare;\nattribute float aSpecies;\nuniform float uBare;\nuniform float uCardTypical;\nuniform float uFacePos;\nvarying float vNearFade;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;';
 const CARD_FRAG_DECLS = 'varying float vNearFade;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;';
 
 /**

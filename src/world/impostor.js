@@ -16,7 +16,7 @@ import {
   WebGLRenderTarget, OrthographicCamera, Scene, Mesh, ShaderMaterial, BufferGeometry,
   Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace,
 } from 'three';
-import { leafTexture, LEAF_ROWS, LEAF_BRIGHT } from './fluffy.js';
+import { bendGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
 import { leafUniforms } from './trees.js';
 
@@ -216,15 +216,20 @@ export function makeImpostor(material, atlas) {
     shader.uniforms.uBare = leafUniforms.uBare;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+        ${bendGLSL}
+        // Tile selection is constant across a crown. Interpolation error
+        // near integer azimuths would switch tiles between adjacent pixels,
+        // corrupting the automatic mip level and leaving horizontal gaps.
+        flat out float vBend;
         attribute float aShape;
         attribute float aBare;
         attribute float aSpecies;
-        varying float vBare;
-        varying float vSpecies;
+        flat out float vBare;
+        flat out float vSpecies;
         varying vec2 vImpUv;
-        varying float vImpShape;
-        varying float vImpRow;
-        varying float vImpAz;`)
+        flat out float vImpShape;
+        flat out float vImpRow;
+        flat out float vImpAz;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           // Face the camera, kept upright (as the pictures were drawn).
@@ -247,6 +252,8 @@ export function makeImpostor(material, atlas) {
           float tall = sy * cos(max(el, 0.0)) + sx * sin(max(el, 0.0));
           vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * ${FRAME.toFixed(2)} * tall;
           transformed = (transpose(im) * off) / is2;
+          // Project the droop into the picture, fading it from overhead.
+          vBend = crownBend(aSpecies) * cos(el) / (2.0 * ${FRAME.toFixed(2)});
           vImpUv = position.xy * 0.5 + 0.5;
           vImpShape = aShape;
           vBare = aBare;
@@ -254,19 +261,22 @@ export function makeImpostor(material, atlas) {
         }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+        flat in float vBend;
         uniform sampler2D uImpAlbedo;
         uniform sampler2D uImpNormal;
         uniform sampler2D uImpBark;
         uniform float uImpCols;
         varying vec2 vImpUv;
-        varying float vImpShape;
-        varying float vImpRow;
-        varying float vImpAz;
-        varying float vBare;
-        varying float vSpecies;
+        flat in float vImpShape;
+        flat in float vImpRow;
+        flat in float vImpAz;
+        flat in float vBare;
+        flat in float vSpecies;
         uniform vec3 uImpBarkCol[${LEAF_ROWS.length}];
         vec2 impAt(float row, float az) {
-          return vec2((vImpShape + vImpUv.x) / uImpCols, (row * ${AZ}.0 + az + vImpUv.y) / ${ROWS.length * AZ}.0);
+          float x = (vImpUv.x - 0.5) * (2.0 * ${FRAME.toFixed(2)});
+          float y = clamp(vImpUv.y - vBend * min(1.0, x * x), 0.01, 0.99);
+          return vec2((vImpShape + vImpUv.x) / uImpCols, (row * ${AZ}.0 + az + y) / ${ROWS.length * AZ}.0);
         }
         // A picture, blended between the two nearest heights and sides.
         vec4 impPick(sampler2D tex, float r0, float rt, float a0, float a1, float at) {

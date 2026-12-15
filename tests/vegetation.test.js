@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { fluffyCrown, fluffyConifer } from '../src/world/fluffy.js';
+import { fluffyCrown, fluffyConifer, crownWood } from '../src/world/fluffy.js';
 import { leafyBushShapes } from '../src/world/props.js';
+import { trunk } from '../src/world/trees.js';
 import { QUALITY } from '../src/world/quality.js';
-import { CONIFER } from '../src/world/species.js';
+import { CONIFER, SPECIES, WOOD } from '../src/world/species.js';
 import { updateGrassWash, washUniforms } from '../src/world/grassWash.js';
 
 it('uses repeatable leaf positions for live crowns and their distant pictures', () => {
@@ -42,4 +43,32 @@ it('directs grass wash behind the prop and clears it on reset, breakage or loss 
     updateGrassWash({ ...ac, ...change });
     expect(washUniforms.washFlow.value.w).toBe(0);
   }
+});
+
+it('bends the outer branch tips while keeping the leader fixed at both distances', () => {
+  for (const close of [false, true]) {
+    const make = bend => crownWood(11, { close, bend, wood: WOOD.birch.crown }).attributes.position;
+    const straight = make(0);
+    const drooping = make(SPECIES.birch.bend);
+    const rising = make(SPECIES.ash.bend);
+    let lowest = 0, highest = 0;
+    for (let i = 0; i < straight.count; i++) {
+      const down = drooping.getY(i) - straight.getY(i);
+      const up = rising.getY(i) - straight.getY(i);
+      lowest = Math.min(lowest, down);
+      highest = Math.max(highest, up);
+      if (Math.hypot(straight.getX(i), straight.getZ(i)) < 0.02 && Math.abs(down) > 0.0001) {
+        throw new Error('Leader moved with branch tips');
+      }
+    }
+    expect(lowest).toBeLessThan(-0.1);
+    expect(highest).toBeGreaterThan(0.05);
+  }
+});
+
+it('reserves bark detail for close trunks and differentiates oak, beech and birch', () => {
+  const relief = name => trunk(41, true, WOOD[name].trunk).attributes.aBark.getX(0);
+  expect(relief('oak')).toBeGreaterThan(relief('beech'));
+  expect(relief('birch')).toBeLessThan(0);
+  expect(trunk(41, false, WOOD.oak.trunk).attributes.aBark).toBeUndefined();
 });

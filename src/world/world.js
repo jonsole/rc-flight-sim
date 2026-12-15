@@ -1,4 +1,5 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { addBark } from './bark.js';
 import {
   Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
@@ -327,7 +328,10 @@ function treeMatrices(t, o, trunkM, crownM) {
     o.scale.set(c.r, c.ch, c.r);
   } else {
     o.position.set(t.x, c.cy, t.z);
-    o.scale.set(c.sx, c.sy, c.sx);
+    // Preserve the surveyed height. Use the same spread on branches,
+    // near leaves, distant pictures and editor moves.
+    const width = c.sx * (SPECIES[speciesOf(t).name]?.spread ?? 1);
+    o.scale.set(width, c.sy, width);
   }
   o.updateMatrix();
   crownM.copy(o.matrix);
@@ -1257,7 +1261,7 @@ export class World {
           trunk: (kind, sp) => this.#wood('trunk', TRUNK_SEEDS[kind], sp),
           plainMat: this.#plainWoodMat(),
           closeMat: this.#closeWoodMat(),
-          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD), true),
+          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addBark(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD)), true),
           trunkMatrix: (t, out) => {
             treeMatrices(t, o, out, _crownM);
             return out;
@@ -1371,7 +1375,7 @@ export class World {
       let geo;
       if (kind === 'trunk') geo = trunk(seed, true, w.trunk);
       else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER[sp], seed, { close: kind === 'coniferClose' });
-      else geo = crownWood(seed, { from, wood: w.crown, close: kind === 'close' });
+      else geo = crownWood(seed, { from, wood: w.crown, bend: SPECIES[sp]?.bend, close: kind === 'close' });
       this.woodCache.set(key, geo);
     }
     return this.woodCache.get(key);
