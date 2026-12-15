@@ -421,9 +421,9 @@ export class World {
     this.#sky();
     this.clouds = new CloudLayer();
     this.scene.add(this.clouds.mesh);
-    // High graphics: the low clouds in 3D (src/world/volclouds.js).
-    if (this.quality.volumetricClouds && opts.renderer?.capabilities?.isWebGL2) {
-      this.volClouds = new VolumetricClouds(this.clouds);
+    // Medium and High graphics: the low clouds in 3D (src/world/volclouds.js).
+    if (this.quality.volumetricClouds && opts.renderer?.capabilities?.isWebGL2 && opts.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.volClouds = new VolumetricClouds(this.clouds, this.quality === QUALITY.medium);
       this.scene.add(this.volClouds.mesh, this.volClouds.raysMesh);
       this.clouds.setVolumetric(true);
     }
@@ -539,7 +539,7 @@ export class World {
         // (Only within ~50 degrees of the sun, where they show; sampled at
         // 12 points along the line of sight, each pixel's a little offset
         // so the samples don't stack up as bands.)
-        if (godRays > 0.0 && cloudCover > 0.01 && toSun > 0.6 && cloudSunDir.y > 0.02) {
+        if (cameraPosition.y < cloudShape.x && godRays > 0.0 && cloudCover > 0.01 && toSun > 0.6 && cloudSunDir.y > 0.02) {
           float phase = (toSun - 0.6) / 0.4;
           phase *= phase;
           float base = cloudShape.x;
@@ -556,7 +556,7 @@ export class World {
           lit /= 12.0;
           // Brighter shafts, darker streaks, gently (about the average, so
           // the sky doesn't change overall).
-          gl_FragColor.rgb *= 1.0 + godRays * cloudShadowStrength * phase * (lit - 0.6) * 0.9;
+          gl_FragColor.rgb *= 1.0 + smoothstep(0.0, 100.0, base - cameraPosition.y) * godRays * cloudShadowStrength * phase * (lit - 0.6) * 0.9;
         }
         // Mist and low cloud in the way (out to 3 km).
         if (fogMistA.x > 0.0 || fogMistA.z > 0.0) {
@@ -818,10 +818,14 @@ export class World {
 
   /** Draw the 3D clouds for this frame, if they're on (before the scene). */
   renderClouds(renderer, camera) {
+    // Re-centre the fallback sheet before its finite edge becomes visible.
+    const e = camera.matrixWorld.elements;
+    this.clouds.mesh.position.x = e[12];
+    this.clouds.mesh.position.z = e[14];
     this.volClouds?.render(renderer, camera);
   }
 
-  /** 3D clouds (High graphics only) on or off. */
+  /** 3D clouds (Medium and High graphics) on or off. */
   setVolumetricClouds(on) {
     if (!this.volClouds) return;
     this.volClouds.enabled = on;
@@ -836,10 +840,10 @@ export class World {
    */
   setGodRays(k) {
     this.godRays = k;
-    const vol = !!this.volClouds?.enabled;
+    const vol = this.volClouds?.enabled && !this.volClouds.medium;
     this.sky.material.uniforms.godRays.value = vol ? 0 : k;
     if (this.volClouds) {
-      this.volClouds.rays = k > 0;
+      this.volClouds.rays = vol && k > 0;
       this.volClouds.raysUniforms.godRays.value = k;
     }
   }

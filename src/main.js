@@ -1139,7 +1139,7 @@ function frame(now) {
     }
   }
   glare.update(rig.camera, world, obstacles, dt, settings.sunGlare !== false && !editor?.active);
-  world.renderClouds(renderer, rig.camera); // (3D clouds, High graphics)
+  world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
