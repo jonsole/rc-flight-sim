@@ -12,12 +12,12 @@
 import {
   BufferGeometry, Float32BufferAttribute, CanvasTexture, DoubleSide, MeshLambertMaterial,
   MeshDepthMaterial, RGBADepthPacking, Sphere, Vector3, InstancedMesh, IcosahedronGeometry, MeshBasicMaterial,
-  CatmullRomCurve3, TubeGeometry, ShaderChunk,
+  CatmullRomCurve3, TubeGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, noise3, crownShape, CROWN_SEEDS } from '../sim/treeShapes.js';
 import { SPECIES } from './species.js';
-import { leafUniforms } from './trees.js';
+import { leafLighting, leafUniforms } from './trees.js';
 
 /** Cards per clump for a detail level (2 full, 1, 0, 'blob' for far away). */
 const CARDS = { 2: 16, 1: 10, 0: 6, blob: 4 };
@@ -929,8 +929,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
     // coarse (most of a metre a texel), fine on the ground but blocky with
     // straight edges where leaves shade leaves; softened, the crowns keep
     // their darker hollows without the blocks.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(
-      'directionalLightShadow.shadowIntensity,', 'directionalLightShadow.shadowIntensity * LEAF_SHADOW,'));
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', leafLighting(0.45));
     shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       #ifdef SOFT_DEPTH
       {
@@ -941,7 +940,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
         gl_FragDepth = (cp.z / cp.w) * 0.5 + 0.5;
       }
       #endif`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n#define LEAF_SHADOW 0.45\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
       {
         vec2 tsz = vec2(textureSize(map, 0));
         vec2 ddx = dFdx(vMapUv * tsz / ${LEAF_GRID});

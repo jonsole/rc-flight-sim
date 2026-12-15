@@ -7,7 +7,7 @@
 // Shapes are unit sized: crowns fit a radius-1 sphere at the origin;
 // conifers stand on y = 0 with radius 1 at the base and height 1; trunks
 // rise from y = 0 to 1. Colours are per vertex (shading), tinted per tree.
-import { IcosahedronGeometry, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Vector3, CatmullRomCurve3, TubeGeometry } from 'three';
+import { ShaderChunk, IcosahedronGeometry, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Vector3, CatmullRomCurve3, TubeGeometry } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, noise3, crownClumps, lumpScale } from '../sim/treeShapes.js';
 
@@ -283,6 +283,26 @@ export function coniferTrunk() {
     const k = 0.75 + 0.4 * Math.min(1, pos.y / 0.2);
     return [k, k * 0.95, k * 0.9];
   });
+}
+
+// Add light transmitted through backlit foliage after cloud and terrain
+// shadows attenuate the directional light. Distant cards also contain bark.
+export function leafLighting(shadow = 1) {
+  return ShaderChunk.lights_fragment_begin
+    .replace('directionalLightShadow.shadowIntensity,',
+      `directionalLightShadow.shadowIntensity * ${shadow.toFixed(2)},`)
+    .replace(/(getDirectionalLightInfo\([\s\S]*?)(RE_Direct\()/, `$1
+      #ifdef IMPOSTOR
+        if (leaf)
+      #endif
+      {
+        float facing = max(dot(-geometryViewDir, directLight.direction), 0.0);
+        float back = max(-dot(geometryNormal, directLight.direction), 0.0);
+        float through = back * (0.08 + 0.38 * pow(facing, 4.0));
+        reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
+          * vec3(1.15, 1.04, 0.65) * through;
+      }
+      $2`);
 }
 
 /**

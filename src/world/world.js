@@ -24,7 +24,7 @@ import { LowCloud } from './mist.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
-import { installVolumetricFog, fog4, FIELD_GLSL } from './volfog.js';
+import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
 import { QUALITY } from './quality.js';
@@ -48,8 +48,8 @@ function skyDir(elevationDeg, azimuthDeg, out) {
 const HAZE = [
   [-12, new Color('#070b16')],
   [-5, new Color('#28334f')],
-  [0, new Color('#d39a72')],
-  [8, new Color('#e3c7a4')],
+  [0, new Color('#ac8693')],
+  [8, new Color('#b7baca')],
   [20, new Color('#a9c7ec')],
 ];
 function hazeColour(el, out) {
@@ -515,7 +515,12 @@ export class World {
         // there's no line where they meet.
         vec3 sd = normalize(vWorldPosition - cameraPosition);
         float toHaze = max(skyFog, 1.0 - smoothstep(-0.01, 0.16, sd.y));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, skyFogColor, toHaze);
+        vec3 horizonRGB = vfHaze(sd, skyFogColor);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonRGB, toHaze);
+        // Restore the part of the solar disc lost in the horizon blend.
+        float disc = sundisk * smoothstep(-0.01, 0.012, sd.y) * fogTop.w
+                   * (1.0 - skyFog) * (1.0 - smoothstep(0.06, 0.16, sd.y));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb, vec3(1.0, 0.94, 0.78)), disc);
         // Sunbeams: looking towards the sun, the hazy air under the clouds
         // is lit where sunlight comes through the gaps and dark in the
         // clouds' shadows - shafts fanning out from the sun. Along the line
@@ -545,7 +550,7 @@ export class World {
         }
         // Mist and low cloud in the way (out to 3 km).
         if (fogMistA.x > 0.0 || fogMistA.z > 0.0) {
-          vec4 f = vfAlong(cameraPosition, cameraPosition + sd * 3000.0, skyFogColor);
+          vec4 f = vfAlong(cameraPosition, cameraPosition + sd * 3000.0, horizonRGB);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, f.yzw, 1.0 - exp(-f.x));
         }
       }`);
@@ -600,7 +605,7 @@ export class World {
     this.night = night;
     // Daylight: strength and colour from the sun's height (warm and weak
     // near the horizon). At night the moon takes over, faint and blue.
-    const daylight = smooth(-3, 14, el);
+    const daylight = smooth(-3, 14, el) ** 0.72;
     const warm = 1 - smooth(2, 22, el);
     const moonUp = smooth(-3, 8, moon.elevation);
     if (el > -3) {
@@ -718,6 +723,7 @@ export class World {
     fog4.under.w = falling > 0 ? 3 / snowVis : 0;
     this.visibleFar = snowVis * 2.5;
     const grey = Math.max(veil, inCloud);
+    fog4.top.w = hazeStrength(this.sunElevation ?? 30, grey, mist, falling, cloudUniforms.cloudCover.value);
     this.fogNow = grey;
     // The haze turns pale grey with mist: its own colour of the moment,
     // greyed and a little lighter (so it darkens through dusk with the sky).

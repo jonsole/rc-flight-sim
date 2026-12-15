@@ -199,7 +199,7 @@ export class CloudLayer {
           c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * 0.85, grey);
           // Fade into the horizon haze far away.
           float haze = smoothstep(1500.0, 6500.0, dist);
-          c = mix(c, hazeColor, haze * 0.85);
+          c = mix(c, vfHazeLinear(dir, hazeColor), haze * 0.85);
           // (The base fades out at its edge; a side is solid.)
           float a = min(1.0, d * 1.5) * (1.0 - smoothstep(5000.0, 6800.0, dist)) * mix(1.0, 0.8, night) * (1.0 - mistFade);
           // Mist and low cloud between here and it hide it (gradually).
@@ -279,7 +279,7 @@ export class CloudLayer {
           if (alpha < 0.005) discard;
           // White, brighter towards the sun; into the haze low down.
           vec3 c = lightColor * (1.05 + 0.4 * pow(max(dot(dir, cloudSunDir), 0.0), 6.0));
-          c = mix(c, hazeColor, smoothstep(8000.0, 28000.0, dist) * 0.8);
+          c = mix(c, vfHazeLinear(dir, hazeColor), smoothstep(8000.0, 28000.0, dist) * 0.8);
           gl_FragColor = vec4(c, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

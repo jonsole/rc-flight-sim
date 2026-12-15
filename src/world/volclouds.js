@@ -295,7 +295,7 @@ export class VolumetricClouds {
           float dist = distW / alpha;
           vec3 at = camPos + dir * dist;
           float far = length(at.xz - camPos.xz);
-          c = mix(c, hazeColor, smoothstep(1000.0, 5500.0, far) * 0.9);
+          c = mix(c, vfHazeLinear(dir, hazeColor), smoothstep(1000.0, 5500.0, far) * 0.9);
           alpha *= (1.0 - smoothstep(4000.0, 7000.0, far)) * mix(1.0, 0.8, night) * (1.0 - mistFade);
           if (fogMistA.x > 0.0 || fogMistA.z > 0.0) alpha *= exp(-vfAlong(camPos, at, hazeColor).x);
           // (Colour times opacity: where the picture is enlarged and blurred,

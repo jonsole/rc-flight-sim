@@ -18,7 +18,7 @@ import {
 } from 'three';
 import { bendGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
-import { leafUniforms } from './trees.js';
+import { leafLighting, leafUniforms } from './trees.js';
 
 /** Viewing heights drawn (degrees above level). */
 export const ROWS = [0, 35, 70];
@@ -260,6 +260,7 @@ export function makeImpostor(material, atlas) {
           vSpecies = aSpecies;
         }`);
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_fragment_begin>', leafLighting())
       .replace('#include <common>', `#include <common>
         flat in float vBend;
         uniform sampler2D uImpAlbedo;

@@ -14,7 +14,13 @@
 // Built into three.js's fog shader code (so every built-in material gets
 // it), with its settings shared by every material (fogUniforms: plain
 // objects, which three.js shares rather than copies).
-import { ShaderLib, ShaderChunk } from 'three';
+import { MathUtils, ShaderLib, ShaderChunk } from 'three';
+
+// Keep the horizon neutral when the camera loses sight of the sun.
+export function hazeStrength(elevation, grey, mist, snow, cover) {
+  const obscured = Math.min(1, Math.max(grey, mist * 1.5, snow * 1.8, cover * cover * 0.85));
+  return MathUtils.smoothstep(elevation, -6, 0) * (1 - obscured);
+}
 
 /** Shared by every fogged material and the sky. Plain objects: x, y, z, w. */
 export const fog4 = {
@@ -22,7 +28,7 @@ export const fog4 = {
   b: { x: 60, y: 100, z: 0, w: 0 }, // cloud base, cloud top (m), drift x, z (m)
   sun: { x: 0, y: 1, z: 0, w: 0 }, // towards the sun (world), w: forward-scatter strength
   under: { x: 0.6, y: 0.62, z: 0.66, w: 0 }, // cloud colour from below (screen colours); w: falling snow (/m, src/world/snow.js)
-  top: { x: 1, y: 1, z: 1, w: 0 }, // ... sunlit, from above
+  top: { x: 1, y: 1, z: 1, w: 0 }, // sunlit cloud RGB, directional haze strength
 };
 
 /** The field's GLSL (fogged materials and the sky). Needs the fog4 uniforms. */
@@ -32,6 +38,23 @@ uniform vec4 fogMistB;
 uniform vec4 fogSun;
 uniform vec4 fogUnder;
 uniform vec4 fogTop;
+
+// Sky and terrain meet in display space. At low sun angles a narrow
+// golden glow sits inside a broader peach band, cooling away from the sun.
+vec3 vfHaze(vec3 dir, vec3 base) {
+  float mu = clamp(dot(dir, fogSun.xyz), 0.0, 1.0);
+  float low = 1.0 - smoothstep(0.0, 0.34, fogSun.y);
+  float glow = mu * mu * mu;
+  vec3 dusk = vec3(-0.07, -0.015, 0.04) + vec3(0.31, 0.115, -0.11) * glow
+            + vec3(0.11, 0.13, 0.065) * pow(glow, 8.0);
+  return clamp(base + fogTop.w * mix(vec3(0.05, 0.035, 0.01) * glow, dusk, low), 0.0, 1.0);
+}
+
+// Cloud materials blend before output conversion.
+vec3 vfHazeLinear(vec3 dir, vec3 base) {
+  vec3 rgb = vfHaze(dir, sRGBTransferOETF(vec4(base, 1.0)).rgb);
+  return sRGBTransferEOTF(vec4(rgb, 1.0)).rgb;
+}
 float vfHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -155,12 +178,15 @@ export function installVolumetricFog(hazeDensity) {
 	{
 		float rangeM = distance(cameraPosition, vFogWorld);
 		float hz = ${hazeDensity.toFixed(7)} * rangeM;
-		float od = hz * hz;
+		vec3 dir = (vFogWorld - cameraPosition) / max(rangeM, 0.001);
+		vec3 haze = vfHaze(dir, fogColor);
+		// Soften successive ridges while keeping the circuit clear.
+		float od = hz * hz + 0.000055 * clamp(rangeM - 100.0, 0.0, 2500.0) * fogTop.w;
 		// Falling snow: the air thick with it, evenly.
 		od += fogUnder.w * rangeM;
-		vec3 col = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-od));
+		vec3 col = mix(gl_FragColor.rgb, haze, 1.0 - exp(-od));
 		if ( fogMistA.x > 0.0 || fogMistA.z > 0.0 ) {
-			vec4 f = vfAlong( cameraPosition, vFogWorld, fogColor );
+			vec4 f = vfAlong( cameraPosition, vFogWorld, haze );
 			// Mist and cloud over the haze (the nearer of them, mostly).
 			col = mix(col, f.yzw, 1.0 - exp(-f.x));
 		}
