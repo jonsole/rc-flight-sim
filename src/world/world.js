@@ -998,7 +998,7 @@ export class World {
       lod.setSeason(day);
       this.#syncTwigs(lod);
     }
-    // Branches show once any tree's leaves are going (species differ).
+    // Reveal the seasonal brushwood as leaves fall.
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
     if (this.fluffy && Math.abs(s.bare - (this.shadowBare ?? -1)) > 0.04) {
@@ -1288,7 +1288,9 @@ export class World {
         },
         onDraw: (t, mesh, slot) => (t.drawn.crown = [mesh, slot]),
       });
-      this.#addLod(lod, CROWN_SEEDS.map((sd) => blobCrown(sd)), 'tree', lodTrees);
+      // Open crowns expose forks in summer too. Both sides of the
+      // close/ordinary wood transition must draw or the limbs vanish.
+      this.#addLod(lod, CROWN_SEEDS.map((sd) => blobCrown(sd)), 'tree', lodTrees, { woodAlways: true });
       this.trees.crowns.push(...lod.meshes, ...lod.shadows);
     }
     if (this.fluffy && lodConifers.length) {
