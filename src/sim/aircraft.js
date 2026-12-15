@@ -112,6 +112,8 @@ export class Aircraft {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
     }
     this.broken = new Set();
+    this.damage = {};
+    this.damageLabel = '';
     this.breakEvents = []; // drained by the renderer to spawn debris
     this.motorPos = vec(def.motor.position);
     this.propEffects = false;
@@ -248,9 +250,12 @@ export class Aircraft {
     this.onGround = false;
     for (const c of this.contacts) {
       c.onGround = false;
-      c.depth = c.load = c.rimSpeed = 0;
+      c.depth = c.load = c.rimSpeed = c.toe = 0;
     }
+    this.wingCL = this.wingStall = 0;
     this.broken.clear();
+    this.damage = {};
+    this.damageLabel = '';
     this.breakEvents.length = 0;
     this.impacts.length = 0;
     this._impactAt = {};
@@ -263,6 +268,7 @@ export class Aircraft {
     this.rollingPower = 0;
     this.held = null;
     for (const s of this.surfaces) {
+      s.damage = 0;
       s.sep = null;
       s.load = 0;
       s.deflection = 0;
@@ -280,6 +286,34 @@ export class Aircraft {
     if (this.crashed) return;
     this.crashed = true;
     this.crashReason = reason;
+  }
+
+  // Estimate permanent damage from the normal impact energy relative to
+  // failure. Keep the worst strike per side so multiple contact points and
+  // repeated solver steps cannot multiply the damage from one impact.
+  #strike(c, speed) {
+    const onset = 0.65;
+    if (this.crashed || !c.crashSpeed || speed <= onset * c.crashSpeed) return;
+    const ratio = speed / c.crashSpeed;
+    this.setDamage(c.part, (ratio * ratio - onset ** 2) / (1 - onset ** 2));
+  }
+
+  setDamage(part, severity) {
+    if (!(severity > (this.damage[part] ?? 0))) return;
+    const amount = Math.min(1, severity);
+    if (part === 'wheelL' || part === 'wheelR') {
+      // Bent main leg: the wheel toes in and scrubs sideways on rollout.
+      const wheel = this.contacts.find(c => c.part === part);
+      if (!wheel) return;
+      wheel.toe = Math.sign(wheel.pos.z) * amount * 10 * Math.PI / 180;
+    } else if (part === 'wingL' || part === 'wingR') {
+      for (const s of this.surfaces) {
+        if (s.part === part) s.damage = amount;
+      }
+    } else return;
+    this.damage[part] = amount;
+    const names = { wheelL: 'L gear', wheelR: 'R gear', wingL: 'L wing', wingR: 'R wing' };
+    this.damageLabel = Object.keys(this.damage).map(key => names[key]).join(' · ');
   }
 
   /**
@@ -441,6 +475,12 @@ export class Aircraft {
         defl *= k;
         dAlpha *= k;
       }
+      // A damaged wing can bind the aileron or elevon linkage.
+      if (s.damage) {
+        const travelLeft = 1 - 0.6 * s.damage;
+        defl *= travelLeft;
+        dAlpha *= travelLeft;
+      }
       alpha += dAlpha;
       s.deflection = defl;
       // Stall hysteresis (a foil with stallHysteresis, radians): separation
@@ -484,6 +524,12 @@ export class Aircraft {
         const ar = s.foil.ar;
         cl *= liftSlope(ar / s.ge) / liftSlope(ar);
         cd -= co.cdInduced * (1 - s.ge);
+      }
+      if (s.damage) {
+        // Concentrate the loss of effective lifting area towards the tip.
+        const loss = s.damage * Math.min(1, 2 * Math.abs(s.pos.z) / this.wingSpan);
+        cl *= 1 - 0.35 * loss;
+        cd += 0.06 * loss;
       }
       s.alpha = alpha;
       s.cl = cl;
@@ -688,7 +734,7 @@ export class Aircraft {
           } else if (-vn > (c.crashSpeed ?? 3)) {
             this.crash(`Hit ${s.name}`);
             this.breakAt(c, -vn);
-          }
+          } else this.#strike(c, -vn);
           const fn = Math.max(0, kSolid * Math.min(hit.depth, 0.1) - cSolid * vn);
           _f.copy(_n).multiplyScalar(fn);
           // Friction along the surface.
@@ -756,7 +802,7 @@ export class Aircraft {
       } else if (-vn > c.crashSpeed) {
         this.crash(c.type === 'wheel' ? 'Undercarriage collapsed' : `Hit the ground (${c.name})`);
         this.breakAt(c, -vn);
-      }
+      } else if (!was) this.#strike(c, -vn);
 
       const kSpring = c.k ?? 4000;
       // Foam tyres dissipate more energy on hard compression. Leave small
@@ -780,7 +826,7 @@ export class Aircraft {
         // Rolling direction = body x projected on ground. A steerable wheel
         // (tail wheel linked to the rudder) turns with the yaw servo: right
         // rudder points it left, so the tail swings left and the nose right.
-        const steer = c.steer ? this.servo.yaw * c.steer : 0;
+        const steer = c.steer ? this.servo.yaw * c.steer : (c.toe || 0);
         _u.set(Math.cos(steer), 0, -Math.sin(steer)).applyQuaternion(q);
         _u.addScaledVector(_n, -_u.dot(_n)).normalize();
         _lift.crossVectors(_n, _u); // lateral
@@ -790,7 +836,7 @@ export class Aircraft {
         // wheels roll over grass more easily), with stiction near standstill.
         const surf = ground.surfaceAt ? ground.surfaceAt(px, pz) : null;
         const muRoll0 = (surf ? surf.roll : 0.035) * (c.rollScale ?? 1);
-        const muRoll = muRoll0 * (1 + (surf ? surf.stiction : 0) * Math.exp(-Math.abs(vRoll) / 0.4));
+        const muRoll = (muRoll0 + 0.4 * Math.abs(c.toe || 0)) * (1 + (surf ? surf.stiction : 0) * Math.exp(-Math.abs(vRoll) / 0.4));
         // Work in rim speed (m/s). I/r² for a foam disc is half its mass.
         // Estimate each main wheel at 1.5% of flying weight, less for the
         // nose or tail wheel. Limit the impulse to reach rolling in one step.

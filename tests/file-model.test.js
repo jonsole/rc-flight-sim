@@ -65,6 +65,22 @@ describe('3D model files', () => {
     });
   }
 
+  it('shows wheel misalignment and restores the original orientation after repair', () => {
+    const scene = new Group();
+    scene.add(surface('wheel_R', new Vector3(), new Vector3(0, 0, 1),
+      { size: [0.08, 0.08, 0.02], offset: new Vector3() }));
+    const m = createFileModel(scene);
+    const ac = aircraftWith({ roll: 0, pitch: 0, yaw: 0 });
+    ac.contacts.push({ name: 'wheel-R', toe: 0.12, rimSpeed: 0 });
+    const wheel = m.root.getObjectByName('wheel_R');
+    const rest = wheel.quaternion.clone();
+    m.update(ac, 0.01);
+    expect(wheel.quaternion.angleTo(rest)).toBeCloseTo(0.12);
+    ac.contacts[0].toe = 0;
+    m.update(ac, 0.01);
+    expect(wheel.quaternion.angleTo(rest)).toBeCloseTo(0);
+  });
+
   it('keeps a coasting wheel turning in the air and stops when its rim speed reaches zero', () => {
     const scene = new Group();
     scene.add(surface('wheel_L', new Vector3(), new Vector3(0, 0, 1),

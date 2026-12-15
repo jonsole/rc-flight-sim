@@ -256,6 +256,7 @@ function retune() {
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
   for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time']) aircraft[k] = old[k];
+  for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
   // A different prop: show it.

@@ -58,6 +58,9 @@ export class OSD {
       this.#alerts(aircraft, info, mode === 'fpv');
       return;
     }
+    if (aircraft.damageLabel && !aircraft.crashed) {
+      this.#message(`DAMAGE · ${aircraft.damageLabel}`, this.h * 0.72, 14);
+    }
     if (mode === 'fpv') this.#fpv(aircraft, info);
     else this.#los(aircraft, info);
     if (info.wind && mode === 'fpv') {

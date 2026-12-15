@@ -255,6 +255,7 @@ export function createFileModel(scene, { propFrom = null } = {}) {
           w.angle += (w.sign * speed * dt) / w.radius;
           _q.setFromAxisAngle(_v.set(1, 0, 0), w.angle);
           w.node.quaternion.copy(w.rest).multiply(_q);
+          if (k?.toe) w.node.quaternion.premultiply(_q.setFromAxisAngle(w.up, k.toe));
         }
       }
       const tailC = aircraft.contacts?.find((c) => c.steer);

@@ -420,6 +420,15 @@ fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
 
+A hard touchdown or a glancing blow against a solid obstacle can leave
+the aircraft flyable with damage. The HUD identifies the affected side.
+A bent main wheel toes in and adds drag during rollout. A damaged wing
+loses lift, gains drag and has less aileron or elevon travel. The model
+uses the worst impact on each part, starting at 65% of its breakage
+speed measured perpendicular to the surface. This threshold and the
+handling changes are estimates. Tuning keeps the damage. Reset (R)
+repairs the aircraft.
+
 At touchdown each wheel spins up under load. A drifting wheel shares
 grip between spinning up and resisting sideways motion. Wheels keep
 spinning through a bounce and slow down in the air. The gear absorbs
