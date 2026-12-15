@@ -251,7 +251,8 @@ export function createFileModel(scene, { propFrom = null } = {}) {
           const k = aircraft.contacts?.find((c) => c.name === w.contact);
           const lift = Math.min(k?.depth ?? 0, 0.05);
           w.node.position.copy(w.base).addScaledVector(w.up, lift);
-          if (k?.onGround) w.angle += (w.sign * fwd.x * dt) / w.radius;
+          const speed = k?.rimSpeed ?? (k?.onGround ? fwd.x : 0);
+          w.angle += (w.sign * speed * dt) / w.radius;
           _q.setFromAxisAngle(_v.set(1, 0, 0), w.angle);
           w.node.quaternion.copy(w.rest).multiply(_q);
         }

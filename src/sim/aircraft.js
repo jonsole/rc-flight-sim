@@ -106,7 +106,7 @@ export class Aircraft {
     const wingZ = this.surfaces.filter((s) => s.wing).map((s) => Math.abs(s.pos.z));
     this.wingSpan = def.wingSpan || (wingZ.length ? 2.3 * Math.max(...wingZ) : 1);
     this.groundEffect = 0; // telemetry: 0 = none .. 1 = full
-    this.contacts = def.contacts.map((c) => ({ ...c, pos: vec(c.pos), load: 0, onGround: false, part: partOf(c.name) }));
+    this.contacts = def.contacts.map((c) => ({ ...c, pos: vec(c.pos), load: 0, rimSpeed: 0, onGround: false, part: partOf(c.name) }));
     // Parts that can break off: lifting surfaces know which part they're on.
     for (const s of this.surfaces) {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
@@ -245,6 +245,11 @@ export class Aircraft {
     this.crashed = false;
     this.crashReason = '';
     this.propBroken = false;
+    this.onGround = false;
+    for (const c of this.contacts) {
+      c.onGround = false;
+      c.depth = c.load = c.rimSpeed = 0;
+    }
     this.broken.clear();
     this.breakEvents.length = 0;
     this.impacts.length = 0;
@@ -525,7 +530,7 @@ export class Aircraft {
     // --- Convert to world, add gravity and ground --------------------------
     const fWorld = _fw.copy(_f).applyQuaternion(q);
     fWorld.y -= this.mass * G;
-    this.#groundContacts(fWorld, _m, q, _qi);
+    this.#groundContacts(fWorld, _m, q, _qi, dt);
     this.#snowDrag(fWorld, _m, q, _qi);
     if (this.env.obstacles) this.#obstacleContacts(fWorld, _m, q, _qi);
     // Anything towed on a cord (the insect net, src/sim/net.js) pulls on the tail.
@@ -698,7 +703,7 @@ export class Aircraft {
     }
   }
 
-  #groundContacts(fWorld, mBody, q, qi) {
+  #groundContacts(fWorld, mBody, q, qi, dt) {
     this.rollingPower = 0;
     const ground = this.env.ground;
     let any = false;
@@ -721,6 +726,11 @@ export class Aircraft {
       c.onGround = depth > 0;
       c.depth = Math.max(0, depth); // spring compression, for the 3D model
       if (!c.onGround) {
+        // Bearing drag lets a wheel coast through a bounce or after lift-off.
+        if (c.rimSpeed) {
+          c.rimSpeed *= Math.exp(-dt / 2);
+          if (Math.abs(c.rimSpeed) < 0.01) c.rimSpeed = 0;
+        }
         c.load = 0;
         continue;
       }
@@ -749,7 +759,10 @@ export class Aircraft {
       }
 
       const kSpring = c.k ?? 4000;
-      const damp = c.c ?? 50;
+      // Foam tyres dissipate more energy on hard compression. Leave small
+      // runway bumps and the gear's rebound damping at their nominal rates.
+      const compression = c.type === 'wheel' ? Math.max(0, Math.min(2, -vn - 0.3)) : 0;
+      const damp = (c.c ?? 50) * (1 + 0.35 * compression);
       // Wheels and skids give a few centimetres; airframe points (wing tips,
       // tail) only about a centimetre before stiffening, so they don't sink in.
       const soft = c.type === 'hard' || c.type === 'prop' ? 0.01 : 0.05;
@@ -778,7 +791,13 @@ export class Aircraft {
         const surf = ground.surfaceAt ? ground.surfaceAt(px, pz) : null;
         const muRoll0 = (surf ? surf.roll : 0.035) * (c.rollScale ?? 1);
         const muRoll = muRoll0 * (1 + (surf ? surf.stiction : 0) * Math.exp(-Math.abs(vRoll) / 0.4));
-        const muLat = 0.7;
+        // Work in rim speed (m/s). I/r² for a foam disc is half its mass.
+        // Estimate each main wheel at 1.5% of flying weight, less for the
+        // nose or tail wheel. Limit the impulse to reach rolling in one step.
+        const rotatingMass = this.mass * (c.steer ? 0.003 : 0.0075);
+        const grip = 0.7 * fn;
+        const match = dt > 0 ? (vRoll - c.rimSpeed) * rotatingMass / dt : 0;
+        const spinForce = Math.max(-grip, Math.min(grip, match));
         const fRoll = -muRoll * fn * Math.tanh(vRoll / 0.03);
         this.rollingPower -= fRoll * vRoll; // watts dissipated by tyres, for rolling noise
         // Tyre side force builds with slip angle (the angle between where the
@@ -786,8 +805,14 @@ export class Aircraft {
         // rather than gripping fully at the slightest sideways motion. At a
         // standstill it still resists sideways sliding.
         const slip = Math.atan2(vLat, Math.abs(vRoll) + 0.3);
-        const fLat = -muLat * fn * Math.tanh(slip / 0.2);
-        _f.addScaledVector(_u, fRoll).addScaledVector(_lift, fLat);
+        // Spin-up and sideways scrub share a friction circle. Rolling
+        // resistance above comes from deformation of the tyre and ground.
+        const lateral = -grip * Math.tanh(slip / 0.2);
+        const demand = Math.sqrt(spinForce * spinForce + lateral * lateral);
+        const scale = demand > grip ? grip / demand : 1;
+        const traction = spinForce * scale;
+        c.rimSpeed += traction * dt / rotatingMass;
+        _f.addScaledVector(_u, fRoll - traction).addScaledVector(_lift, lateral * scale);
       } else if (c.muLat !== undefined) {
         // Tail skid: slides forwards but digs into the grass sideways, which
         // keeps a skid-equipped tail-dragger straight until the tail lifts.

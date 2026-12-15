@@ -396,6 +396,13 @@ fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
 
+At touchdown each wheel spins up under load. A drifting wheel shares
+grip between spinning up and resisting sideways motion. Wheels keep
+spinning through a bounce and slow down in the air. The gear absorbs
+more energy on fast compression. Wheel inertia, bearing drag and tyre
+damping are estimates. A fast touchdown can still pitch a taildragger
+up and lift it back into the air.
+
 The ground effect calculation accounts for wing bank and the area of each
 attached panel. Wing airflow takes time to separate and reattach during
 quick pitch changes. The player model also shows each wing bending with
