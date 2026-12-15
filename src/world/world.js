@@ -1,4 +1,5 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { Meadow } from './meadow.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
 import {
@@ -391,6 +392,9 @@ export class World {
     ]);
     this.twigMeshes = [];
     this.scene = new Scene();
+    this.meadow = new Meadow(this.quality);
+    this.scene.add(...this.meadow.meshes);
+    this.builtScenery.push(...this.meadow.meshes);
     this.woodland = new Woodland(this.quality);
     this.scene.add(...this.woodland.meshes);
     this.builtScenery.push(...this.woodland.meshes);
@@ -985,6 +989,7 @@ export class World {
     this.seasonDay = day;
     const s = seasonFor(day);
     this.woodland.season(s);
+    this.meadow.season(day, s);
     leafUniforms.uBare.value = s.bare;
     leafUniforms.uAutumn.value = s.autumn;
     leafUniforms.uFresh.value = s.fresh;
@@ -1448,7 +1453,10 @@ export class World {
 
   /** Leafy crowns follow the camera (src/world/lod.js): call every frame. */
   updateLod(camPos) {
-    if (!this.googleMode) this.woodland.update(camPos);
+    if (!this.googleMode) {
+      this.woodland.update(camPos);
+      this.meadow.update(camPos);
+    }
     this.lodAt = { x: camPos.x, z: camPos.z };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);
   }

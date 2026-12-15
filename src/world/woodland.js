@@ -23,13 +23,17 @@ export function canGrow(x, z) {
   if (Math.abs(cx - RUNWAY.x) < RUNWAY.length / 2 + 26 && Math.abs(cz - RUNWAY.z) < RUNWAY.width / 2 + 26) return false;
   if (Math.abs(cx + 8) < 66 && Math.abs(cz - 12) < 42) return false;
   if (LOCATION.data) return true;
-  if (x > CAR_PARK.x0 - 1 && x < CAR_PARK.x1 + 1 && z > CAR_PARK.z0 - 1 && z < CAR_PARK.z1 + 1) return false;
+  return !onTrack(x, z);
+}
+
+export function onTrack(x, z) {
+  if (x > CAR_PARK.x0 - 1 && x < CAR_PARK.x1 + 1 && z > CAR_PARK.z0 - 1 && z < CAR_PARK.z1 + 1) return true;
   for (let i = 1; i < TRACK.length; i++) {
     const [a, b] = TRACK[i - 1], dx = TRACK[i][0] - a, dz = TRACK[i][1] - b;
     const t = Math.max(0, Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz)));
-    if ((x - a - t * dx) ** 2 + (z - b - t * dz) ** 2 < 6.25) return false;
+    if ((x - a - t * dx) ** 2 + (z - b - t * dz) ** 2 < 6.25) return true;
   }
-  return true;
+  return false;
 }
 
 // Each instance is a small patch. Curved blades and broad leaves taper

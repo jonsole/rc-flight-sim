@@ -405,6 +405,16 @@ ${mownGlsl()}
           g = mix(g, silt, 1.0 - smoothstep(-0.25, -0.02, wy));
         }
 #endif
+        // Traffic around the strip scuffs the turf. Break the edges up
+        // at blade scale nearby and soften them before they can shimmer.
+        if (mown > 0.0 && grassy > 0.0 && dRunway < 12.0) {
+          float grit = gNoise(p * 7.5);
+          float scuff = gFbm(p * vec2(0.74, 1.27)) + 0.15 * (grit - 0.5);
+          float traffic = 1.0 - smoothstep(0.0, 10.0, max(dRunway, 0.0));
+          float wear = smoothstep(0.62, 0.85, scuff + 0.08 * traffic) * traffic * 0.74;
+          vec3 soil = vec3(0.205, 0.125, 0.061) * (0.65 + grit * 0.7);
+          g = mix(g, soil, wear * mown * grassy);
+        }
         // Diffuse skylight under tree crowns, independent of sun angle.
         // Fade before the edge of the camera-local coverage texture.
         float nearWood = 1.0 - smoothstep(35.0, 55.0, length(p - cameraPosition.xz));
