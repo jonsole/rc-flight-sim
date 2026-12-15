@@ -60,3 +60,57 @@ it('bends the two wings independently and resets without changing shared geometr
   flex(ac, 0);
   expect(meshes.every(m => m.morphTargetInfluences[0] === 0)).toBe(true);
 });
+
+it('keeps the crease and light on the struck side as the aileron turns, then repairs both', () => {
+  const model = createFileModel(entry.fileScene);
+  const ac = aircraft();
+  const tips = {};
+  const flex = wingFlex(model, ac.wingSpan, { bendTip(sign, offset) { tips[sign] = offset; } });
+  const half = ac.wingSpan / 2;
+  const vertices = () => {
+    model.root.updateMatrixWorld(true);
+    const result = [];
+    model.root.traverse(mesh => {
+      if (!mesh.morphTargetInfluences?.length) return;
+      const p = mesh.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) result.push(new Vector3().fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld));
+    });
+    return result;
+  };
+  const deflect = angle => {
+    for (const s of ac.surfaces) if (s.wing) s.deflection = angle;
+    model.update(ac, 0);
+  };
+  const straight = vertices();
+  deflect(0.45);
+  const turned = vertices();
+  deflect(0);
+  ac.setDamage('wingL', 0.5);
+  flex(ac, 0);
+  const damaged = vertices();
+  const rise = tips[-1];
+  expect(rise).toBeCloseTo(half * 0.07);
+  expect(tips[1]).toBe(0);
+  deflect(0.45);
+  flex(ac, 0);
+  const moving = vertices();
+  let maxRise = 0, movingTip = false, error = 0;
+  for (let i = 0; i < straight.length; i++) {
+    const shift = damaged[i].clone().sub(straight[i]);
+    if (straight[i].z > -half * 0.6) expect(shift.length()).toBeLessThan(1e-6);
+    maxRise = Math.max(maxRise, shift.y);
+    if (shift.y > 0.02 && turned[i].distanceTo(straight[i]) > 0.01) movingTip = true;
+    error = Math.max(error, moving[i].sub(turned[i]).distanceTo(shift));
+  }
+  expect(movingTip).toBe(true);
+  expect(maxRise).toBeCloseTo(rise, 5);
+  expect(error).toBeLessThan(1e-6);
+  ac.setDamage('wingL', 0.9);
+  flex(ac, 0);
+  expect(tips[-1]).toBeCloseTo(1.8 * rise, 5);
+  ac.resetInAir(new Vector3(0, 100, 0), 0, 14);
+  model.update(ac, 0);
+  flex(ac, 0);
+  expect(tips[-1]).toBe(0);
+  expect(vertices().every((v, i) => v.distanceTo(straight[i]) < 1e-6)).toBe(true);
+});

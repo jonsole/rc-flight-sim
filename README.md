@@ -439,7 +439,10 @@ up and lift it back into the air.
 The ground effect calculation accounts for wing bank and the area of each
 attached panel. Wing airflow takes time to separate and reattach during
 quick pitch changes. The player model also shows each wing bending with
-its load. This is a visual approximation. Collision geometry stays rigid.
+its load. Partial wing damage leaves a lasting upward bend in the outer
+wing, visible best in chase view. The control surface and wingtip lights
+follow the bend. Reset straightens the wing again. This is a visual
+approximation. Collision geometry stays rigid.
 
 The E-flite numbers (`src/aircraft/se5a.js`) follow E-flite's published specs:
 899 mm span, 716 mm length, 1303 g with a 4S 2200 mAh pack, 3513-1100Kv motor
