@@ -13,6 +13,7 @@
 // it, unless the site has a coarser map of the country round about too
 // (`farGround`: mountains).
 import { CanvasTexture, SRGBColorSpace, Vector2, Vector3, RepeatWrapping, NoColorSpace } from 'three';
+import { WASH_GLSL, washUniforms } from './grassWash.js';
 import { RUNWAY } from '../sim/terrain.js';
 import { LOCATION, clubAngle } from '../sim/location.js';
 import { LAKE_GLSL } from '../sim/lake.js';
@@ -208,7 +209,7 @@ export function addGroundDetail(material, opts = {}) {
   const trackDist = track.slice(1).map((b, i) => `segDist(p, ${track[i]}, ${b})`).reduce((a, b) => `min(${a}, ${b})`);
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
-    Object.assign(shader.uniforms, groundUniforms);
+    Object.assign(shader.uniforms, groundUniforms, washUniforms);
     shader.uniforms.grassFine = { value: grassFineTexture() };
     shader.uniforms.grassFineMean = { value: fineMean.x };
     if (real) {
@@ -228,7 +229,7 @@ export function addGroundDetail(material, opts = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL}\n${polyGlsl()}\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 p = vGroundWorld.xz;
 #ifdef HAS_LAKE
@@ -348,19 +349,21 @@ ${mownGlsl()}
           float len = clamp((1.0 - mown) * (0.75 + 0.25 * uGrassLen) + mown * 0.35 * uGrassLen, 0.0, 1.0);
           float near = 1.0 - smoothstep(10.0, 70.0 + 50.0 * len, camD);
           if (near > 0.0 && grassy > 0.0) {
-            vec2 r1 = vec2(p.x * 0.94 - p.y * 0.34, p.x * 0.34 + p.y * 0.94);
+            vec3 wake = grassWash(vGroundWorld);
+            vec2 bladeP = p - wake.xy * (0.018 + 0.055 * len);
+            vec2 r1 = vec2(bladeP.x * 0.94 - bladeP.y * 0.34, bladeP.x * 0.34 + bladeP.y * 0.94);
             vec3 b1 = texture2D(grassFine, r1 / 0.9).rgb;
-            vec3 b2 = texture2D(grassFine, vec2(p.y, -p.x) / 0.37 + 0.31).rgb;
+            vec3 b2 = texture2D(grassFine, vec2(bladeP.y, -bladeP.x) / 0.37 + 0.31).rgb;
             vec3 blades = mix(b1, b2, 0.4) / grassFineMean; // (1 on average)
             // Long grass: big coarse blades and deep tufts with shadowed
             // hollows between them.
-            vec3 b3 = texture2D(grassFine, vec2(p.x * 0.6 + p.y * 0.8, -p.x * 0.8 + p.y * 0.6) / 2.6 + 0.17).rgb / grassFineMean;
+            vec3 b3 = texture2D(grassFine, vec2(bladeP.x * 0.6 + bladeP.y * 0.8, -bladeP.x * 0.8 + bladeP.y * 0.6) / 2.6 + 0.17).rgb / grassFineMean;
             blades = mix(blades, mix(blades, b3, 0.6), len);
             vec3 contrast = mix(vec3(0.85), vec3(1.25), len);
             blades = 1.0 + (blades - 1.0) * contrast;
             float tuft = mix(0.92 + 0.16 * gNoise(p / 0.45), 0.72 + 0.56 * gNoise(p / 0.8) * gNoise(p / 2.3 + 5.0) * 1.6, len);
             float k = near * grassy;
-            g *= mix(vec3(1.0), blades * tuft, k);
+            g *= mix(vec3(1.0), blades * tuft * (1.0 + 0.16 * wake.z), k);
           }
         }
         g *= mix(vec3(1.0), uGrassTint, grassy);
@@ -407,19 +410,22 @@ export function addStripGrass(material) {
   material.customProgramCacheKey = () => key + '|stripGrass';
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
+    Object.assign(shader.uniforms, washUniforms);
     shader.uniforms.stripGrass = { value: grassFineTexture() };
     shader.uniforms.stripMean = { value: fineMean.x };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+        ${WASH_GLSL}
         uniform sampler2D stripGrass;
         uniform float stripMean;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        vec2 stripP = vCloudWorld.xz;
+        vec3 wake = grassWash(vCloudWorld);
+        vec2 stripP = vCloudWorld.xz - 0.018 * wake.xy;
         vec3 cutBlades = texture2D(stripGrass, stripP / 0.9).rgb;
         vec3 clippings = texture2D(stripGrass, vec2(stripP.y, -stripP.x) / 0.37 + 0.31).rgb;
         float closeUp = 1.0 - smoothstep(6.0, 35.0, distance(cameraPosition, vCloudWorld));
         float turf = 1.0 - smoothstep(0.45, 0.75, diffuseColor.b);
-        diffuseColor.rgb *= mix(vec3(1.0), mix(cutBlades, clippings, 0.4) / stripMean, 0.65 * turf * closeUp);`);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(cutBlades, clippings, 0.4) / stripMean * (1.0 + 0.16 * wake.z), 0.65 * turf * closeUp);`);
   };
   return material;
 }

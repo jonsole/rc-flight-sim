@@ -1025,7 +1025,7 @@ export class World {
         shape: (b) => b.shape,
         species: (b) => bushSpeciesAt(b.x, b.z),
         bark: (b, out) => barkColor({ x: b.x, z: b.z, species: 'hawthorn' }, out),
-        leafy: leafyBushShapes('blob'), // (bushes: the fewest, biggest cards)
+        leafy: leafyBushShapes(q.bushNear),
         solid: [0, 1].map((k) => impostorGeometry(CROWN_SEEDS.length + k)),
         leafyMat: this.cardMat,
         solidMat: this.#impostorMat(),
@@ -1343,7 +1343,7 @@ export class World {
     }
     // The wood: plain branches (with the leafy crowns), and close up the
     // detailed branches and trunks, each kind made when first needed (so
-    // set up as it arrives). Branches show only out of leaf.
+    // set up as it arrives). Keep nearby branch structure visible through gaps in summer too.
     const addWood = (m) => {
       const role = m.userData.role;
       m.castShadow = role === 'twigs'; // (the plain ones cast the shadows)
@@ -1351,7 +1351,8 @@ export class World {
       m.userData.kind = kind;
       if (kind === 'tree') m.userData.trees = list;
       this.scene.add(m);
-      if (role !== 'closeTrunk' && !woodAlways) {
+      const summerWood = role === 'closeWood' && this.quality !== QUALITY.low;
+      if (role !== 'closeTrunk' && !summerWood && !woodAlways) {
         this.twigMeshes.push(m);
         m.visible = this.twigsOn ?? true;
       }
@@ -1413,7 +1414,7 @@ export class World {
     const shapes = [
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
-      ...(anyBush ? leafyBushShapes('blob').map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR })) : [null, null]),
+      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR })) : [null, null]),
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);

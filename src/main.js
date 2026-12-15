@@ -15,6 +15,7 @@ import { Debris } from './view/debris.js';
 import { wingFlex } from './view/wingFlex.js';
 import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
+import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
 import { Shadows } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
@@ -1115,6 +1116,7 @@ function frame(now) {
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
   world.updateLod(rig.camera.position); // leafy crowns near the camera (src/world/lod.js)
   updateLandingShadows(aircraft, ground);
+  updateGrassWash(aircraft);
   planeShadow.update(renderer, aircraft.position, world.lightDir, shadowDark);
   world.updateWindsock(wind.at(windsockPos, 0, windTmp), dt, now / 1000);
   if (!paused) world.updateClouds(dt, wind); // (the steady wind: drift aloft)

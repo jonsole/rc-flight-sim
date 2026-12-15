@@ -28,7 +28,7 @@ const CARDS = { 2: 16, 1: 10, 0: 6, blob: 4 };
  * one that gives leaves of that size (CARD_VERTEX). And each species has its
  * own leaf shape: one row of the atlas each (LEAF_ROWS, src/world/species.js).
  */
-const LEAF_M = 0.28;
+const LEAF_M = 0.16;
 /** The versions' leaf sizes, relative to the first (the atlas's columns). */
 const LEAF_SIZES = [1, 0.7, 0.5, 0.35];
 /** Leaf length in the first version, as a fraction of the card's width. */
@@ -387,12 +387,13 @@ export function leafTexture() {
       // The leaves grow in sprigs: little bunches (the same few per picture
       // whatever the leaf size) with gaps between, so a crown of small
       // leaves still shows tufts, not an even fuzz.
+      const broadleaf = row < LEAF_ROWS.indexOf('scotsPine');
       const sprigs = [[0, 0, 0.13 * T, 0]];
-      const nSprig = 7;
+      const nSprig = broadleaf ? 10 : 7;
       for (let k = 1; k < nSprig; k++) {
         const a = (k / (nSprig - 1)) * Math.PI * 2 + rnd() * 0.6;
-        const r = T * (0.17 + rnd() * 0.09);
-        sprigs.push([Math.cos(a) * r, Math.sin(a) * r, T * (0.1 + rnd() * 0.04), (rnd() - 0.5) * 30]);
+        const r = T * (broadleaf ? 0.13 + rnd() * 0.2 : 0.17 + rnd() * 0.09);
+        sprigs.push([Math.cos(a) * r, Math.sin(a) * r, T * (broadleaf ? 0.067 + rnd() * 0.06 : 0.1 + rnd() * 0.04), (rnd() - 0.5) * 30]);
       }
       for (let i = 0; i < count; i++) {
         const [sx, sy, sr, sk] = sprigs[Math.floor(rnd() * sprigs.length)];
@@ -522,7 +523,7 @@ function leafCellGlsl() {
  * face the camera (aCorner), at its size, turned (aCard: size, the point in
  * the year's leafing it comes and goes at, spin).
  */
-export function fluffyCrown(seed, detail = 2) {
+export function fluffyCrown(seed, detail = 2, shrub = false) {
   const { clumps } = crownShape(seed);
   const per = CARDS[detail] ?? CARDS[2];
   const rnd = rng(seed * 7 + 3);
@@ -537,7 +538,7 @@ export function fluffyCrown(seed, detail = 2) {
   const n = new Vector3();
   const out = new Vector3();
   // Bigger cards when there are fewer, so the crown stays as full.
-  const sizeK = 0.95 * Math.sqrt(CARDS[2] / per);
+  const sizeK = (shrub ? 0.89 : 0.84) * Math.sqrt(CARDS[2] / per);
   clumps.forEach(([cx, cy, cz, r], ci) => {
     const core = ci === clumps.length - 1; // the big one in the middle: mostly hidden
     const count = core ? Math.ceil(per * 0.35) : per;
@@ -554,19 +555,42 @@ export function fluffyCrown(seed, detail = 2) {
       const l = Math.hypot(ux, uy, uz);
       const depth = core ? 0.4 + rnd() * 0.5 : 0.45 + Math.sqrt(rnd()) * 0.45;
       p.set(cx + (ux / l) * r * depth, cy + ((uy + 0.15) / l) * r * depth, cz + (uz / l) * r * depth);
+      // Smaller sprays at the ends of shoots break up the outline.
+      // Hawthorn branches spread from the base and leave a lower skirt.
+      const tip = !core && (k + ci) % 4 === 0 && !(shrub && k === 1);
+      if (tip) p.addScaledVector(out.set(ux, uy, uz), 0.32 * r / l);
+      if (shrub) {
+        p.y = p.y * 1.22 - 0.14;
+        p.x *= 1.08;
+        p.z *= 1.08;
+        if (tip) p.y += 0.12;
+        // Reuse a spray on each low limb to cover the base of the hedge.
+        // Its root is at -0.9 in shrub space (bushMatrix).
+        if (k === 1 && cy < 0.12) p.y = -0.74 + 0.1 * uy;
+      }
       // Lit as the crown and its clump: out from the middle of both.
       out.copy(p).normalize();
-      n.set(p.x - cx, p.y - cy, p.z - cz).normalize().multiplyScalar(0.35).add(out).normalize();
+      n.set(p.x - cx, p.y - cy, p.z - cz).normalize().multiplyScalar(0.85).add(out).normalize();
       // Lit softly top to bottom: leaves let light through and catch it at
       // all angles, so their normals lean only a little up or down (else
       // the top faces the midday sun square on and the underside none of it).
-      n.y = n.y * 0.35 + 0.2;
+      n.y = n.y * 0.52 + 0.21;
       n.normalize();
       // Shade: darker deep inside and underneath, lighter on top.
       const inner = Math.min(1, p.length());
-      // (Gently: neighbouring cards should blend, not stand out as patches.)
-      const shade = (0.66 + 0.34 * inner) * (0.86 + 0.12 * (p.y * 0.5 + 0.5)) * (0.9 + 0.2 * noise3(p.x * 6, p.y * 6, p.z * 6 + seed));
-      const size = r * sizeK * (0.85 + rnd() * 0.3);
+      // Estimate sky occlusion once per spray. Overlapping branches
+      // above cast cool shade, exposed tips catch warmer light.
+      let cover = 0;
+      for (const [x, y, z, radius] of clumps) {
+        const dy = y - p.y;
+        if (dy < -radius) continue;
+        const d2 = (x - p.x) ** 2 + (z - p.z) ** 2 + 0.35 * dy * dy;
+        cover += Math.max(0, 1 - d2 / (radius * radius * 1.8)) * Math.min(1, 1 + dy / radius);
+      }
+      const sky = 1 / (1 + 0.64 * cover);
+      const shade = (0.55 + 0.5 * sky) * (0.61 + 0.44 * inner)
+        * (0.8 + 0.4 * noise3(p.x * 6, p.y * 6, p.z * 6 + seed));
+      const size = r * sizeK * (tip ? 0.48 : 0.78) * (0.85 + rnd() * 0.45);
       // Outer, sunnier cards leaf first in spring and drop last (a little).
       const when = Math.min(0.999, Math.max(0, rnd() * 0.85 + inner * 0.15));
       const spin = rnd();
@@ -574,7 +598,7 @@ export function fluffyCrown(seed, detail = 2) {
       for (const [ax, ay] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         pos.push(p.x, p.y, p.z);
         nrm.push(n.x, n.y, n.z);
-        col.push(shade, shade * 1.02, shade * 0.9);
+        col.push(shade * (0.78 + 0.32 * sky), shade, shade * (1.3 - 0.42 * sky));
         uv.push(ax * 0.5 + 0.5, ay * 0.5 + 0.5);
         corner.push(ax, ay);
         card.push(size, when, spin);
@@ -902,7 +926,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
         vec2 ddx = dFdx(vMapUv * tsz / ${LEAF_GRID});
         vec2 ddy = dFdy(vMapUv * tsz / ${LEAF_GRID});
         float lod = 0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1e-6));
-        diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.35;
+        diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.21;
       }`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
