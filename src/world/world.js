@@ -1,4 +1,5 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
 import {
   Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
@@ -390,6 +391,9 @@ export class World {
     ]);
     this.twigMeshes = [];
     this.scene = new Scene();
+    this.woodland = new Woodland(this.quality);
+    this.scene.add(...this.woodland.meshes);
+    this.builtScenery.push(...this.woodland.meshes);
     this.scene.background = new Color('#9cc3e6');
     // Exponential haze: distant hills fade into the colour of the horizon.
     // A shorter scenery distance closes the haze in to match, except where
@@ -968,6 +972,7 @@ export class World {
   setSeason(day) {
     this.seasonDay = day;
     const s = seasonFor(day);
+    this.woodland.season(s);
     leafUniforms.uBare.value = s.bare;
     leafUniforms.uAutumn.value = s.autumn;
     leafUniforms.uFresh.value = s.fresh;
@@ -1011,6 +1016,7 @@ export class World {
    * Built once, and again after each edit (rebuildSite).
    */
   #site() {
+    this.woodland.index(this.obstacles.trees, this.obstacles.bushes);
     this.siteObjects = [];
     this.twigMeshes = [];
     this.lods = [];
@@ -1428,6 +1434,7 @@ export class World {
 
   /** Leafy crowns follow the camera (src/world/lod.js): call every frame. */
   updateLod(camPos) {
+    if (!this.googleMode) this.woodland.update(camPos);
     this.lodAt = { x: camPos.x, z: camPos.z };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);
   }
