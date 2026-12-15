@@ -581,7 +581,16 @@ export class Aircraft {
     // Transmitter trims (set once, like trimming on a first flight).
     const trim = this.def.trim || {};
     out.roll = c.roll + (trim.roll || 0);
-    out.pitch = c.pitch + (trim.pitch || 0);
+    const pitch = c.pitch;
+    out.pitch = (this.def.pitchExpo ? pitch * (1 - this.def.pitchExpo * (1 - pitch * pitch)) : pitch) + (trim.pitch || 0);
+    // Optional transmitter mix above cruise. SAFE commands pitch directly
+    // below, so its attitude controller remains in charge in that mode.
+    if (this.def.powerPitchMix) {
+      const cruise = this.def.cruiseThrottle ?? 0.5;
+      if (cruise < 1 && c.throttle > cruise) {
+        out.pitch += this.def.powerPitchMix * (c.throttle - cruise) / (1 - cruise);
+      }
+    }
     out.yaw = c.yaw + (trim.yaw || 0);
     if (!a || this.assistMode === 'off' || this.crashed) return out;
     // Surface authority grows with V², so gains fall with 1/V².

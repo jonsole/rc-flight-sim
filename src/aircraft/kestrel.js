@@ -7,14 +7,17 @@ const rad = Math.PI / 180;
 export function buildKestrel(o) {
   const { def, views } = buildBuschtrottel({
     ...o, mount: 'low', fullSpanAilerons: true, lowTail: true,
-    tailIncidence: 0.4 * rad, tail: 'square', rollTrim: 0,
+    tailIncidence: 0.75 * rad, tail: 'square', rollTrim: 0,
   });
   const geometry = { nose: 0.235, wingY: -0.012, tailY: 0.01, wheelRadius: 0.032 };
   def.inertia = [0.009, 0.019, 0.012];
   def.parasite = { x: 0.008, y: 0.03, z: 0.045 };
-  def.motor.downThrust = 1.5 * rad;
+  def.motor.downThrust = 2.5 * rad;
   def.motor.torqueFactor = 0.0016;
-  def.cruiseThrottle = 0.60;
+  // Less wing-to-tail incidence difference gives a faster neutral trim.
+  def.cruiseThrottle = 0.70;
+  // Preserve fine control near centre with the large 3D elevator.
+  def.pitchExpo = 0.6;
   // Linear taper from 260 to 180 mm. The aileron hinges stay straight.
   def.wingArea = 0.9 * 0.22;
   def.wingAspectRatio = 0.9 ** 2 / def.wingArea;
@@ -33,7 +36,9 @@ export function buildKestrel(o) {
     } else if (s.name.startsWith('stab')) {
       s.pos = [-0.39, geometry.tailY, Math.sign(s.pos[2]) * 0.1];
       s.area = 0.029;
-      s.controls[0].tau = 0.30;
+      // The elevator occupies about half the tail chord. Estimate its
+      // effectiveness at 70% of an all-moving tail at full travel.
+      s.controls[0].tau = 0.70;
       s.propwash = 0.85;
     } else if (s.name === 'fin') {
       s.area = 0.026;

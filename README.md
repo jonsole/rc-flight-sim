@@ -106,9 +106,25 @@ on its windward side. Expect sinking air behind the ridge.
 
 Select **Kestrel 3D 900** for a purpose-built aerobatic model. Its estimated
 480 g flying weight and 10.2 N static thrust give it the power to climb
-vertically. Start around 60% throttle for level flight and use small stick
+vertically. Start around 70% throttle for level flight and use small stick
 movements at first. The coral upper wings and striped undersides help you
 track rolls. The model is fictional and its performance is simulated.
+
+To try a **powered flat spin** in the simulator, take the Kestrel high in
+calm air with assists off and full rates. From level flight near 12 m/s,
+close the throttle and ease in full up elevator over three seconds. Hold it,
+add full rudder and bring power to half with ailerons centred. For recovery,
+cut power and centre the controls. Let the rotation stop and airspeed build
+before gently pulling out of the dive. Leave plenty of height.
+
+Under **Tuning → Controls**, **Extra elevator expo** softens the Kestrel's
+response near centre while keeping full elevator travel for aerobatics.
+It applies after your transmitter settings. **Throttle to elevator** is
+available on all models and defaults to zero. To reduce pull-up in a
+powered dive, try −2% on the Kestrel. The mix increases linearly from
+zero at cruise throttle to your chosen value at full power. It also
+affects powered climbs and takeoffs. SAFE handles pitch automatically
+and ignores both settings.
 
 Press **B** in flight to start or stop a white smoke trail. The smoke drifts
 with the wind and disperses over six seconds. It is visible locally only.
