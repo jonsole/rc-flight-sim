@@ -148,6 +148,7 @@ export class Aircraft {
     this.rpm = 0;
     this.motorRpm = 0;
     this.time = 0;
+    this.rollingPower = 0;
 
     this.battery = { used: 0, voltage: def.battery.cells * 4.2, current: 0 };
 
@@ -254,6 +255,7 @@ export class Aircraft {
     this.battery.current = 0;
     this.battery.voltage = this.def.battery.cells * 4.2;
     this.time = 0;
+    this.rollingPower = 0;
     this.held = null;
     for (const s of this.surfaces) {
       s.sep = null;
@@ -688,6 +690,7 @@ export class Aircraft {
   }
 
   #groundContacts(fWorld, mBody, q, qi) {
+    this.rollingPower = 0;
     const ground = this.env.ground;
     let any = false;
     for (const c of this.contacts) {
@@ -768,6 +771,7 @@ export class Aircraft {
         const muRoll = muRoll0 * (1 + (surf ? surf.stiction : 0) * Math.exp(-Math.abs(vRoll) / 0.4));
         const muLat = 0.7;
         const fRoll = -muRoll * fn * Math.tanh(vRoll / 0.03);
+        this.rollingPower -= fRoll * vRoll; // watts dissipated by tyres, for rolling noise
         // Tyre side force builds with slip angle (the angle between where the
         // wheel points and where it is going) and saturates around 10-15°,
         // rather than gripping fully at the slightest sideways motion. At a

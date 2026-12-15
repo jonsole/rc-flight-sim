@@ -447,7 +447,7 @@ src/view/      camera rig (LOS / FPV / chase)
 src/input/     transmitter (Gamepad API) + keyboard, expo & rates
 src/ui/        OSD/HUD, settings panel
 src/game/      challenges: hoops, balloons, limbo, pylon race, streamer cutting, spot landing
-src/audio/     synthesised motor and prop sound
+src/audio/     synthesised motor, prop, servo, wheel and airflow sounds
 tests/         vitest flight-model tests
 ```
 
