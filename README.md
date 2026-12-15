@@ -90,6 +90,18 @@ npm run build      # output in dist/
 npm run preview
 ```
 
+## Wind arrows
+
+Press **U** or select **Weather → Wind → Moving wind arrows**. The setting
+starts off and is saved in your browser. Arrows drift with the local air
+around the aircraft you are watching. Longer arrows show faster flow.
+Look for air rising in front of trees and tumbling behind them.
+
+Blue shows smooth air. The colour shifts through cyan to amber at 1.5 m/s
+and red at 3 m/s of gust and eddy motion. **WIND** on the HUD gives total
+air movement at the model in m/s. **GUST** gives the instantaneous strength
+of the gusts and eddies there, excluding steady wind, slope lift and thermals.
+
 ## Soaring
 
 Under **Weather → Soaring**, both lift options start off. Try the EasyStar

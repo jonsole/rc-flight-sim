@@ -543,7 +543,9 @@ export class Panel {
       group('Wind',
         this.#range('Wind speed', 'windSpeed', 0, 12, 0.5, (v) => `${v} m/s (${Math.round(v * 3.6)} km/h)`),
         this.#range('Wind from', 'windDir', 0, 359, 5, compass),
-        this.#range('Turbulence', 'turbulence', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)),
+        this.#range('Turbulence', 'turbulence', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`),
+        this.#check('Moving wind arrows (U)', 'windArrows'),
+        el('p', { class: 'hint' }, 'Arrows follow the air. Longer arrows mean faster wind. Blue shows smooth air, amber and red show stronger gusts and eddies. The HUD shows wind and gust strength at the model in m/s.')),
       group('Soaring',
         this.#range('Thermals', 'thermalStrength', 0, 6, 0.5, (v) => v ? `${v} m/s` : 'Off'),
         this.#check('Slope lift', 'slopeLift'),
@@ -637,7 +639,7 @@ export class Panel {
       btnRow('assist', 'Flight assist (cycle)'),
       btnRow('smoke', 'Toggle smoke')),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · B: smoke · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

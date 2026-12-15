@@ -3,6 +3,7 @@ import { Aircraft } from './sim/aircraft.js';
 import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
 import { seasonFor } from './world/seasons.js';
+import { WindArrows } from './view/windArrows.js';
 import { Wind } from './sim/wind.js';
 import { World, RUNWAY } from './world/world.js';
 import { AIRCRAFT, getAircraft, loadModelFile, loadModelFiles, onModelLoaded } from './aircraft/index.js';
@@ -111,6 +112,7 @@ const world = new World(obstacles, { quality, grassDistance: settings.grassDista
 // Built a step at a time, the start screen showing how far it's got.
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
+let windArrows;
 [wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
 wind.setTrees(obstacles.trees); // trees shelter the field and stir up the air behind them
 const input = new Input();
@@ -850,6 +852,11 @@ input.onAction = (code) => {
     case 'KeyP':
       paused = !paused;
       break;
+    case 'KeyU':
+      settings.windArrows = !settings.windArrows;
+      saveSettings(settings);
+      if (panel.visible) panel.render();
+      break;
     case 'KeyB':
       settings.smoke = !settings.smoke;
       saveSettings(settings);
@@ -1114,6 +1121,14 @@ function frame(now) {
     else mp.sendHit(hit.peer.id, hit.theirPart, hit.relSpeed);
   }
   challenges.update(dt, { aircraft, entry, camera: rig.camera, paused: paused || editor.active, peers, mp, shadow: { renderer, lightDir: world.lightDir, strength: shadowDark } });
+  const showWind = settings.windArrows && !editor.active;
+  if (showWind) {
+    if (!windArrows) {
+      windArrows = new WindArrows();
+      world.scene.add(windArrows.mesh);
+    }
+    windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera);
+  } else if (windArrows) windArrows.mesh.visible = false;
   world.updateShadows();
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
   world.updateLod(rig.camera.position, rig.camera); // leafy crowns near the camera (src/world/lod.js)
@@ -1145,6 +1160,7 @@ function frame(now) {
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
+    wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,
     paused,

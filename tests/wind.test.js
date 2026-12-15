@@ -63,3 +63,23 @@ describe('wind round trees', () => {
     expect(at(w, -60, 6).eddy).toBeGreaterThan(0.25);
   });
 });
+
+it('reports actual gust and eddy speed without counting steady lift or changing the wind', () => {
+  const w = setup();
+  const stats = {};
+  const read = (x, agl) => {
+    const p = new Vector3(x, heightAt(x, 0) + agl, 0);
+    const v = w.at(p, 0, new Vector3(), agl, stats);
+    expect(v).toEqual(w.at(p, 0, new Vector3(), agl));
+    return v;
+  };
+  expect(read(-12, 12).y).toBeGreaterThan(0);
+  expect(stats.disturbance).toBeCloseTo(0);
+  read(45, 8);
+  expect(stats.disturbance).toBeGreaterThan(0);
+  w.gust.set(3, 0, 4);
+  read(-400, 10);
+  expect(stats.disturbance).toBeCloseTo(5);
+  read(-400, 1.5);
+  expect(stats.disturbance).toBeCloseTo(2.5);
+});

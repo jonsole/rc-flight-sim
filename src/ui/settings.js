@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS = {
   googleKey: '',         // your Google Maps Platform API key (stays in this browser)
   // Environment
   windSpeed: 3,
+  windArrows: false,
   thermalStrength: 0,
   slopeLift: false,
   windDir: 270,

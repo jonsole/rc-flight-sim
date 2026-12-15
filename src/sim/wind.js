@@ -173,9 +173,10 @@ export class Wind {
 
   /**
    * Wind velocity (the direction air moves) in world space. Pass the height
-   * above ground if you already know it.
+   * above ground if you already know it. Optional diagnostics report the
+   * instantaneous gust and eddy contribution, excluding steady lift.
    */
-  at(pos, _t, out, aglHint) {
+  at(pos, _t, out, aglHint, diagnostics) {
     const agl = Math.max(0.2, aglHint ?? pos.y - heightAt(pos.x, pos.z));
     const gradient = Math.min(1.25, Math.log(agl / 0.05) / Math.log(10 / 0.05));
     const from = (this.directionDeg * Math.PI) / 180;
@@ -186,12 +187,14 @@ export class Wind {
     const fx = this.treeEffect(pos.x, pos.z, agl, _fx);
     const s = U * gradient * (1 - fx.slow);
     const g = Math.min(1, agl / 3);
-    out.set(dx * s + this.gust.x * g, this.gust.y * g * Math.min(1, agl / 10) + U * fx.lift, dz * s + this.gust.z * g);
+    const gustY = this.gust.y * g * Math.min(1, agl / 10);
+    out.set(dx * s + this.gust.x * g, gustY + U * fx.lift, dz * s + this.gust.z * g);
     if (this.slopeLift) out.y += slopeLift(heightAt, pos.x, pos.z, agl, dx, dz, s);
     if (this.thermalStrength > 0) {
       out.y += thermalLift(pos.x - this.thermalX, pos.z - this.thermalZ, agl,
         dx * U, dz * U, this._t, this.thermalStrength);
     }
+    const beforeEddyY = out.y;
     if (fx.eddy > 0.005 && U > 0.1) {
       // Eddies: a swirling pattern carried along with the wind (and slowly
       // changing), as big as the trees that made them.
@@ -205,6 +208,9 @@ export class Wind {
       out.x += amp * (noise3(px, py, pz) - 0.5);
       out.y += amp * 0.8 * (noise3(px + 31.7, py, pz - 11.3) - 0.5) * Math.min(1, agl / 4);
       out.z += amp * 0.8 * (noise3(px - 17.1, py + 5.9, pz + 23.3) - 0.5);
+    }
+    if (diagnostics) {
+      diagnostics.disturbance = Math.hypot(out.x - dx * s, out.y - beforeEddyY + gustY, out.z - dz * s);
     }
     return out;
   }

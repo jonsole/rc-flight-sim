@@ -60,6 +60,10 @@ export class OSD {
     }
     if (mode === 'fpv') this.#fpv(aircraft, info);
     else this.#los(aircraft, info);
+    if (info.wind && mode === 'fpv') {
+      this.#text(`WIND ${info.wind.speed.toFixed(1)}`, 12, this.h / 2 + 24, 'left', 13);
+      this.#text(`GUST ${info.wind.disturbance.toFixed(1)} m/s`, 12, this.h / 2 + 41, 'left', 13);
+    }
   }
 
   /** What's gone wrong (or is paused), centred, wrapped to fit a phone. */
@@ -226,6 +230,10 @@ export class OSD {
       `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
       `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
     ];
+    if (info.wind) {
+      lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
+      if (!info.touch) y -= fs * 1.35;
+    }
     for (const l of lines) {
       this.#text(l, x, y, 'left', fs);
       y += fs * 1.35;
