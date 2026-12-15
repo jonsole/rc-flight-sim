@@ -1,4 +1,4 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Scene } from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import { inField, setLocation } from '../src/sim/location.js';
 import { QUALITY } from '../src/world/quality.js';
@@ -95,4 +95,43 @@ it('filters patches on turns and zooms without changing positions or colours', (
   expect(meadow.rough.instanceColor.array.slice(0, north.length * 3)).toEqual(colors);
   meadow.update(camera.position);
   expect(meadow.rough.count).toBe(all);
+});
+
+it('follows graphics quality by default and allows independent grass distances', () => {
+  for (const [quality, cut, rough] of [[QUALITY.low, 7, 18], [QUALITY.medium, 11, 34], [QUALITY.high, 15, 43]]) {
+    expect(new Meadow(quality, 'auto')).toMatchObject({ near: cut, radius: rough });
+  }
+  expect(new Meadow(QUALITY.low, 'long')).toMatchObject({ near: 15, radius: 43 });
+  const short = new Meadow(QUALITY.high, 'short');
+  const camera = new PerspectiveCamera(60, 1, 0.1, 2000);
+  camera.position.set(edge.x, 1, edge.z);
+  camera.updateMatrixWorld();
+  short.update(camera.position, camera);
+  expect(short.rough.count).toBeGreaterThan(0);
+  expect(short.near).toBe(7);
+  expect(short.radius).toBe(18);
+  expect(roots(short.rough).every(([x, z]) => Math.hypot(x - edge.x, z - edge.z) <= 18)).toBe(true);
+});
+
+it('switches grass off and back on without duplicating scenery or losing winter', async () => {
+  const { World } = await import('../src/world/world.js');
+  const { Woodland } = await import('../src/world/woodland.js');
+  const world = Object.assign(Object.create(World.prototype), {
+    scene: new Scene(), builtScenery: [], quality: QUALITY.medium,
+    woodland: new Woodland(QUALITY.medium), seasonDay: 10,
+  });
+  world.setGrassDistance('short');
+  const first = world.meadow;
+  world.setGrassDistance('off');
+  expect(world.meadow).toBeNull();
+  expect(world.woodland.grass.material.visible).toBe(false);
+  expect(first.meshes.every(mesh => !mesh.parent)).toBe(true);
+  world.setGrassDistance('auto');
+  const restored = world.meadow;
+  world.setGrassDistance('medium');
+  expect(world.meadow).toBe(restored);
+  expect(world.builtScenery).toHaveLength(3);
+  expect(world.scene.children).toHaveLength(3);
+  expect(world.woodland.grass.material.visible).toBe(true);
+  expect(restored.flowers.material.visible).toBe(false);
 });

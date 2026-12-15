@@ -8,7 +8,7 @@ import { AIRCRAFT, getAircraft } from '../aircraft/index.js';
 import { formatHours } from '../world/sun.js';
 import { formatDay } from '../world/seasons.js';
 import { listedLocations, LOCATION } from '../sim/location.js';
-import { QUALITY, DISTANCES } from '../world/quality.js';
+import { QUALITY, DISTANCES, GRASS_RANGES, grassRange, qualityPreset } from '../world/quality.js';
 import { googleSessions } from '../world/googleTiles.js';
 import { MODES, LEVELS, MINUTES, loadBest, bestKey } from '../game/challenges.js';
 import { netTunables, loadNetTuning, saveNetTuning } from '../sim/net.js';
@@ -490,6 +490,11 @@ export class Panel {
   }
 
   tab_view() {
+    const rangeLabel = r => r.cut ? `${r.name} (${r.cut} m / ${r.rough} m)` : r.name;
+    const grassOptions = {
+      auto: `Auto · ${rangeLabel(grassRange(qualityPreset(this.settings)))}`,
+      ...Object.fromEntries(Object.entries(GRASS_RANGES).map(([key, r]) => [key, rangeLabel(r)])),
+    };
     const group = this.#groups('rcsim.viewOpen', { Screen: true });
     return [
       group('Screen',
@@ -512,10 +517,12 @@ export class Panel {
       group('Graphics',
       this.#select('Quality', 'graphics', Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name]))),
       this.#select('Scenery distance', 'viewDistance', DISTANCES),
+      this.#select('Grass detail distance', 'grassDistance', grassOptions),
+      el('p', { class: 'hint' }, 'Distances show short grass first, then rough grass and flowers. Changes apply immediately. Off keeps the grass texture.'),
       this.#select('Trees and bushes', 'treeStyle', { fluffy: 'Leafy', classic: 'Classic (solid)' }),
       this.#check('Leaves face the camera (off: face the screen, as before)', 'cardsFaceCamera'),
       this.#check('Sun glare', 'sunGlare'),
-      el('p', { class: 'hint' }, 'Lower these if the picture is jerky. Low draws simpler trees and fewer pixels; a shorter distance leaves out far trees and brings the haze in. Leafy trees lose their leaves in winter; classic ones are a little quicker to draw. Changing any of these reloads the simulator.')),
+      el('p', { class: 'hint' }, 'Lower these if the picture is jerky. Low draws simpler trees and fewer pixels; a shorter distance leaves out far trees and brings the haze in. Leafy trees lose their leaves in winter; classic ones are a little quicker to draw. Changing quality, scenery distance or tree style reloads the simulator.')),
       ...(LOCATION.data ? [group('Scenery',
         this.#select('Scenery', 'scenery', { built: 'Built in (LIDAR and OpenStreetMap)', google: 'Google photorealistic 3D' }),
         this.#text('Google Maps API key', 'googleKey', { type: 'password', placeholder: 'AIza…' }),

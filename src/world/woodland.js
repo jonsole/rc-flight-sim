@@ -86,17 +86,19 @@ function patch(kind) {
 function batch(kind, capacity, radius) {
   const mat = addCloudShadows(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true }));
   const prev = mat.onBeforeCompile;
+  mat.userData.patchRadius = { value: radius };
   mat.customProgramCacheKey = () => 'woodland-' + kind + radius;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
+    shader.uniforms.patchRadius = mat.userData.patchRadius;
     Object.assign(shader.uniforms, leafUniforms, snowUniforms, floorUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float uSnow, uSnowLine, litter, uLeafTime, uWindSpeed;
+        uniform float patchRadius, uSnow, uSnowLine, litter, uLeafTime, uWindSpeed;
         uniform vec3 uWindDir;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
-        float scalePatch = 1.0 - smoothstep(${radius - 7}.0, ${radius}.0, distance(cameraPosition, root));
+        float scalePatch = 1.0 - smoothstep(patchRadius - 7.0, patchRadius, distance(cameraPosition, root));
         float cover = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
         ${kind === 'leaves' ? 'scalePatch *= litter * (1.0 - smoothstep(0.0, 0.25, cover));' : `
           scalePatch *= 1.0 - smoothstep(0.1, 0.85, cover);
@@ -120,6 +122,11 @@ export class Woodland {
     const capacity = (this.extent * 2) ** 2;
     this.meshes = ['grass', 'herbs', 'leaves'].map(k => batch(k, capacity, this.radius));
     [this.grass, this.herbs, this.leaves] = this.meshes;
+  }
+
+  setGrassDistance(distance) {
+    this.grass.material.visible = distance > 0;
+    this.grass.material.userData.patchRadius.value = Math.min(this.radius, distance);
   }
 
   index(trees, bushes) {

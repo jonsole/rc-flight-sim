@@ -12,7 +12,7 @@ import { snowUniforms } from './snow.js';
 import { leafUniforms } from './trees.js';
 import { inLake } from '../sim/lake.js';
 import { onTrack } from './woodland.js';
-import { QUALITY } from './quality.js';
+import { grassRange } from './quality.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 
 function patch(kind) {
@@ -114,9 +114,10 @@ function batch(kind, radius, capacity) {
 }
 
 export class Meadow {
-  constructor(quality) {
-    this.radius = quality === QUALITY.low ? 18 : quality === QUALITY.high ? 43 : 34;
-    this.near = quality === QUALITY.low ? 7 : quality === QUALITY.high ? 15 : 11;
+  constructor(quality, setting) {
+    const range = grassRange(quality, setting);
+    this.radius = range.rough;
+    this.near = range.cut;
     // Grid recentres every 6 m. Five metres covers the diagonal movement.
     const cells = (2 * (this.radius + 5)) ** 2;
     this.cut = batch('cut', this.near, (4 * (this.near + 5)) ** 2);

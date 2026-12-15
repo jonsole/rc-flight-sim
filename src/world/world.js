@@ -28,7 +28,7 @@ import { makeLake, waterUniforms } from './water.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
-import { QUALITY } from './quality.js';
+import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
 import { clubhouse, shippingContainer, car, gazebo, pyramidTent, gravelTexture, bushes, bushMatrix, siteFence, bushShapes, leafyBushShapes, bushTwigShapes } from './props.js';
 
@@ -392,10 +392,8 @@ export class World {
     ]);
     this.twigMeshes = [];
     this.scene = new Scene();
-    this.meadow = new Meadow(this.quality);
-    this.scene.add(...this.meadow.meshes);
-    this.builtScenery.push(...this.meadow.meshes);
     this.woodland = new Woodland(this.quality);
+    this.setGrassDistance(opts.grassDistance);
     this.scene.add(...this.woodland.meshes);
     this.builtScenery.push(...this.woodland.meshes);
     this.scene.background = new Color('#9cc3e6');
@@ -975,6 +973,30 @@ export class World {
     this.club.add(rail);
   }
 
+  // Resize only the grass batches. The rest of the scene stays loaded.
+  setGrassDistance(setting) {
+    const range = grassRange(this.quality, setting);
+    if (range === this.grassRange) return;
+    this.grassRange = range;
+    this.woodland.setGrassDistance(range.rough);
+    for (const mesh of this.meadow?.meshes ?? []) {
+      this.scene.remove(mesh);
+      this.builtScenery.splice(this.builtScenery.indexOf(mesh), 1);
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    this.meadow = null;
+    if (!range.cut) return;
+    this.meadow = new Meadow(this.quality, setting);
+    if (this.seasonDay != null) this.meadow.season(this.seasonDay, seasonFor(this.seasonDay));
+    for (const mesh of this.meadow.meshes) {
+      mesh.visible = !this.googleMode;
+      this.scene.add(mesh);
+      this.builtScenery.push(mesh);
+    }
+  }
+
   /**
    * Google photorealistic tiles on (or off): they replace the ground,
    * buildings and runway; the trees, hedges and fences (yours included) stay
@@ -995,7 +1017,7 @@ export class World {
     this.seasonDay = day;
     const s = seasonFor(day);
     this.woodland.season(s);
-    this.meadow.season(day, s);
+    this.meadow?.season(day, s);
     leafUniforms.uBare.value = s.bare;
     leafUniforms.uAutumn.value = s.autumn;
     leafUniforms.uFresh.value = s.fresh;
@@ -1461,7 +1483,7 @@ export class World {
   updateLod(camPos, camera) {
     if (!this.googleMode) {
       this.woodland.update(camPos);
-      this.meadow.update(camPos, camera);
+      this.meadow?.update(camPos, camera);
     }
     this.lodAt = { x: camPos.x, z: camPos.z };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);

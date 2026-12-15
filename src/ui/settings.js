@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   // Graphics (src/world/quality.js); blank = chosen for the device on first run
   graphics: '',          // 'low' | 'medium' | 'high'
   viewDistance: '',      // metres as a string, '0' = unlimited
+  grassDistance: 'auto', // follows graphics quality until overridden
   treeStyle: 'fluffy',
   sunGlare: true,
   startSpots: {},        // your saved start position per field (main.js savedSpot; X saves it)

@@ -107,7 +107,7 @@ renderer.shadowMap.type = PCFSoftShadowMap;
 // Scenery edits for this field (src/sim/edits.js), before anything is built.
 loadEdits(LOCATION.id, LOCATION.layout.edits);
 const obstacles = new Obstacles();
-const world = new World(obstacles, { quality, viewDistance: viewDistance(settings), treeStyle: settings.treeStyle, renderer, defer: true });
+const world = new World(obstacles, { quality, grassDistance: settings.grassDistance, viewDistance: viewDistance(settings), treeStyle: settings.treeStyle, renderer, defer: true });
 // Built a step at a time, the start screen showing how far it's got.
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
@@ -765,6 +765,7 @@ const panel = new Panel(document.getElementById('panel'), {
     if (key === 'aiFlyers') panel.render(); // shows or hides the AI aircraft choice
     if (key === 'windDir' || key === 'windSpeed') updateAiStripSoon();
     if (key === 'location') changeField(value);
+    if (key === 'grassDistance') world.setGrassDistance(value);
     // The scenery is built for these once, so they take effect on a reload.
     if (key === 'graphics' || key === 'viewDistance' || key === 'treeStyle') reloadKeepingRoom();
     if (key === 'googleKey' && googleTiles) {

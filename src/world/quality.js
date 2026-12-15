@@ -42,3 +42,17 @@ export function viewDistance(settings) {
   const d = Number(settings.viewDistance);
   return d > 0 ? d : Infinity;
 }
+
+// Maximum 3D grass distances in metres. Short blades become sub-pixel
+// sooner than the taller grass and flowers at the edge of the field.
+export const GRASS_RANGES = {
+  off: { name: 'Off', cut: 0, rough: 0 },
+  short: { name: 'Short', cut: 7, rough: 18 },
+  medium: { name: 'Medium', cut: 11, rough: 34 },
+  long: { name: 'Long', cut: 15, rough: 43 },
+};
+
+export function grassRange(quality, setting) {
+  if (Object.hasOwn(GRASS_RANGES, setting)) return GRASS_RANGES[setting];
+  return quality === QUALITY.low ? GRASS_RANGES.short : quality === QUALITY.high ? GRASS_RANGES.long : GRASS_RANGES.medium;
+}
