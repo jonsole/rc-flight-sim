@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS = {
   // Environment
   windSpeed: 3,
   windArrows: false,
+  windArrowDensity: 'normal',
+  windArrowRange: 'local',
   thermalStrength: 0,
   slopeLift: false,
   windDir: 270,

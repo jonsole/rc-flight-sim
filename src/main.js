@@ -114,7 +114,7 @@ await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
 let windArrows;
 [wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
-wind.setTrees(obstacles.trees); // trees shelter the field and stir up the air behind them
+wind.setTrees(obstacles.trees, obstacles.shapes);
 const input = new Input();
 const rig = new CameraRig(settings);
 // Scenery shadows (redrawn only when the sun moves; smaller map on phones),
@@ -165,7 +165,7 @@ const editor = new Editor({
   canvas,
   root: document.getElementById('editor'),
   onRebuilt: () => {
-    wind.setTrees(obstacles.trees);
+    wind.setTrees(obstacles.trees, obstacles.shapes);
     windsockPos.set(obstacles.windsock?.x ?? 0, obstacles.windsock?.height ?? 5, obstacles.windsock?.z ?? 0);
     challenges.relayout();
   },
@@ -1127,7 +1127,7 @@ function frame(now) {
       windArrows = new WindArrows();
       world.scene.add(windArrows.mesh);
     }
-    windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera);
+    windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera, settings);
   } else if (windArrows) windArrows.mesh.visible = false;
   world.updateShadows();
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);

@@ -1,4 +1,4 @@
-// Wind: a boundary-layer gradient, gusts, and the way trees disturb it.
+// Wind: a boundary-layer gradient, gusts, and the way trees and buildings disturb it.
 //
 // Upwind of a tree line the air slows near the ground and rises up over the
 // trees. Behind them there is a sheltered zone with a downdraft just past the
@@ -8,7 +8,8 @@
 // wherever you ask, so the two wings of a model can feel different air.
 import { Vector3 } from 'three';
 import { slopeLift, thermalLift } from './soaring.js';
-import { heightAt } from './terrain.js';
+import { insideFootprint, nearestWall } from './buildings.js';
+import { bareSurfaceAt, SURFACES, heightAt } from './terrain.js';
 import { noise3 } from './treeShapes.js';
 
 // Grid over the area round the field where tree effects are worked out.
@@ -33,8 +34,8 @@ export class Wind {
     this._fieldDir = null;
   }
 
-  /** Trees that disturb the wind ({ x, z, h, conifer, crownW }). */
-  setTrees(trees) {
+  /** Rebuild the wind map from trees and solid scenery after a field edit. */
+  setTrees(trees, shapes = []) {
     this.trees = trees;
     // Canopy height above the ground per cell (0 = open).
     this.canopy = new Float32Array(NX * NZ);
@@ -52,6 +53,38 @@ export class Wind {
           const k = i + j * NX;
           this.canopy[k] = Math.max(this.canopy[k], t.h);
         }
+      }
+    }
+    // Fold roof heights into the same map as trees. Club buildings are
+    // boxes on axis-aligned sites and polygons on rotated sites. Exclude
+    // low furniture, vehicles, thin fence panels and open-sided canopies.
+    for (const shape of shapes) {
+      const b = shape.type === 'building' ? shape.b : null;
+      if (!b && shape.type !== 'box') continue;
+      if (b?.kind === 'fence') continue;
+      const base = b ? b.y0 : shape.min[1];
+      const top = b ? b.ridge : shape.max[1];
+      if (top - base < 1.8) continue;
+      const x0 = b ? b.x0 : shape.min[0], z0 = b ? b.z0 : shape.min[2];
+      const x1 = b ? b.x1 : shape.max[0], z1 = b ? b.z1 : shape.max[2];
+      const endX = Math.min(NX - 1, Math.floor((x1 - X0) / CELL));
+      const endZ = Math.min(NZ - 1, Math.floor((z1 - Z0) / CELL));
+      for (let j = Math.max(0, Math.floor((z0 - Z0) / CELL)); j <= endZ; j++) {
+        for (let i = Math.max(0, Math.floor((x0 - X0) / CELL)); i <= endX; i++) {
+          const x = X0 + (i + 0.5) * CELL, z = Z0 + (j + 0.5) * CELL;
+          if (b && !insideFootprint(b, x, z) && nearestWall(b, x, z).d > CELL / 2) continue;
+          const k = i + j * NX;
+          this.canopy[k] = Math.max(this.canopy[k], top - heightAt(x, z));
+        }
+      }
+    }
+    // Cache the ground cover so each wing sample only needs array reads.
+    this.cover = new Float32Array(NX * NZ);
+    for (let j = 0; j < NZ; j++) {
+      for (let i = 0; i < NX; i++) {
+        const k = i + j * NX;
+        const surface = bareSurfaceAt(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL);
+        this.cover[k] = this.canopy[k] ? 0.25 : surface === SURFACES.rough ? 0.12 : surface === SURFACES.grass ? 0.04 : 0;
       }
     }
     this._fieldDir = null;
@@ -130,22 +163,34 @@ export class Wind {
   }
 
   /**
-   * How the trees change the air at a point: { slow (fraction of the speed
-   * lost), lift (vertical air speed as a fraction of the wind speed),
-   * eddy (turbulence strength as a fraction of the wind speed), size (m) }.
+   * Local effects of trees, roofs and ground cover. A speed deficit (slow)
+   * over one means reverse flow. Lift and eddy strength are fractions of
+   * wind speed. Size is in metres. Cover scales the near-ground shear.
    */
   treeEffect(x, z, agl, out = {}) {
     out.slow = 0;
     out.lift = 0;
     out.eddy = 0;
     out.size = 10;
+    out.cover = 0;
     if (!this.canopy) return out;
     if (this._fieldDir !== this.directionDeg) this.#buildField();
-    const i = Math.floor((x - X0) / CELL);
-    const j = Math.floor((z - Z0) / CELL);
-    if (i < 0 || j < 0 || i >= NX || j >= NZ) return out;
-    const k = i + j * NX;
+    // Blend the effects, not the distances (open cells have infinite fetch).
+    const u = (x - X0) / CELL - 0.5, v = (z - Z0) / CELL - 0.5;
+    const i = Math.floor(u), j = Math.floor(v);
+    const a = u - i, b = v - j;
+    this.#cell(i, j, agl, (1 - a) * (1 - b), out);
+    this.#cell(i + 1, j, agl, a * (1 - b), out);
+    this.#cell(i, j + 1, agl, (1 - a) * b, out);
+    this.#cell(i + 1, j + 1, agl, a * b, out);
+    return out;
+  }
 
+  #cell(i, j, agl, weight, out) {
+    if (!weight || i < 0 || j < 0 || i >= NX || j >= NZ) return;
+    const k = i + j * NX;
+    out.cover += weight * this.cover[k];
+    let slow = 0, lift = 0;
     // Behind trees: shelter, a downdraft just past them, then the wake.
     const hw = this.wakeH[k];
     if (hw > 0) {
@@ -153,11 +198,19 @@ export class Wind {
       const zs = agl / hw;            // height in tree-heights
       // Only up to about twice the tree height, fading above.
       const env = zs < 1.2 ? 1 : Math.exp(-(((zs - 1.2) / 0.8) ** 2));
-      out.slow = 0.75 * Math.exp(-xs / 7) * env;
-      out.lift = -0.18 * Math.exp(-(((xs - 2.5) / 1.8) ** 2)) * (zs < 2 ? 1 : Math.exp(-(zs - 2)));
+      slow = 0.75 * Math.exp(-xs / 7) * env;
+      lift = -0.18 * Math.exp(-(((xs - 2.5) / 1.8) ** 2)) * (zs < 2 ? 1 : Math.exp(-(zs - 2)));
+      // Approximate a rolling wake. Near the ground the flow can reverse
+      // towards the obstacle, rising on the near side and sinking farther out.
+      if (xs > 0 && xs < 5 && zs < 1.5) {
+        const offset = (xs - 1.5) / 0.95;
+        const rotor = Math.exp(-offset * offset - ((zs - 0.45) / 0.45) ** 2);
+        slow += 2.8 * (0.55 - zs) * rotor;
+        lift -= 0.26 * offset * rotor * Math.min(1, agl / 2);
+      }
       // Eddies build to a peak about 4 tree-heights back, then die away.
-      out.eddy = 0.35 * (xs / 4) * Math.exp(1 - xs / 4) * env;
-      out.size = hw * 0.7;
+      out.eddy += weight * 0.35 * (xs / 4) * Math.exp(1 - xs / 4) * env;
+      out.size += weight * (hw * 0.7 - 10);
     }
     // Ahead of trees: the air slows near the ground and rises up over them.
     const ha = this.aheadH[k];
@@ -165,10 +218,11 @@ export class Wind {
       const xu = this.aheadD[k] / ha;
       const zu = agl / ha;
       const near = Math.exp(-xu / 1.6);
-      out.lift += 0.32 * near * Math.exp(-(((zu - 0.9) / 0.9) ** 2));
-      out.slow = Math.max(out.slow, 0.35 * near * (zu < 0.8 ? 1 : Math.exp(-(((zu - 0.8) / 0.4) ** 2))));
+      lift += 0.32 * near * Math.exp(-(((zu - 0.9) / 0.9) ** 2));
+      slow = Math.max(slow, 0.35 * near * (zu < 0.8 ? 1 : Math.exp(-(((zu - 0.8) / 0.4) ** 2))));
     }
-    return out;
+    out.slow += weight * slow;
+    out.lift += weight * lift;
   }
 
   /**
@@ -185,7 +239,9 @@ export class Wind {
     const dz = Math.cos(from);
     const U = this.speed;
     const fx = this.treeEffect(pos.x, pos.z, agl, _fx);
-    const s = U * gradient * (1 - fx.slow);
+    // Extra near-surface shear over rough vegetation fades by the 10 m reference height.
+    const shear = 1 - fx.cover * Math.max(0, 1 - agl / 10) ** 2;
+    const s = U * gradient * shear * (1 - fx.slow);
     const g = Math.min(1, agl / 3);
     const gustY = this.gust.y * g * Math.min(1, agl / 10);
     out.set(dx * s + this.gust.x * g, gustY + U * fx.lift, dz * s + this.gust.z * g);
@@ -196,17 +252,21 @@ export class Wind {
     }
     const beforeEddyY = out.y;
     if (fx.eddy > 0.005 && U > 0.1) {
-      // Eddies: a swirling pattern carried along with the wind (and slowly
-      // changing), as big as the trees that made them.
+      // Eddies move downwind with a slower change in the pattern itself.
       const sigma = fx.eddy * U * (0.6 + this.turbulence);
-      const L = Math.max(3, fx.size);
+      // Fixed spatial scales keep adjacent wings in the same moving
+      // pattern even when the obstacle height varies across the span.
+      const L = 10;
       const t = this._t;
       const px = (pos.x - dx * U * 0.8 * t) / L;
       const pz = (pos.z - dz * U * 0.8 * t) / L;
       const py = pos.y / L + t * 0.15;
       const amp = sigma * 3.4; // noise3 - 0.5 has a spread of about 0.3
       out.x += amp * (noise3(px, py, pz) - 0.5);
-      out.y += amp * 0.8 * (noise3(px + 31.7, py, pz - 11.3) - 0.5) * Math.min(1, agl / 4);
+      const fine = Math.min(0.65, 3 / Math.max(3, fx.size));
+      const large = noise3(px + 31.7, py, pz - 11.3) - 0.5;
+      const small = noise3(px * 4, py * 4, pz * 4) - 0.5;
+      out.y += amp * 0.8 * (large * (1 - fine) + small * fine) * Math.min(1, agl / 4);
       out.z += amp * 0.8 * (noise3(px - 17.1, py + 5.9, pz + 23.3) - 0.5);
     }
     if (diagnostics) {

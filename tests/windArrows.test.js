@@ -61,3 +61,30 @@ it('distinguishes fast steady flow from a strong gust at the same wind speed', (
   expect(arrows.local.speed).toBeCloseTo(speed);
   expect(red[0]).toBeGreaterThan(red[2]);
 });
+
+it('refills each range and changes the arrow budget without changing local air', () => {
+  const wind = new Wind();
+  const arrows = new WindArrows();
+  const mesh = arrows.mesh;
+  const far = new PerspectiveCamera(60, 1.5, 0.1, 500);
+  far.position.set(0, 10, 130);
+  far.updateMatrixWorld();
+  for (const [windArrowRange, windArrowDensity, range, limit] of [
+    ['close', 'sparse', 18, 120], ['field', 'dense', 120, 720], ['local', 'normal', 36, 360],
+  ]) {
+    arrows.update(0, wind, flat, focus, far, { windArrowRange, windArrowDensity });
+    expect(arrows.mesh).toBe(mesh);
+    expect(mesh.count).toBeLessThanOrEqual(limit);
+    expect(mesh.count).toBeGreaterThan(limit * 0.5);
+    const p = new Vector3(), m = new Matrix4();
+    let extent = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      extent = Math.max(extent, Math.abs(p.x), Math.abs(p.z));
+    }
+    expect(extent).toBeLessThanOrEqual(range);
+    expect(extent).toBeGreaterThan(range * 0.9);
+    expect(arrows.local.speed).toBeCloseTo(wind.speed);
+  }
+});

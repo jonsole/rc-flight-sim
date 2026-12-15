@@ -97,6 +97,18 @@ starts off and is saved in your browser. Arrows drift with the local air
 around the aircraft you are watching. Longer arrows show faster flow.
 Look for air rising in front of trees and tumbling behind them.
 
+**Arrow range** sets the distance either side of the aircraft. Choose
+Close (18 m) for an approach, Local (36 m, the default) for circuits or
+Field (120 m) for a wider view. **Arrow density** sets a budget of 120,
+360 or 720 arrows. Sparse saves rendering work. Dense helps fill a wide
+view. These controls only affect the display.
+
+The wind model blends neighbouring cells on a 5 m grid. Trees and solid
+buildings shelter the air behind them. Near the ground the flow can curl
+back towards the obstacle. Smaller gusts in this wake can affect one wing
+more than the other. The wind slows more over rough grass than over the
+runway. These are approximations, especially around small sheds.
+
 Blue shows smooth air. The colour shifts through cyan to amber at 1.5 m/s
 and red at 3 m/s of gust and eddy motion. **WIND** on the HUD gives total
 air movement at the model in m/s. **GUST** gives the instantaneous strength

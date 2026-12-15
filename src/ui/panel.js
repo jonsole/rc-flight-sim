@@ -545,6 +545,8 @@ export class Panel {
         this.#range('Wind from', 'windDir', 0, 359, 5, compass),
         this.#range('Turbulence', 'turbulence', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`),
         this.#check('Moving wind arrows (U)', 'windArrows'),
+        this.#select('Arrow density', 'windArrowDensity', { sparse: 'Sparse', normal: 'Normal', dense: 'Dense' }),
+        this.#select('Arrow range', 'windArrowRange', { close: 'Close (18 m)', local: 'Local (36 m)', field: 'Field (120 m)' }),
         el('p', { class: 'hint' }, 'Arrows follow the air. Longer arrows mean faster wind. Blue shows smooth air, amber and red show stronger gusts and eddies. The HUD shows wind and gust strength at the model in m/s.')),
       group('Soaring',
         this.#range('Thermals', 'thermalStrength', 0, 6, 0.5, (v) => v ? `${v} m/s` : 'Off'),
