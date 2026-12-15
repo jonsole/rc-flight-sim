@@ -27,7 +27,7 @@ import { clockHours, dayOfYear } from './world/sun.js';
 import { cloudTypeFor } from './world/clouds.js';
 import { OSD } from './ui/osd.js';
 import { Panel } from './ui/panel.js';
-import { loadSettings, saveSettings } from './ui/settings.js';
+import { cloudSettingKey, loadSettings, saveSettings } from './ui/settings.js';
 import { EngineSound } from './audio/engine.js';
 import { LOCATION, listedLocations, clubAngle, clubToWorld, pilotSpot } from './sim/location.js';
 import { QUALITY, qualityPreset, viewDistance } from './world/quality.js';
@@ -369,7 +369,8 @@ function applySettings() {
   wind.slopeLift = settings.slopeLift;
   applyTime(); // (and the cloud cover)
   world.setGodRays(settings.godRays === false ? 0 : 1);
-  world.setVolumetricClouds(settings.clouds3d !== false);
+  const cloudKey = cloudSettingKey(settings.graphics);
+  world.setVolumetricClouds(cloudKey !== null && settings[cloudKey]);
   sound.volume = settings.volume;
   osd.showHud = settings.showHud;
   const showTouch = settings.touchControls === 'on' || (settings.touchControls === 'auto' && (TOUCH_DEVICE || touchSeen));

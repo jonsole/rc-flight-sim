@@ -44,7 +44,8 @@ export const DEFAULT_SETTINGS = {
   dayOfYear: 172,        // time of year (21 Jun): the sun, and the trees and grass
   cloudCover: 0.35,      // 0 clear .. 1 overcast
   godRays: true,
-  clouds3d: true,         // 3D clouds on Medium and High graphics
+  clouds3d: true,         // High graphics
+  clouds3dMedium: false,  // opt in separately on Medium
   cloudType: 'auto',     // src/world/clouds.js CLOUD_TYPES, or 'auto' (changing with the season and day)
   useClock: false,       // follow the computer's clock (time and date) instead
   // AI flyers (src/ml/aiFlyers.js)
@@ -88,4 +89,12 @@ export function saveSettings(s) {
   } catch {
     /* ignore */
   }
+}
+
+// Older profiles saved clouds3d=true even when Medium only drew the sheet.
+// Keep that preference for High without enabling the extra passes on Medium.
+export function cloudSettingKey(graphics) {
+  if (graphics === 'high') return 'clouds3d';
+  if (graphics === 'medium') return 'clouds3dMedium';
+  return null;
 }

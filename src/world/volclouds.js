@@ -450,7 +450,8 @@ export class VolumetricClouds {
   render(renderer, camera) {
     const show = this.enabled && this.layer.lowOn && (this.layer.cover ?? 0) > 0.01;
     this.mesh.visible = show;
-    this.raysMesh.visible = show && this.rays;
+    this.raysMesh.visible = show && this.rays &&
+      camera.matrixWorld.elements[13] < cloudUniforms.cloudShape.value.x && cloudUniforms.cloudSunDir.value.y >= 0.03;
     if (!show) return;
     const prev = renderer.getRenderTarget();
     const autoClear = renderer.autoClear;
@@ -476,9 +477,12 @@ export class VolumetricClouds {
       renderer.setRenderTarget(this.map);
       this.mapPass.render(renderer);
     }
-    // Medium limits ray count on large displays.
-    const size = renderer.getSize(new Vector2());
-    const scale = this.medium ? Math.min(1 / 3, 480 / size.x) : 0.5;
+    // Bound both passes by pixel count even on ultrawide and portrait displays.
+    const size = renderer.getSize(this._size ||= new Vector2());
+    const pixels = Math.max(1, size.x * size.y);
+    const scale = this.medium
+      ? Math.min(1 / 3, 480 / size.x, Math.sqrt(480 * 270 / pixels))
+      : Math.min(0.5, Math.sqrt(768 * 432 / pixels));
     const w = Math.max(64, Math.round(size.x * scale));
     const h = Math.max(64, Math.round(size.y * scale));
     if (this.rt.width !== w || this.rt.height !== h) {
@@ -492,9 +496,9 @@ export class VolumetricClouds {
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     this.pass.render(renderer);
-    if (this.rays) {
-      const rw = Math.max(32, Math.round(size.x / 4));
-      const rh = Math.max(32, Math.round(size.y / 4));
+    if (this.raysMesh.visible) {
+      const rw = Math.max(32, Math.round(w / 2));
+      const rh = Math.max(32, Math.round(h / 2));
       if (this.raysRt.width !== rw || this.raysRt.height !== rh) {
         this.raysRt.setSize(rw, rh);
         this.raysMesh.material.uniforms.texel.value.set(1 / rw, 1 / rh);

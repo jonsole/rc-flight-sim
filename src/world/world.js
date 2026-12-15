@@ -421,12 +421,6 @@ export class World {
     this.#sky();
     this.clouds = new CloudLayer();
     this.scene.add(this.clouds.mesh);
-    // Medium and High graphics: the low clouds in 3D (src/world/volclouds.js).
-    if (this.quality.volumetricClouds && opts.renderer?.capabilities?.isWebGL2 && opts.renderer.extensions.has('EXT_color_buffer_float')) {
-      this.volClouds = new VolumetricClouds(this.clouds, this.quality === QUALITY.medium);
-      this.scene.add(this.volClouds.mesh, this.volClouds.raysMesh);
-      this.clouds.setVolumetric(true);
-    }
     // Low cloud you can fly through: its pattern and drift (src/world/mist.js),
     // drawn by the volumetric fog (volfog.js).
     this.lowCloud = new LowCloud();
@@ -822,13 +816,21 @@ export class World {
     const e = camera.matrixWorld.elements;
     this.clouds.mesh.position.x = e[12];
     this.clouds.mesh.position.z = e[14];
-    this.volClouds?.render(renderer, camera);
+    if (this.volClouds?.enabled) this.volClouds.render(renderer, camera);
   }
 
   /** 3D clouds (Medium and High graphics) on or off. */
   setVolumetricClouds(on) {
-    if (!this.volClouds) return;
+    // Avoid generating the 3D noise texture and allocating render targets
+    // until the player actually uses volumetric clouds.
+    if (!this.volClouds) {
+      if (!on || !this.quality.volumetricClouds || !this.renderer?.capabilities?.isWebGL2 ||
+          !this.renderer.extensions.has('EXT_color_buffer_float')) return;
+      this.volClouds = new VolumetricClouds(this.clouds, this.quality === QUALITY.medium);
+      this.scene.add(this.volClouds.mesh, this.volClouds.raysMesh);
+    }
     this.volClouds.enabled = on;
+    if (!on) this.volClouds.mesh.visible = this.volClouds.raysMesh.visible = false;
     this.clouds.setVolumetric(on);
     this.setGodRays(this.godRays ?? 1);
   }

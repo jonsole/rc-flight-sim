@@ -1,5 +1,6 @@
 // Settings / setup panel (plain DOM).
 import { canFullscreen, isFullscreen, toggleFullscreen } from './fullscreen.js';
+import { cloudSettingKey } from './settings.js';
 import { CLOUD_TYPES } from '../world/clouds.js';
 import { CHANNELS, rawInput } from '../input/input.js';
 import { CAMERA_LABELS } from '../view/cameras.js';
@@ -529,6 +530,7 @@ export class Panel {
       return `${v}° (${names[Math.round(v / 45) % 8]})`;
     };
     // Collapsible groups (which are open: remembered in this browser).
+    const cloudKey = cloudSettingKey(this.settings.graphics);
     const group = this.#groups('rcsim.weatherOpen', { Wind: true, Time: true });
     return [
       group('Wind',
@@ -547,7 +549,7 @@ export class Panel {
         this.#range('Cloud cover', 'cloudCover', 0, 1, 0.05, (v) => (v < 0.05 ? 'Clear' : v > 0.85 ? 'Overcast' : `${Math.round(v * 100)}%`)),
         this.#select('Cloud type', 'cloudType', { auto: 'Changing (by season and day)', ...Object.fromEntries(Object.entries(CLOUD_TYPES).map(([k, t]) => [k, t.name])) }),
         this.#check('Sunbeams through the clouds', 'godRays'),
-        this.#check('3D clouds (Medium and High)', 'clouds3d')),
+        cloudKey ? this.#check('3D clouds (higher GPU load)', cloudKey) : null),
       group('Mist and fog',
         this.#select('Mist and fog', 'mist', { seasonal: 'Seasonal (spring and autumn mornings)', off: 'Off', light: 'Light mist', thick: 'Thick fog' }),
         this.#select('Low cloud', 'lowCloud', { seasonal: 'Seasonal (spring and autumn)', off: 'Off', broken: 'Broken', overcast: 'Overcast' })),
