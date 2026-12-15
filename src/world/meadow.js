@@ -2,7 +2,7 @@
 // on a fixed world grid so a flyby never rearranges the grass.
 import {
   BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh,
-  MeshLambertMaterial, Object3D, Vector3,
+  Frustum, Matrix4, MeshLambertMaterial, Object3D, Sphere, Vector3,
 } from 'three';
 import { bareSurfaceAt, heightAt, normalAt, RUNWAY, SURFACES } from '../sim/terrain.js';
 import { inField, worldToClub, LOCATION } from '../sim/location.js';
@@ -108,6 +108,7 @@ function batch(kind, radius, capacity) {
   const mesh = new InstancedMesh(patch(kind), mat, capacity);
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
+  if (kind !== 'flowers') mesh.setColorAt(0, new Color());
   mesh.count = 0;
   return mesh;
 }
@@ -122,6 +123,17 @@ export class Meadow {
     this.rough = batch('rough', this.radius, cells);
     this.flowers = batch('flowers', this.radius, cells);
     this.meshes = [this.cut, this.rough, this.flowers];
+    this.frustum = new Frustum();
+    this.view = new Matrix4();
+    this.previous = new Matrix4();
+    this.patch = new Sphere();
+    // Preserve the complete local grid while the visible subset changes.
+    this.batches = this.meshes.map(mesh => ({
+      mesh, count: 0, radius: mesh === this.cut ? this.near : this.radius,
+      matrices: new Float32Array(mesh.instanceMatrix.array.length),
+      colors: mesh === this.flowers ? null : new Float32Array(mesh.instanceMatrix.count * 3),
+      slots: new Int32Array(mesh.instanceMatrix.count),
+    }));
   }
 
   season(day, s) {
@@ -131,19 +143,68 @@ export class Meadow {
     this.flowers.material.visible = day >= 106 && day <= 263;
   }
 
-  update(camera) {
+  update(camera, viewCamera) {
+    const rebuilt = this.rebuild(camera);
+    if (viewCamera) {
+      this.view.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
+      if (!rebuilt && this.filtered && this.previous.equals(this.view)) return;
+      this.previous.copy(this.view);
+      this.frustum.setFromProjectionMatrix(this.view);
+    } else if (!rebuilt && !this.filtered) return;
+    this.filtered = !!viewCamera;
+    for (const batch of this.batches) {
+      const { mesh, matrices, colors, slots, radius } = batch;
+      // Include the whole tuft at maximum scale, even bent by wind or wash.
+      this.patch.radius = mesh === this.cut ? 1 : 4;
+      let n = 0, first = Infinity, end = 0;
+      for (let i = 0; i < batch.count; i++) {
+        if (viewCamera) {
+          const root = this.patch.center.fromArray(matrices, i * 16 + 12);
+          if (root.distanceToSquared(camera) >= radius * radius || !this.frustum.intersectsSphere(this.patch)) continue;
+        }
+        // Keep the original draw order. Send only slots that changed.
+        if (rebuilt || slots[n] !== i) {
+          slots[n] = i;
+          for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[n * 16 + k] = matrices[i * 16 + k];
+          if (colors) for (let k = 0; k < 3; k++) mesh.instanceColor.array[n * 3 + k] = colors[i * 3 + k];
+          first = Math.min(first, n);
+          end = n + 1;
+        }
+        n++;
+      }
+      mesh.count = n;
+      if (end > first) {
+        for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+          if (!attr) continue;
+          // A hidden batch may still have a pending GPU upload.
+          for (const { start, count } of attr.updateRanges) {
+            first = Math.min(first, start / attr.itemSize);
+            end = Math.max(end, (start + count) / attr.itemSize);
+          }
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(first * attr.itemSize, (end - first) * attr.itemSize);
+          attr.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  rebuild(camera) {
     const x = Math.round(camera.x / 6) * 6, z = Math.round(camera.z / 6) * 6;
     // Skip whole batches once the camera climbs above their fade range.
     // The flying fields are levelled around y=0. Allow for sloping edges.
     const high = (camera.y ?? 0) > this.radius + 12;
     const aboveCut = (camera.y ?? 0) > this.near + 12;
-    if (x === this.x && z === this.z && high === this.high && aboveCut === this.aboveCut) return;
+    if (x === this.x && z === this.z && high === this.high && aboveCut === this.aboveCut) return false;
     this.aboveCut = aboveCut;
     this.high = high;
     this.x = x;
     this.z = z;
-    for (const m of this.meshes) m.count = 0;
-    if (high) return;
+    for (const batch of this.batches) {
+      batch.count = 0;
+      batch.slots.fill(-1);
+    }
+    if (high) return true;
     const obj = new Object3D(), tint = new Color(), up = new Vector3(0, 1, 0), normal = new Vector3();
     const plant = (px, pz, cut, rnd) => {
       if (!inField(px, pz) || inLake(px, pz)) return;
@@ -161,11 +222,12 @@ export class Meadow {
       obj.rotateY(rnd() * Math.PI * 2);
       obj.scale.setScalar(0.54 + richness * 0.45 + rnd() * 0.41);
       obj.updateMatrix();
-      const mesh = cut ? this.cut : this.rough;
-      mesh.setMatrixAt(mesh.count, obj.matrix);
-      mesh.setColorAt(mesh.count++, tint.setRGB(1.17 - richness * 0.64, 0.79 + rnd() * 0.26, 1));
+      const batch = this.batches[cut ? 0 : 1];
+      obj.matrix.toArray(batch.matrices, batch.count * 16);
+      tint.setRGB(1.17 - richness * 0.64, 0.79 + rnd() * 0.26, 1).toArray(batch.colors, batch.count++ * 3);
       if (!cut && richness > 0.38 && rnd() < 0.39) {
-        this.flowers.setMatrixAt(this.flowers.count++, obj.matrix);
+        const flowers = this.batches[2];
+        obj.matrix.toArray(flowers.matrices, flowers.count++ * 16);
       }
     };
     for (const cut of [true, false]) {
@@ -179,13 +241,6 @@ export class Meadow {
         if ((px - x) ** 2 + (pz - z) ** 2 < r * r) plant(px, pz, cut, rnd);
       }
     }
-    for (const m of this.meshes) {
-      for (const attr of [m.instanceMatrix, m.instanceColor]) {
-        if (!attr || !m.count) continue;
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, m.count * attr.itemSize);
-        attr.needsUpdate = true;
-      }
-    }
+    return true;
   }
 }

@@ -1458,10 +1458,10 @@ export class World {
   }
 
   /** Leafy crowns follow the camera (src/world/lod.js): call every frame. */
-  updateLod(camPos) {
+  updateLod(camPos, camera) {
     if (!this.googleMode) {
       this.woodland.update(camPos);
-      this.meadow.update(camPos);
+      this.meadow.update(camPos, camera);
     }
     this.lodAt = { x: camPos.x, z: camPos.z };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);

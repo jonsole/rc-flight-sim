@@ -1115,7 +1115,7 @@ function frame(now) {
   challenges.update(dt, { aircraft, entry, camera: rig.camera, paused: paused || editor.active, peers, mp, shadow: { renderer, lightDir: world.lightDir, strength: shadowDark } });
   world.updateShadows();
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
-  world.updateLod(rig.camera.position); // leafy crowns near the camera (src/world/lod.js)
+  world.updateLod(rig.camera.position, rig.camera); // leafy crowns near the camera (src/world/lod.js)
   updateLandingShadows(aircraft, ground);
   updateGrassWash(aircraft);
   planeShadow.update(renderer, aircraft.position, world.lightDir, shadowDark);
@@ -1182,7 +1182,7 @@ try {
 }
 setStage('Preparing the graphics…', 0.6);
 await nextFrame();
-world.updateLod(rig.camera.position);
+world.updateLod(rig.camera.position, rig.camera);
 world.updateShadows();
 renderer.render(world.scene, rig.camera);
 {

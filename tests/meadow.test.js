@@ -1,3 +1,4 @@
+import { PerspectiveCamera } from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import { inField, setLocation } from '../src/sim/location.js';
 import { QUALITY } from '../src/world/quality.js';
@@ -61,4 +62,37 @@ it('restores patches after a vertical descent into the same grid cell', () => {
   expect(meadow.rough.count).toBeGreaterThan(0);
   meadow.update({ ...edge, y: 1 });
   expect(meadow.cut.count).toBeGreaterThan(0);
+});
+
+it('filters patches on turns and zooms without changing positions or colours', () => {
+  const meadow = new Meadow(QUALITY.medium);
+  const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+  camera.position.set(edge.x, 1, edge.z);
+  const frame = (angle, zoom = 1) => {
+    camera.rotation.y = angle;
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    meadow.update(camera.position, camera);
+  };
+  meadow.update(camera.position);
+  const all = meadow.rough.count;
+  frame(0);
+  const north = roots(meadow.rough);
+  const colors = meadow.rough.instanceColor.array.slice(0, north.length * 3);
+  expect(north.length).toBeGreaterThan(0);
+  expect(north.length).toBeLessThan(all);
+  expect(north.every(([x, z]) => Math.hypot(x - edge.x, 1, z - edge.z) <= meadow.radius)).toBe(true);
+  const version = meadow.rough.instanceMatrix.version;
+  frame(0);
+  expect(meadow.rough.instanceMatrix.version).toBe(version);
+  frame(0, 3);
+  expect(meadow.rough.count).toBeLessThan(north.length);
+  frame(Math.PI);
+  expect(roots(meadow.rough)).not.toEqual(north);
+  frame(0);
+  expect(roots(meadow.rough)).toEqual(north);
+  expect(meadow.rough.instanceColor.array.slice(0, north.length * 3)).toEqual(colors);
+  meadow.update(camera.position);
+  expect(meadow.rough.count).toBe(all);
 });
