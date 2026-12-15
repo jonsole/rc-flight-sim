@@ -267,13 +267,15 @@ export class CloudLayer {
           vec2 q = vWorld.xz + cirrusOffset;
           // Combed out along the wind: long strands, hooked by a slow warp.
           vec2 a = vec2(dot(q, cirrusDir), dot(q, vec2(-cirrusDir.y, cirrusDir.x)));
-          vec2 p = vec2(a.x / 9000.0, a.y / 900.0);
-          p.y += 0.6 * cFbm(p * vec2(1.0, 0.3) + 3.0);
-          float n = cFbm(p * vec2(1.0, 3.0));
+          // Keep the bands broad when looking along the wind. Very thin
+          // parallel streaks converge into sharp spokes near the horizon.
+          vec2 p = vec2(a.x / 5400.0, a.y / 1650.0);
+          p.y += 1.55 * cFbm(p * vec2(1.2, 0.35) + 3.0);
+          float n = cFbm(p * vec2(1.0, 1.45));
           float patches = smoothstep(0.35, 0.65, cFbm(q / 14000.0 + 7.0));
-          float d = smoothstep(0.48, 0.75, n) * patches * cirrusAmount;
+          float d = smoothstep(0.40, 0.82, n) * patches * cirrusAmount;
           float dist = length(vWorld.xz - cameraPosition.xz);
-          float alpha = d * 0.55 * (1.0 - smoothstep(20000.0, 30000.0, dist)) * mix(1.0, 0.5, night) * (1.0 - mistFade);
+          float alpha = d * 0.42 * (1.0 - smoothstep(20000.0, 30000.0, dist)) * mix(1.0, 0.5, night) * (1.0 - mistFade);
           vec3 dir = normalize(vWorld - cameraPosition);
           if (fogMistA.x > 0.0 || fogMistA.z > 0.0) alpha *= exp(-vfAlong(cameraPosition, cameraPosition + dir * 3000.0, hazeColor).x);
           if (alpha < 0.005) discard;

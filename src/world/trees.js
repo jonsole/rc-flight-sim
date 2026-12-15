@@ -369,6 +369,13 @@ export function addLeafShading(material) {
           float m = cNoise(wp.xz * 0.45 + wp.y * 0.6) * 0.6 + cNoise(wp.xz * 1.7 - wp.y * 1.3) * 0.4;
           diffuseColor.rgb *= mix(vec3(0.84, 0.86, 0.86), vec3(1.12, 1.12, 0.96), m);
           #endif
+          // Pull vivid greens towards olive and blue-green. Use the green
+          // fraction to leave brown bark and autumn colours alone.
+          vec3 albedo = diffuseColor.rgb;
+          float green = smoothstep(0.0, 0.36, (albedo.g - max(albedo.r, albedo.b)) / max(albedo.g, 0.001));
+          float value = dot(albedo, vec3(0.3, 0.55, 0.15));
+          vec3 foliage = mix(albedo, vec3(value), 0.37) * vec3(0.88, 0.73, 0.93);
+          diffuseColor.rgb = mix(albedo, foliage, green);
           #ifndef CONIFER
           float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
           // Each tree turns its own colour in autumn (by where it stands),

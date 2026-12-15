@@ -69,7 +69,9 @@ function mownGlsl() {
           vec2 q = abs(${a.club ? 'pc' : 'p'} - vec2(${f(a.oval[0])}, ${f(a.oval[1])})) / vec2(${f(a.rx)}, ${f(a.rz)});
           float d = pow(pow(q.x, ${f(a.p)}) + pow(q.y, ${f(a.p)}), ${f(1 / a.p)});
           float m${i} = 1.0 - smoothstep(1.0 - 0.6 / ${f(r)}, 1.0 + 0.6 / ${f(r)}, d);
-          float ring = step(0.5, fract(d * ${f(r)} / 2.2));
+          float phase = d * ${f(r)} / 2.2;
+          float ring = 0.5 + 0.5 * smoothstep(0.0, 2.0, phase)
+            * (1.0 - smoothstep(0.18, 0.5, fwidth(phase))) * sin(phase * 6.283185);
           cut = max(cut, m${i});
           pattern = mix(pattern, ring, m${i});
         }`;
@@ -86,7 +88,7 @@ function mownGlsl() {
         ${parts.join('\n        ')}
         // Long grass: darker, browner, tufty. Cut grass: paler, in its pattern.
         vec3 longGrass = g * vec3(0.86, 0.84, 0.66) * (0.85 + 0.3 * gNoise(p / 2.5));
-        vec3 shortGrass = g * vec3(1.04, 1.06, 0.94) * (1.0 + 0.08 * pattern);
+        vec3 shortGrass = g * vec3(1.04, 1.06, 0.94) * (0.94 + 0.12 * pattern);
         g = mix(longGrass, shortGrass, cut);
         mown = max(cut, 1.0 - smoothstep(0.0, 1.5, dRunway));`;
 }
@@ -264,7 +266,7 @@ export function addGroundDetail(material, opts = {}) {
         float dPits = rectDist(pc, vec2(-8.0, 12.0), vec2(40.0, 16.0));
         float mown = ${LOCATION.layout.mown ? '0.0' : '1.0 - smoothstep(18.0, 26.0, min(dRunway, dPits))'};
         // Mowing stripes along the runway, 3.5 m wide.
-        float stripe = step(0.5, fract(pc.y / 7.0));
+        float stripe = smoothstep(-0.3, 0.3, sin(pc.y * 0.898));
         g *= mix(1.0, 1.0 + 0.07 * stripe, mown);
         g = mix(g, g * vec3(1.02, 1.05, 0.95), mown); // short grass is a fresher green
 #ifdef REAL_GROUND
@@ -340,6 +342,17 @@ ${mownGlsl()}
 
         // The season: on green (grassy) ground only, not roads and paths.
         float grassy = smoothstep(0.0, 0.06, g.g - max(g.r, g.b));
+        // Soil moisture varies in broad swathes with smaller worn patches.
+        // Anchor these to the field so they stay put as the camera moves.
+        if (grassy > 0.0) {
+          float grain = gNoise(p / 1.7 + 0.33 * patches);
+          float damp = smoothstep(0.26, 0.69, 0.62 * patches + 0.25 * gNoise(p / 6.3) + 0.13 * grain);
+          vec3 meadow = mix(vec3(1.22, 0.83, 1.22), vec3(0.52, 0.63, 1.25), damp);
+          vec3 lawn = mix(vec3(1.03, 0.92, 1.54), vec3(0.51, 0.68, 1.67), damp);
+          float thatch = smoothstep(0.60, 0.88, grain * 0.6 + (1.0 - damp) * 0.4);
+          vec3 turf = mix(meadow, lawn, mown) + vec3(0.35, 0.11, 0.16) * thatch;
+          g *= mix(vec3(1.0), turf, grassy * (1.0 - smoothstep(220.0, 480.0, rField)));
+        }
         // Close up: blades (grassFineTexture) at two scales and angles, and
         // tufts, fading out with distance (where they'd only shimmer). Longer
         // grass coarser and more uneven than the mown.

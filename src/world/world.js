@@ -514,6 +514,12 @@ export class World {
         // ground fades into (the same colour, mixed the same way), so
         // there's no line where they meet.
         vec3 sd = normalize(vWorldPosition - cameraPosition);
+        // A deeper blue above the daylight haze, retaining the bright
+        // forward scattering around the sun and fading under cloud.
+        float clearSky = smoothstep(0.08, 0.45, fogSun.y) * fogTop.w
+                       * (1.0 - smoothstep(0.55, 0.97, dot(sd, fogSun.xyz)));
+        float altitude = smoothstep(0.0, 0.46, sd.y);
+        gl_FragColor.rgb *= 1.0 - clearSky * altitude * vec3(0.46, 0.21, 0.045);
         float toHaze = max(skyFog, 1.0 - smoothstep(-0.01, 0.16, sd.y));
         vec3 horizonRGB = vfHaze(sd, skyFogColor);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonRGB, toHaze);
