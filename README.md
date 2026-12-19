@@ -12,15 +12,24 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **Flite Test Mighty Mini F-22** | Foam-board pusher jet, 508 mm: the prop spins in a slot in the middle of the diamond wing; elevons, canted fins, no rudder or wheels. Hand-launched. |
 | **HobbyZone AeroScout S 2 1.1m** | Foam beginner trainer for club training: high wing with dihedral, pusher prop behind the cabin, tricycle gear with the nose wheel on the rudder. Starts in SAFE. |
 | **[Arrows L-39 Albatros 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-l-39-edf-pnp-with-vector)** | 659 mm span, 808 mm long, 480 g. 11-blade fan on 3S 1300 mAh. Hand launch and belly landing. |
+| **[Arrows Viper 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-viper-rc-airplanes-edf-pnp-w-vector)** | 773.5 mm span, 696 mm long. Estimated 450 g and 10.5 dm² wing. Upturned tips. |
+| **[Arrows BAE Hawk 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-bae-hawk-edf-pnp-with-vector)** | 661.5 mm span, 725 mm long. About 475 g. Red Arrows colours and downward-angled tailplane. |
+| **[Arrows T-33 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-t-33-edf-pnp-with-vector)** | 800.5 mm span, 750 mm long. About 495 g. Silver trainer with tip tanks. |
+| **[Arrows Avanti 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-avanti-edf-pnp-with-vector)** | 640 mm span, 750 mm long. About 460 g. Swept wings and raised tailplane. |
 | **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. 12-blade fan. |
 | **[FMS Futura 64mm EDF](https://www.fmshobby.com/products/fms-64mm-futura-edf-jet)** | 900 mm span, 995 mm long, about 1150 g. 16 dm² wing and an 11-blade fan. Simulated with a 4S 2200 mAh pack. |
 | **Kestrel 3D 900** | Original 900 mm electric aerobat with a symmetrical wing, full-span ailerons and a large rudder. |
 | **Multiplex EasyStar** | Elapor foam powered glider, 1.37 m: long high wing with curved-up tips, pusher Permax 400 behind the wing, rudder and elevator only (the roll stick works the rudder). Hand-launched, belly-landed. |
 
-The Arrows L-39 has ailerons and elevator, a fixed fin and no landing gear.
+All five Arrows jets use a 3S 1300 mAh pack and an 11-blade 50 mm fan.
+They have ailerons and elevator, a fixed fin and no landing gear.
 Advance to full throttle for release. Leave room for the jet to build speed,
-then ease back. Close the throttle for a belly landing. The simulation uses
-a CG of 42.5 mm behind the leading edge, midway through the published range.
+then ease back. Close the throttle for a belly landing. CG is measured aft of the leading edge.
+The simulation uses 42.5 mm for the L-39, 80 mm for the Avanti and 65 mm for
+the other three, midway through each published range. Hawk and T-33 masses
+come from published wing area and loading. The Viper mass and area are
+estimates. Outlines and paint approximate the linked product photos.
+Flight performance, trim and throws are estimates.
 The simulator's standard assists are available in place of the Vector gyro.
 
 The Habu and Futura take off from the runway with steerable
@@ -172,7 +181,7 @@ not strengthen the spar. These estimates are for the simulator only.
 | S.E.5a | 5.5 | −3.5 |
 | F-22 | 6 | −4 |
 | Buschtrottel variants | 7 | −5 |
-| L-39, Habu SS and Futura (estimated) | 8 | −5 |
+| Arrows jets, Habu SS and Futura (estimated) | 8 | −5 |
 | Kestrel | 10 | −10 |
 
 The table uses multiples of the stock model's estimated 1 G wing-root
@@ -261,7 +270,7 @@ and ESC. It changes only cell count and capacity. Other tuning stays in
 place. Current and thrust on 4S are simulation estimates. The preset does
 not indicate manufacturer approval.
 
-On the L-39, Habu SS and Futura, open *Tuning → Battery* to adjust the
+On the Arrows jets, Habu SS and Futura, open *Tuning → Battery* to adjust the
 cell count, capacity and internal resistance per cell. *Electric motor*
 adjusts Kv and winding resistance. The fan stays fixed. The simulation
 estimates its load from the stock RPM and current, then scales thrust with
@@ -590,6 +599,10 @@ can be read and edited on GitHub:
 | `ft-mini-f22.json` | Flite Test Mighty Mini F-22 |
 | `hobbyzone-aeroscout.json` | HobbyZone AeroScout S 2 1.1m |
 | `multiplex-easystar.json` | Multiplex EasyStar |
+| `arrows-viper-50.json` | Arrows Viper 50mm EDF |
+| `arrows-hawk-50.json` | Arrows BAE Hawk 50mm EDF |
+| `arrows-t33-50.json` | Arrows T-33 50mm EDF |
+| `arrows-avanti-50.json` | Arrows Avanti 50mm EDF |
 | `arrows-l39-50.json` | Arrows L-39 Albatros 50mm EDF |
 | `eflite-habu-ss-50.json` | E-flite Habu SS 50mm EDF |
 | `fms-futura-64.json` | FMS Futura 64mm EDF |

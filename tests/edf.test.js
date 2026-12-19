@@ -5,7 +5,15 @@ import { getAircraft } from '../src/aircraft/index.js';
 import { Aircraft } from '../src/sim/aircraft.js';
 import { tunablesFor, tunedDef, powerSummary } from '../src/sim/tuning.js';
 
+const arrows = [
+  ['arrows-viper-50', .7735, .696, .45, .105, .065],
+  ['arrows-hawk-50', .6615, .725, .475, .086, .065],
+  ['arrows-t33-50', .8005, .75, .495, .112, .065],
+  ['arrows-avanti-50', .64, .75, .46, .089, .08],
+];
+
 describe.each([
+  ...arrows.map(([id, span, length, mass]) => [id, span, length, mass, 50, 11]),
   ['arrows-l39-50', 0.659, 0.808, 0.48, 50, 11],
   ['eflite-habu-ss-50', 0.7, 0.775, 0.577, 50, 12],
   ['fms-futura-64', 0.9, 0.995, 1.15, 64, 11],
@@ -43,10 +51,15 @@ describe.each([
   });
 });
 
-it('matches the Arrows L-39 wing, CG and three-servo layout', () => {
-  const entry = getAircraft('arrows-l39-50');
-  expect(entry.def.wingArea).toBeCloseTo(0.088, 6);
-  expect(entry.geometry.le).toBeCloseTo(0.0425);
+const trainers = [...arrows, ['arrows-l39-50', .659, .808, .48, .088, .0425]];
+it.each(trainers)('%s matches wing area, CG and three-servo layout', (id, span, length, mass, area, cg) => {
+  const entry = getAircraft(id);
+  const model = entry.createModel();
+  for (const side of ['L', 'R']) expect(model.parts['wing' + side][0].getObjectByName('aileron_' + side)).toBeTruthy();
+  expect(model.parts.tail[0].getObjectsByProperty('name', 'elevator')).toHaveLength(2);
+  expect(entry.def.battery).toMatchObject({ cells: 3, capacity: 1300 });
+  expect(entry.def.wingArea).toBeCloseTo(area, 6);
+  expect(entry.geometry.le).toBeCloseTo(cg);
   expect(entry.def.handLaunch).toBeTruthy();
   expect(entry.def.contacts.filter(c => c.type === 'skid')).toHaveLength(2);
   expect(entry.def.contacts.some(c => c.type === 'wheel')).toBe(false);
@@ -54,8 +67,8 @@ it('matches the Arrows L-39 wing, CG and three-servo layout', () => {
   expect(entry.createModel().root.getObjectByName('rudder')).toBeUndefined();
 });
 
-it('slides to a stop on the L-39 belly after a gentle power-off approach', () => {
-  const ac = new Aircraft(getAircraft('arrows-l39-50').def, { ground });
+it.each(trainers)('%s slides to a stop after a gentle power-off approach', id => {
+  const ac = new Aircraft(getAircraft(id).def, { ground });
   ac.resetInAir(new Vector3(0, 0.13, 0), 0, 11);
   ac.controls.throttle = ac.throttleActual = 0;
   ac.velocity.set(11, -0.65, 0);
@@ -103,7 +116,7 @@ it.each(['eflite-habu-ss-50', 'fms-futura-64'])('%s aligns the gear and retains 
   });
 });
 
-describe.each(['arrows-l39-50', 'eflite-habu-ss-50', 'fms-futura-64'])('%s pack tuning', id => {
+describe.each([...trainers.map(([id]) => id), 'eflite-habu-ss-50', 'fms-futura-64'])('%s pack tuning', id => {
   const { def } = getAircraft(id);
   const stock = def.battery;
   const tune = values => tunedDef(def, values);

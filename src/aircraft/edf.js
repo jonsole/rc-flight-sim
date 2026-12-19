@@ -16,7 +16,7 @@ export function buildEDF(o) {
   const sweep = sweepBack - (root - tip) / 4;
   const le = o.cg ?? root / 4 + meanStation * sweep + 0.009 * l;
   const y = -0.032 * l;
-  const tailY = 0.043 * l;
+  const tailY = (o.tailHeight ?? 0.043) * l;
   const nose = 0.46 * l;
   const gearY = -0.15 * l;
   const surfaces = [];
@@ -57,8 +57,8 @@ export function buildEDF(o) {
       });
     }
     surfaces.push({
-      name: 'stab-' + tag, pos: [-0.408 * l, tailY, side * 0.09 * l],
-      chord: [Math.cos(o.tailIncidence), Math.sin(o.tailIncidence), 0], span: [0, 0, 1],
+      name: 'stab-' + tag, pos: [-0.408 * l, tailY + (o.tailSlope ?? 0) * .09 * l, side * 0.09 * l],
+      chord: [Math.cos(o.tailIncidence), Math.sin(o.tailIncidence), 0], span: [0, side * (o.tailSlope ?? 0), 1],
       area: 0.019 * l ** 2, foil: foil(3.8, 18, 0.018), downwash: true,
       controls: [{ input: 'pitch', gain: -1, max: o.throws.pitch, tau: 0.52 }],
     });

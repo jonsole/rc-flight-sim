@@ -4,13 +4,13 @@ import { CanvasTexture, SRGBColorSpace } from 'three';
 // Draw the artwork once at model creation, never during flight.
 const ink = '#1b1c23', white = '#fafafd';
 
-function artwork(w, h, draw) {
+export function artwork(w, h, draw, scale = 2) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = w * 2;
-  canvas.height = h * 2;
+  canvas.width = w * scale;
+  canvas.height = h * scale;
   const c = canvas.getContext('2d');
-  c.scale(2, 2);
+  c.scale(scale, scale);
   function path(color, d) {
     c.fillStyle = color;
     c.fill(new Path2D(d));

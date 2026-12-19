@@ -1,3 +1,5 @@
+import { arrowsShapes } from './arrowsShapes.js';
+import { arrowsSide, arrowsPlan } from './arrowsPaint.js';
 import { albatrosModel } from './albatrosModel.js';
 import { Group, Mesh, MeshStandardMaterial, Vector3, CylinderGeometry, Float32BufferAttribute, DoubleSide } from 'three';
 import { loft } from './geom.js';
@@ -46,15 +48,16 @@ const FUTURA = {
 export function edfModel(g) {
   if (g.id === 'arrows-l39-50') return albatrosModel(g);
   const futura = g.id === 'fms-futura-64';
-  const shape = futura ? FUTURA : HABU;
+  const arrows = arrowsShapes[g.id];
+  const shape = arrows ? { length: 800, half: 300, planLength: 600, ...arrows } : futura ? FUTURA : HABU;
   const { length: l, span, y, colors } = g;
   const unit = l / shape.length;
   const vertical = unit * (futura ? .87 : 1);
   const plane = new Group();
   const paint = (color, map = null, roughness = .46) => new MeshStandardMaterial({ color, map, roughness });
-  const sideMap = futura ? futuraSide : habuSide;
+  const sideMap = arrows ? arrowsSide.bind(null,g.id) : futura ? futuraSide : habuSide;
   const profile = [paint('white',sideMap(colors,false)),paint('white',sideMap(colors,true))];
-  const plan = paint('white',(futura ? futuraPlan : habuPlan)(colors));
+  const plan = paint('white',arrows ? arrowsPlan(g.id,colors) : (futura ? futuraPlan : habuPlan)(colors));
   const dark = paint('#16171c'), metal = paint('#b5bbc2'), accent = paint(colors[1]);
   const glass = paint(futura ? '#d1d4dc' : '#1f2028',null,.21);
   const duct = paint(futura ? '#624016' : '#585862');
@@ -113,7 +116,12 @@ export function edfModel(g) {
   const tail = group(plane,'tail');
   tube(plane,profile,shape.hull,.86);
   tube(canopy,glass,shape.canopy);
-  if (futura) {
+  if (arrows) {
+    for (const i of shape.frames) {
+      const [d,t,b,w] = shape.canopy[i];
+      tube(canopy,paint(shape.frameColor),[[d-3,t-1,b,w+1],[d+3,t-1,b,w+1]]);
+    }
+  } else if (futura) {
     tube(canopy,metal,[[215,88,144,34,0,-10],[218,88,144,34,0,-10]]);
     tube(plane,accent,[[250,95,122,22],[294,101,124,18]]);
     tube(plane,accent,[[299,102,124,17],[336,104,124,15]]);
@@ -130,11 +138,11 @@ export function edfModel(g) {
   tube(plane,duct,[nozzle(end,radius-4),nozzle(start+.1,radius-5)],1,false);
   tube(plane,dark,[nozzle(start+.2,radius-5),nozzle(start+.4,radius-5)]);
   const finAxis = ([h,,pivot]) => point(pivot,h);
-  const rudder = hinge(tail,'rudder',finAxis(shape.fin[0]),finAxis(shape.fin.at(-1)));
-  for (const moving of [false,true]) {
+  const rudder = g.rudder === false ? null : hinge(tail,'rudder',finAxis(shape.fin[0]),finAxis(shape.fin.at(-1)));
+  for (const moving of rudder ? [false,true] : [false]) {
     skin(moving ? rudder : tail,shape.fin.map(([h,front,pivot,back]) => {
       const a = moving ? pivot+.6 : front;
-      const b = moving ? back : pivot-.6;
+      const b = rudder ? (moving ? back : pivot-.6) : pivot;
       const w = (moving ? 2.7 : 5)*(1+h/160);
       return [[0,0],[.09,.67],[.35,1],[1,.37],[1,-.37],[.35,-1],[.09,-.67]]
         .map(([t,k]) => point(a+t*(b-a),h,k*w));
@@ -143,6 +151,12 @@ export function edfModel(g) {
   for (const side of [-1,1]) {
     const tag = side>0 ? 'R' : 'L';
     const wing = group(plane,'wing_'+tag);
+    if (shape.tanks) {
+      const z = side*(span/(2*unit)-19);
+      const tank = (d,r) => [d,154-r,154+r,r,z];
+      tube(wing,paint('#e21e16'),[tank(260,1),tank(274,12),tank(283,15)]);
+      tube(wing,paint(colors[0]),[tank(283,15),tank(310,19),tank(477,19),tank(524,15),tank(580,2)]);
+    }
     const stations = shape.intake.map(([d,t,b,w,z,r]) => [d,t,b,w,side*z,r]);
     const [d,t,b,w,z,r] = stations[0];
     // Cut back the outer intake edge so the lip reveals the duct.
@@ -161,7 +175,9 @@ export function edfModel(g) {
       const parent = stab ? tail : wing;
       const pos = ([s,,,,,rise=0],depth,h) => {
         const z = s*span/(2*shape.half);
-        const height = stab ? (futura ? .042 : .019)*l : (futura ? -.047 : -.014)*l + z*.018;
+        const height = arrows
+          ? (stab ? g.tailY + z*(g.tailSlope ?? 0) : y + z*Math.tan(g.dihedral))
+          : stab ? (futura ? .042 : .019)*l : (futura ? -.047 : -.014)*l + z*.018;
         return new Vector3(g.nose-l*depth/shape.planLength,height+(h+rise)*unit,side*z);
       };
       const axis = row => pos(row,row[2],0);
@@ -180,7 +196,10 @@ export function edfModel(g) {
       }
       panel(parent,rows,false);
       if (first) panel(parent,rows.slice(0,first+1),true);
-      panel(control,rows.slice(first),true);
+      if (arrows && !stab) {
+        panel(control,rows.slice(first,-1),true);
+        panel(parent,rows.slice(-2),true);
+      } else panel(control,rows.slice(first),true);
     }
   }
   const hubBolt = new CylinderGeometry(.003*l,.003*l,.0156*l,8);

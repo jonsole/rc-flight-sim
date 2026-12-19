@@ -1,0 +1,17 @@
+{
+  "builder": "edf",
+  "id": "arrows-t33-50",
+  "name": "Arrows T-33 50mm EDF",
+  "summary": "Silver trainer with wingtip tanks. 800.5 mm span, 495 g estimated on 3S 1300 mAh. Full throttle hand launch, ailerons and elevator only. Belly land power off.",
+  "notes": "Arrows Hobby T-33 with Vector. CG at midpoint of published range. Estimated trim, throws and fan performance.",
+  "span": 0.8005, "length": 0.75, "mass": 0.495,
+  "root": 0.182, "tip": 0.09782511, "sweepBack": 0.061, "dihedralDeg": 4,
+  "cg": 0.065, "rudder": false,
+  "handLaunch": { "height": 1.65, "speed": 11, "pitchDeg": 14, "throttle": 0.78 },
+  "incidenceDeg": 1.1, "tailIncidenceDeg": -1.45,
+  "throwsDeg": { "roll": 18, "pitch": 15 },
+  "fan": { "escAmps": 30, "kv": 4500, "diameter": 0.05, "blades": 11, "rpm": 41200, "thrust": 4.65, "jetSpeed": 63, "spool": 0.17 },
+  "battery": { "cells": 3, "capacity": 1300, "maxCurrent": 26, "internalResistance": 0.038 },
+  "cruiseThrottle": 0.54, "dragArea": 0.0027,
+  "colors": ["#bbc1ca", "#ffce12", "#24252f"]
+}
