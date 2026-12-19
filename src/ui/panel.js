@@ -316,6 +316,32 @@ export class Panel {
         note);
     };
 
+    // Store ordinary tuning values so manual changes, export and reset
+    // work exactly as they do with the sliders.
+    const batteryPicker = () => {
+      if (!entry.batteryPresets?.length) return null;
+      const stock = entry.def.battery;
+      const packs = [stock, ...entry.batteryPresets];
+      const active = packs.findIndex(p => p.cells === tuned.battery.cells && p.capacity === tuned.battery.capacity);
+      const select = el('select', {
+        class: 'tune-choice', 'aria-label': 'Battery preset',
+        onchange: e => {
+          const pack = packs[Number(e.target.value)];
+          if (!pack) return;
+          for (const key of ['cells', 'capacity']) {
+            if (pack[key] === stock[key]) delete values[key];
+            else values[key] = pack[key];
+          }
+          commit();
+        },
+      }, el('option', { value: -1, disabled: true, selected: active === -1 }, 'Custom'),
+      packs.map((p, i) => el('option', { value: i, selected: i === active },
+        `${p.cells}S · ${p.capacity} mAh${i === 0 ? ' (default)' : ''}`)));
+      return el('div', { class: 'tune-row' },
+        el('span', { class: 'tune-lbl' }, 'Battery preset'),
+        el('div', { class: 'tune-ctl' }, select));
+    };
+
     // Summaries shown at the end of a group.
     const after = {
       Battery: () => {
@@ -376,6 +402,7 @@ export class Panel {
       const n = g.items.filter((t) => values[t.key] != null).length;
       const det = el('details', { class: 'tune-group', open: !!open[g.name] },
         el('summary', {}, g.name, n ? el('span', { class: 'tune-count' }, `${n} changed`) : null),
+        g.name === 'Battery' ? batteryPicker() : null,
         ...g.items.map((t) => row(t)), // (not map(row): its index and array would be taken as where to save)
         after[g.name]?.());
       det.addEventListener('toggle', () => {

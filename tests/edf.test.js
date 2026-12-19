@@ -143,3 +143,22 @@ describe.each(['arrows-l39-50', 'eflite-habu-ss-50', 'fms-futura-64'])('%s pack 
     expect(big.wingStrength).toEqual(def.wingStrength);
   });
 });
+
+it('launches the L-39 on 4S 1400 mAh with the stock motor, fan and ESC', () => {
+  const { def, batteryPresets } = getAircraft('arrows-l39-50');
+  const pack = batteryPresets.find(p => p.cells === 4 && p.capacity === 1400);
+  expect(pack).toBeDefined();
+  const tuned = tunedDef(def, pack);
+  expect(tuned.battery).toMatchObject({ cells: 4, capacity: 1400 });
+  expect(tuned.motor).toMatchObject({ kv: 4500, blades: 11, escAmps: 30 });
+  expect(tuned.motor.discArea).toBe(def.motor.discArea);
+  expect(def.battery).toMatchObject({ cells: 3, capacity: 1300 });
+  const ac = new Aircraft(tuned, { ground });
+  ac.resetHandLaunch(0, 0, 0);
+  ac.assistMode = 'off';
+  ac.controls.throttle = 1;
+  ac.update(3);
+  expect(ac.held).toBeFalsy();
+  expect(ac.crashed).toBe(false);
+  expect(ac.position.y).toBeGreaterThan(2);
+});

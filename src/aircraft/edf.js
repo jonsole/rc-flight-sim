@@ -87,5 +87,5 @@ export function buildEDF(o) {
   };
   const geometry = { ...o, le, y, tailY, nose, wheels: contacts.filter(c => c.type === 'wheel') };
   const views = { span, cockpit: [0.18 * l, 0.115 * l, 0], pod: [0, 0.12 * l, 0], chase: { back: 2.7 * l, up: 0.8 * l } };
-  return { id: o.id, name: o.name, summary: o.summary, defaultAssist: 'off', def, geometry, views };
+  return { id: o.id, name: o.name, summary: o.summary, batteryPresets: o.batteryPresets, defaultAssist: 'off', def, geometry, views };
 }
