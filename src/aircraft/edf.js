@@ -14,7 +14,7 @@ export function buildEDF(o) {
   const ar = span ** 2 / area;
   const meanStation = (root + 2 * tip) / (3 * (root + tip));
   const sweep = sweepBack - (root - tip) / 4;
-  const le = root / 4 + meanStation * sweep + 0.009 * l;
+  const le = o.cg ?? root / 4 + meanStation * sweep + 0.009 * l;
   const y = -0.032 * l;
   const tailY = 0.043 * l;
   const nose = 0.46 * l;
@@ -27,14 +27,19 @@ export function buildEDF(o) {
   function hard(name, pos) {
     contacts.push({ name, type: 'hard', pos, k: 1800 * mass, c: 12 * mass, crashSpeed: 3 });
   }
-  wheel('nose-wheel', 0.255 * l, 0, -24 * rad);
+  if (o.handLaunch) {
+    for (const [name, x, h] of [['front', .19, -.059], ['rear', -.12, -.063]]) {
+      contacts.push({ name: 'belly-' + name, pos: [x * l, h * l, 0], type: 'skid',
+        k: 850 * mass, c: 14 * mass, mu: 0.42, crashSpeed: 3.5, trackWidth: .055 });
+    }
+  } else wheel('nose-wheel', 0.255 * l, 0, -24 * rad);
   hard('nose', [nose, 0, 0]);
   hard('fin-top', [-0.49 * l, 0.205 * l, 0]);
   hard('tail-end', [-0.54 * l, -fan.diameter / 2, 0]);
   hard('cabin-top', [0.18 * l, 0.11 * l, 0]);
   for (const side of [-1, 1]) {
     const tag = side > 0 ? 'R' : 'L';
-    wheel('wheel-' + tag, -0.048 * l, side * span * 0.16);
+    if (!o.handLaunch) wheel('wheel-' + tag, -0.048 * l, side * span * 0.16);
     for (const edge of [0, tip]) {
       hard('wing-tip-' + tag + (edge ? '-te' : ''), [le - sweepBack - edge, y + span / 2 * Math.tan(dihedral), side * span / 2]);
     }
@@ -61,7 +66,7 @@ export function buildEDF(o) {
   surfaces.push({
     name: 'fin', pos: [-0.432 * l, 0.106 * l, 0], chord: [1, 0, 0], span: [0, -1, 0],
     area: 0.021 * l ** 2, foil: foil(1.4, 22, 0.018),
-    controls: [{ input: 'yaw', gain: -1, max: o.throws.yaw, tau: 0.55 }],
+    controls: o.rudder === false ? [] : [{ input: 'yaw', gain: -1, max: o.throws.yaw, tau: 0.55 }],
   });
   const def = {
     name: o.name, mass, inertia: [0.036 * span ** 2, 0.071 * l ** 2, 0.045 * l ** 2].map(v => v * mass),
@@ -74,7 +79,7 @@ export function buildEDF(o) {
       torqueFactor: 0, maxRpm: fan.rpm, blades: fan.blades, position: [-0.18 * l, 0, 0],
       discArea: Math.PI * (fan.diameter / 2) ** 2,
     },
-    battery: o.battery, cruiseThrottle: o.cruiseThrottle, trim: {}, tricycle: true, contacts,
+    battery: o.battery, cruiseThrottle: o.cruiseThrottle, trim: {}, tricycle: !o.handLaunch, handLaunch: o.handLaunch, contacts,
     assist: {
       rateGain: { roll: 0.055, pitch: 0.065, yaw: 0.05 }, refSpeed: 16,
       maxBank: 45 * rad, maxPitch: 25 * rad, levelGain: { roll: 1.5, pitch: 1.6 },

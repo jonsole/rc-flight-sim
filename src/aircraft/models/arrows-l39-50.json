@@ -1,0 +1,17 @@
+{
+  "builder": "edf",
+  "id": "arrows-l39-50",
+  "name": "Arrows L-39 Albatros 50mm EDF",
+  "summary": "Hand launch at full throttle. 659 mm span, 480 g, 3S 1300 mAh, 11-blade 50 mm fan. Ailerons and elevator only. Close the throttle for a belly landing.",
+  "notes": "Arrows Hobby L-39 with Vector. Manufacturer dimensions, wing area, CG range 40–45 mm, fan and nominal flying mass. Estimated performance and throws.",
+  "span": 0.659, "length": 0.808, "mass": 0.48,
+  "root": 0.175, "tip": 0.09207132, "sweepBack": 0.033, "dihedralDeg": 4,
+  "cg": 0.0425, "rudder": false,
+  "handLaunch": { "height": 1.65, "speed": 11, "pitchDeg": 14, "throttle": 0.78 },
+  "incidenceDeg": 1.1, "tailIncidenceDeg": -2.02,
+  "throwsDeg": { "roll": 18, "pitch": 15 },
+  "fan": { "diameter": 0.05, "blades": 11, "rpm": 41200, "thrust": 4.65, "jetSpeed": 63, "spool": 0.17 },
+  "battery": { "cells": 3, "capacity": 1300, "maxCurrent": 26, "internalResistance": 0.038 },
+  "cruiseThrottle": 0.54, "dragArea": 0.0027,
+  "colors": ["#284887", "#e1e4ed", "#262931"]
+}

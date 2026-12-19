@@ -6,6 +6,7 @@ import { Aircraft } from '../src/sim/aircraft.js';
 import { tunablesFor } from '../src/sim/tuning.js';
 
 describe.each([
+  ['arrows-l39-50', 0.659, 0.808, 0.48, 50, 11],
   ['eflite-habu-ss-50', 0.7, 0.775, 0.577, 50, 12],
   ['fms-futura-64', 0.9, 0.995, 1.15, 64, 11],
 ])('%s', (id, span, length, mass, diameter, blades) => {
@@ -37,4 +38,27 @@ describe.each([
     expect(ac.thrust).toBeGreaterThan(0);
     expect(ac.lastForces.moment.length()).toBeLessThan(1e-6);
   });
+});
+
+it('matches the Arrows L-39 wing, CG and three-servo layout', () => {
+  const entry = getAircraft('arrows-l39-50');
+  expect(entry.def.wingArea).toBeCloseTo(0.088, 6);
+  expect(entry.geometry.le).toBeCloseTo(0.0425);
+  expect(entry.def.handLaunch).toBeTruthy();
+  expect(entry.def.contacts.filter(c => c.type === 'skid')).toHaveLength(2);
+  expect(entry.def.contacts.some(c => c.type === 'wheel')).toBe(false);
+  expect(entry.def.surfaces.flatMap(s => s.controls).some(c => c.input === 'yaw')).toBe(false);
+  expect(entry.createModel().root.getObjectByName('rudder')).toBeUndefined();
+});
+
+it('slides to a stop on the L-39 belly after a gentle power-off approach', () => {
+  const ac = new Aircraft(getAircraft('arrows-l39-50').def, { ground });
+  ac.resetInAir(new Vector3(0, 0.13, 0), 0, 11);
+  ac.controls.throttle = ac.throttleActual = 0;
+  ac.velocity.set(11, -0.65, 0);
+  ac.orientation.setFromAxisAngle(new Vector3(0, 0, 1), 0.045);
+  ac.update(4);
+  expect(ac.crashed).toBe(false);
+  expect(ac.onGround).toBe(true);
+  expect(ac.velocity.length()).toBeLessThan(0.1);
 });

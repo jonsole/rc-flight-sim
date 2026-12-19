@@ -11,12 +11,19 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **Buschtrottel Agro** | Low wing with V-struts to the upper fuselage, full-span ailerons, black canopy block, low tailplane; orange and white; 8x4.5 three-blade prop. |
 | **Flite Test Mighty Mini F-22** | Foam-board pusher jet, 508 mm: the prop spins in a slot in the middle of the diamond wing; elevons, canted fins, no rudder or wheels. Hand-launched. |
 | **HobbyZone AeroScout S 2 1.1m** | Foam beginner trainer for club training: high wing with dihedral, pusher prop behind the cabin, tricycle gear with the nose wheel on the rudder. Starts in SAFE. |
-| **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. The lighter jet has a 12-blade fan. |
+| **[Arrows L-39 Albatros 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-l-39-edf-pnp-with-vector)** | 659 mm span, 808 mm long, 480 g. 11-blade fan on 3S 1300 mAh. Hand launch and belly landing. |
+| **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. 12-blade fan. |
 | **[FMS Futura 64mm EDF](https://www.fmshobby.com/products/fms-64mm-futura-edf-jet)** | 900 mm span, 995 mm long, about 1150 g. 16 dm² wing and an 11-blade fan. Simulated with a 4S 2200 mAh pack. |
 | **Kestrel 3D 900** | Original 900 mm electric aerobat with a symmetrical wing, full-span ailerons and a large rudder. |
 | **Multiplex EasyStar** | Elapor foam powered glider, 1.37 m: long high wing with curved-up tips, pusher Permax 400 behind the wing, rudder and elevator only (the roll stick works the rudder). Hand-launched, belly-landed. |
 
-Both electric ducted fan (EDF) jets take off from the runway with steerable
+The Arrows L-39 has ailerons and elevator, a fixed fin and no landing gear.
+Advance to full throttle for release. Leave room for the jet to build speed,
+then ease back. Close the throttle for a belly landing. The simulation uses
+a CG of 42.5 mm behind the leading edge, midway through the published range.
+The simulator's standard assists are available in place of the Vector gyro.
+
+The Habu and Futura take off from the runway with steerable
 nose wheels. Allow time for the fan to spool up. The controls need airspeed
 to work, as the exhaust clears the tail. Gear stays down and flaps stay up.
 The linked specifications supply the dimensions, flying weights and fan
@@ -165,7 +172,7 @@ not strengthen the spar. These estimates are for the simulator only.
 | S.E.5a | 5.5 | −3.5 |
 | F-22 | 6 | −4 |
 | Buschtrottel variants | 7 | −5 |
-| Habu SS and Futura (estimated) | 8 | −5 |
+| L-39, Habu SS and Futura (estimated) | 8 | −5 |
 | Kestrel | 10 | −10 |
 
 The table uses multiples of the stock model's estimated 1 G wing-root
@@ -567,6 +574,7 @@ can be read and edited on GitHub:
 | `ft-mini-f22.json` | Flite Test Mighty Mini F-22 |
 | `hobbyzone-aeroscout.json` | HobbyZone AeroScout S 2 1.1m |
 | `multiplex-easystar.json` | Multiplex EasyStar |
+| `arrows-l39-50.json` | Arrows L-39 Albatros 50mm EDF |
 | `eflite-habu-ss-50.json` | E-flite Habu SS 50mm EDF |
 | `fms-futura-64.json` | FMS Futura 64mm EDF |
 | `kestrel-3d.json` | Kestrel 3D 900 |
