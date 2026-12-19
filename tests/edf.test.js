@@ -14,7 +14,10 @@ describe.each([
   const { def } = entry;
   it('matches the model dimensions and fan', () => {
     const model = entry.createModel();
-    model.root.traverse(node => { if (node.isMesh) expect(node.material.isMeshStandardMaterial).toBe(true); });
+    model.root.traverse(node => {
+      if (!node.isMesh) return;
+      for (const material of [node.material].flat()) expect(material.isMeshStandardMaterial).toBe(true);
+    });
     const size = new Box3().setFromObject(model.root, true).getSize(new Vector3());
     expect(size.x).toBeCloseTo(length, 4);
     expect(size.z).toBeCloseTo(span, 4);
@@ -61,4 +64,21 @@ it('slides to a stop on the L-39 belly after a gentle power-off approach', () =>
   expect(ac.crashed).toBe(false);
   expect(ac.onGround).toBe(true);
   expect(ac.velocity.length()).toBeLessThan(0.1);
+});
+
+it('keeps the L-39 tip tanks, moving controls and high fin on their own assemblies', () => {
+  const model = getAircraft('arrows-l39-50').createModel();
+  for (const [side, wing] of [['L', 'wingL'], ['R', 'wingR']]) {
+    const node = model.parts[wing][0];
+    expect(node.getObjectByName('aileron_' + side)).toBeTruthy();
+    const bounds = new Box3().setFromObject(node, true);
+    expect(Math.max(bounds.max.z, -bounds.min.z)).toBeCloseTo(.659 / 2, 4);
+  }
+  const tail = model.parts.tail[0];
+  expect(tail.getObjectsByProperty('name', 'elevator')).toHaveLength(2);
+  expect(new Box3().setFromObject(tail, true).max.y).toBeCloseTo(.169, 3);
+  model.root.traverse(node => {
+    const uv = node.geometry?.attributes.uv;
+    if (uv) expect(uv.array.every(Number.isFinite)).toBe(true);
+  });
 });
