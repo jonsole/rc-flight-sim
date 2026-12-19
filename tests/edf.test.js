@@ -157,8 +157,8 @@ describe.each([...trainers.map(([id]) => id), 'eflite-habu-ss-50', 'fms-futura-6
   });
 });
 
-it('launches the L-39 on 4S 1400 mAh with the stock motor, fan and ESC', () => {
-  const { def, batteryPresets } = getAircraft('arrows-l39-50');
+it.each(trainers)('launches %s on 4S 1400 mAh with the stock motor, fan and ESC', id => {
+  const { def, batteryPresets } = getAircraft(id);
   const pack = batteryPresets.find(p => p.cells === 4 && p.capacity === 1400);
   expect(pack).toBeDefined();
   const tuned = tunedDef(def, pack);

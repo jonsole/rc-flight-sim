@@ -2,7 +2,7 @@
   "builder": "edf",
   "id": "arrows-hawk-50",
   "name": "Arrows BAE Hawk 50mm EDF",
-  "summary": "Red Arrows scheme with a swept wing and drooping tailplane. 661.5 mm span, 475 g estimated on 3S 1300 mAh. Full throttle hand launch, ailerons and elevator only. Belly land power off.",
+  "summary": "Red Arrows scheme with a swept wing and drooping tailplane. 661.5 mm span, 475 g estimated on 3S 1300 mAh. 4S 1400 mAh preset in Tuning. Full throttle hand launch, ailerons and elevator only. Belly land power off.",
   "notes": "Arrows Hobby BAE Hawk with Vector. CG at midpoint of published range. Estimated trim, throws and fan performance.",
   "span": 0.6615, "length": 0.725, "mass": 0.475,
   "root": 0.198, "tip": 0.06201512, "sweepBack": 0.075, "dihedralDeg": 2,
@@ -12,6 +12,7 @@
   "incidenceDeg": 1.1, "tailIncidenceDeg": -2.02,
   "throwsDeg": { "roll": 18, "pitch": 15 },
   "fan": { "escAmps": 30, "kv": 4500, "diameter": 0.05, "blades": 11, "rpm": 41200, "thrust": 4.65, "jetSpeed": 63, "spool": 0.17 },
+  "batteryPresets": [{ "cells": 4, "capacity": 1400 }],
   "battery": { "cells": 3, "capacity": 1300, "maxCurrent": 26, "internalResistance": 0.038 },
   "cruiseThrottle": 0.54, "dragArea": 0.0027,
   "colors": ["#de191c", "#173785", "#24252f"]

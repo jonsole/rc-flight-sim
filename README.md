@@ -264,11 +264,12 @@ your browser per model (↺ puts one back, *Reset all* the lot). *Export*
 saves them to a file (send it in to have them built into the model) and
 *Import* loads one.
 
-The L-39 battery picker offers the default 3S 1300 mAh pack and a
-4S 1400 mAh option based on a pilot-reported setup with the original motor
-and ESC. It changes only cell count and capacity. Other tuning stays in
-place. Current and thrust on 4S are simulation estimates. The preset does
-not indicate manufacturer approval.
+All five Arrows 50 mm jets offer a **4S 1400 mAh** preset alongside the
+default **3S 1300 mAh** pack. Selecting a pack changes only cell count and
+capacity for that aircraft. Other tuning stays in place. The 4S option
+comes from a pilot-reported L-39 setup with the original motor and ESC.
+Current and thrust are simulation estimates. Check the manufacturer's
+specifications before using a different battery in a real aircraft.
 
 On the Arrows jets, Habu SS and Futura, open *Tuning → Battery* to adjust the
 cell count, capacity and internal resistance per cell. *Electric motor*
