@@ -1,3 +1,4 @@
+import { buildEDF } from './edf.js';
 import { buildKestrel } from './kestrel.js';
 // The flight-model half of the aircraft registry, with nothing that needs
 // Vite or a browser: turns a model's JSON file (src/aircraft/models/) into
@@ -11,7 +12,7 @@ import { buildAeroScout } from './aeroscout.js';
 import { buildEasyStar } from './easystar.js';
 import { tunedDef } from '../sim/tuning.js';
 
-export const BUILDERS = { kestrel: buildKestrel, se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
+export const BUILDERS = { edf: buildEDF, kestrel: buildKestrel, se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
 
 /** JSON options to the builders' terms: `…Deg` angles to radians (key without "Deg"); notes dropped. */
 export function fromJson(o) {
@@ -32,6 +33,7 @@ export function fromJson(o) {
 // Estimated positive and negative bending limits in multiples of the
 // stock 1 g root moment. These are simulation values, not rated limits.
 const WING_LIMITS = {
+  edf: [8, 5],
   easystar: [4, 2.8], aeroscout: [5, 3.5], se5a: [5.5, 3.5],
   buschtrottel: [7, 5], f22: [6, 4], kestrel: [10, 10],
 };

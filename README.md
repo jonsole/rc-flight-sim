@@ -11,8 +11,19 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **Buschtrottel Agro** | Low wing with V-struts to the upper fuselage, full-span ailerons, black canopy block, low tailplane; orange and white; 8x4.5 three-blade prop. |
 | **Flite Test Mighty Mini F-22** | Foam-board pusher jet, 508 mm: the prop spins in a slot in the middle of the diamond wing; elevons, canted fins, no rudder or wheels. Hand-launched. |
 | **HobbyZone AeroScout S 2 1.1m** | Foam beginner trainer for club training: high wing with dihedral, pusher prop behind the cabin, tricycle gear with the nose wheel on the rudder. Starts in SAFE. |
+| **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. The lighter jet has a 12-blade fan. |
+| **[FMS Futura 64mm EDF](https://www.fmshobby.com/products/fms-64mm-futura-edf-jet)** | 900 mm span, 995 mm long, about 1150 g. 16 dm² wing and an 11-blade fan. Simulated with a 4S 2200 mAh pack. |
 | **Kestrel 3D 900** | Original 900 mm electric aerobat with a symmetrical wing, full-span ailerons and a large rudder. |
 | **Multiplex EasyStar** | Elapor foam powered glider, 1.37 m: long high wing with curved-up tips, pusher Permax 400 behind the wing, rudder and elevator only (the roll stick works the rudder). Hand-launched, belly-landed. |
+
+Both electric ducted fan (EDF) jets take off from the runway with steerable
+nose wheels. Allow time for the fan to spool up. The controls need airspeed
+to work, as the exhaust clears the tail. Gear stays down and flaps stay up.
+The linked specifications supply the dimensions, flying weights and fan
+sizes. The meshes and paint are approximations. Wing sections, inertia,
+control throws, structural limits, thrust and drag are estimates. The fan
+uses the simulator’s RPM and airspeed curve with an estimated exit speed.
+Flight behaviour has not been validated against telemetry.
 
 The Buschtrottels are set up as built here: AT2308 1450Kv,
 3S 1350 mAh with an 8x6 prop (Agro: 8x4.5 three-blade), ~450 g, KFm2 wing,
@@ -154,6 +165,7 @@ not strengthen the spar. These estimates are for the simulator only.
 | S.E.5a | 5.5 | −3.5 |
 | F-22 | 6 | −4 |
 | Buschtrottel variants | 7 | −5 |
+| Habu SS and Futura (estimated) | 8 | −5 |
 | Kestrel | 10 | −10 |
 
 The table uses multiples of the stock model's estimated 1 G wing-root
@@ -555,10 +567,12 @@ can be read and edited on GitHub:
 | `ft-mini-f22.json` | Flite Test Mighty Mini F-22 |
 | `hobbyzone-aeroscout.json` | HobbyZone AeroScout S 2 1.1m |
 | `multiplex-easystar.json` | Multiplex EasyStar |
+| `eflite-habu-ss-50.json` | E-flite Habu SS 50mm EDF |
+| `fms-futura-64.json` | FMS Futura 64mm EDF |
 | `kestrel-3d.json` | Kestrel 3D 900 |
 
 Each has `builder` (the code that turns the settings into a flight model and
-3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar` or `kestrel`), `id`, `name`, `summary`, `notes`
+3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf` or `kestrel`), `id`, `name`, `summary`, `notes`
 (explanations, ignored by the code), the builder's settings, `model` (its 3D
 model file, below) and `tuning`.
 Units are metres, kilograms, newtons and seconds; angles are in degrees

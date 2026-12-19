@@ -1,0 +1,15 @@
+{
+  "builder": "edf",
+  "id": "fms-futura-64",
+  "name": "FMS Futura 64mm EDF",
+  "summary": "900 mm sport jet with a swept wing. 11-blade 64 mm fan, 4S 2200 mAh, 1150 g. Gear down, flaps up. Carry speed through the turn to final.",
+  "notes": "FMS 64 mm Futura. Published dimensions, mass, wing area and fan. Estimated planform, loads and performance.",
+  "span": 0.9, "length": 0.995, "mass": 1.15,
+  "root": 0.25, "tip": 0.10555556, "sweepBack": 0.151, "dihedralDeg": 3.5,
+  "incidenceDeg": 1, "tailIncidenceDeg": -1.33,
+  "throwsDeg": { "roll": 22, "pitch": 17, "yaw": 25 },
+  "fan": { "diameter": 0.064, "blades": 11, "rpm": 39200, "thrust": 11.2, "jetSpeed": 78, "spool": 0.22 },
+  "battery": { "cells": 4, "capacity": 2200, "maxCurrent": 40, "internalResistance": 0.032 },
+  "cruiseThrottle": 0.55, "dragArea": 0.0042,
+  "colors": ["#646874", "#ffb514", "#fafafa"]
+}

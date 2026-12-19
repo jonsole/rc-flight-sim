@@ -1,6 +1,7 @@
+import { edfModel } from './edfModel.js';
 // Aircraft registry. Each model's settings live in a JSON file in
 // src/aircraft/models/ (readable and editable on GitHub): which builder makes
-// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar | kestrel), its name and summary, and the
+// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar | kestrel | edf), its name and summary, and the
 // builder's options (units: metres, kilograms, newtons, seconds; angles in
 // degrees where the name ends in "Deg"). A "tuning" section holds built-in
 // changes in the Tuning tab's terms (src/sim/tuning.js), applied on top.
@@ -30,18 +31,18 @@ export function buildAircraft(json) {
   const withFile = {
     ...entry,
     modelFile: modelFile || null,
-    fileScene: json.builder === 'kestrel' ? kestrelModel(entry.geometry) : null,
+    fileScene: json.builder === 'edf' ? edfModel(entry.geometry) : json.builder === 'kestrel' ? kestrelModel(entry.geometry) : null,
     /** opts.prop: the prop as tuned ({ diameterIn, pitchIn, blades, tip }); default the model's own. */
     createModel(o = {}) {
       if (!withFile.fileScene) return emptyModel();
-      return createFileModel(withFile.fileScene, { propFrom: propModel(o.prop || withFile.def.motor.prop) });
+      return createFileModel(withFile.fileScene, { propFrom: entry.def.motor.edf ? null : propModel(o.prop || withFile.def.motor.prop) });
     },
   };
   return withFile;
 }
 
 // Every model file, in this order first (the first is the default), then any others.
-const ORDER = ['eflite-se5a-900', 'buschtrottel-shockcub', 'buschtrottel-highlander', 'buschtrottel-agro', 'ft-mini-f22', 'hobbyzone-aeroscout', 'multiplex-easystar'];
+const ORDER = ['eflite-se5a-900', 'buschtrottel-shockcub', 'buschtrottel-highlander', 'buschtrottel-agro', 'ft-mini-f22', 'hobbyzone-aeroscout', 'multiplex-easystar', 'kestrel-3d'];
 const files = Object.values(import.meta.glob('./models/*.json', { eager: true, import: 'default' }));
 files.sort((a, b) => {
   const ia = ORDER.indexOf(a.id);

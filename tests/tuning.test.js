@@ -109,6 +109,7 @@ describe('aircraft tuning: propeller', () => {
   it('the model\'s own prop flies exactly as before', () => {
     for (const a of AIRCRAFT) {
       const p = a.def.motor.prop;
+      if (a.def.motor.edf) { expect(p).toBeUndefined(); continue; }
       const m = motorWith(a.id, { propDiameter: p.diameterIn, propPitch: p.pitchIn, propBlades: p.blades });
       expect(m.staticThrust).toBeCloseTo(a.def.motor.staticThrust, 6);
       expect(m.pitchSpeed).toBeCloseTo(a.def.motor.pitchSpeed, 6);

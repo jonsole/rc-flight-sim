@@ -263,6 +263,8 @@ export const TUNABLES = [
 export function tunablesFor(def) {
   return TUNABLES.filter((t) => !t.hidden).map((t) => {
     const dflt = t.get(def);
+    if (def.motor.edf && t.key === 'torque') return null;
+    if (def.motor.edf && t.key === 'pitchSpeed') t = { ...t, label: 'Fan exit speed' };
     if (dflt == null) return null;
     // `rel` ranges are multiples of the default; `around` ranges are either
     // side of it.

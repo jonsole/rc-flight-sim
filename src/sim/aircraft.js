@@ -417,7 +417,7 @@ export class Aircraft {
     _m.add(_tmp.cross(_r).negate()); // r × F
     _m.x -= Math.max(0, thrust) * def.motor.torqueFactor;
 
-    if (this.propEffects && !this.propBroken) {
+    if (this.propEffects && !def.motor.edf && !this.propBroken) {
       addPropMoments(_m, this.propDynamics, this.rpm, thrust, _v, this.omega);
     }
 
@@ -473,7 +473,7 @@ export class Aircraft {
       }
       if (s.propwash) {
         _u.x += this.propWash * s.propwash;
-        if (this.propEffects && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
+        if (this.propEffects && !def.motor.edf && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
       }
       // Remove spanwise flow
       _up.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
