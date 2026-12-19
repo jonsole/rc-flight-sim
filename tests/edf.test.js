@@ -82,3 +82,23 @@ it('keeps the L-39 tip tanks, moving controls and high fin on their own assembli
     if (uv) expect(uv.array.every(Number.isFinite)).toBe(true);
   });
 });
+
+it.each(['eflite-habu-ss-50', 'fms-futura-64'])('%s aligns the gear and retains its control hinges', id => {
+  const entry = getAircraft(id);
+  const { root, parts } = entry.createModel();
+  root.updateMatrixWorld(true);
+  for (const side of ['L', 'R']) {
+    const wheel = root.getObjectByName('wheel_' + side);
+    const axle = new Vector3(1, 0, 0).transformDirection(wheel.matrixWorld);
+    expect(Math.abs(axle.z)).toBeCloseTo(1, 6);
+    const contact = entry.def.contacts.find(c => c.name === 'wheel-' + side);
+    expect(new Box3().setFromObject(wheel, true).min.y).toBeCloseTo(contact.pos[1], 4);
+    expect(parts['wing' + side][0].getObjectByName('aileron_' + side)).toBeTruthy();
+  }
+  expect(parts.tail[0].getObjectByName('rudder')).toBeTruthy();
+  expect(parts.tail[0].getObjectsByProperty('name', 'elevator')).toHaveLength(2);
+  root.traverse(node => {
+    const uv = node.geometry?.attributes.uv;
+    if (uv) expect(uv.array.every(Number.isFinite)).toBe(true);
+  });
+});
