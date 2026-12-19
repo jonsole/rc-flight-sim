@@ -320,6 +320,21 @@ export class Panel {
     const after = {
       Battery: () => {
         const p = powerSummary(tuned);
+        if (tuned.motor.edf) {
+          const { cells, capacity } = tuned.battery;
+          const weight = Math.round(tuned.mass * 1000);
+          const rpm = Math.round(p.rpm / 100) * 100;
+          const limit = tuned.motor.escAmps;
+          const warning = p.current > limit + 0.05
+            ? el('strong', { class: 'esc-warning' }, `Estimated current exceeds the stock ${limit} A ESC rating. `)
+            : null;
+          return el('p', { class: 'hint' },
+            `${cells}S · ${capacity} mAh · ${Math.round(p.batteryGrams)} g pack · ${weight} g all-up. ` +
+            `At full throttle, expect about ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
+            `${p.thrust.toFixed(1)} N static thrust and ${p.pitchSpeed.toFixed(1)} m/s fan exit speed. ` +
+            `About ${p.fullThrottleMinutes.toFixed(1)} min to 80% discharge. `,
+            warning, 'Simulation estimates only. Check the real motor, fan and ESC ratings before changing packs.');
+        }
         return el('p', { class: 'hint' }, `Full throttle on a fresh pack: ${Math.round(p.rpm / 100) * 100} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W; ${p.thrust.toFixed(1)} N static thrust, ${p.pitchSpeed.toFixed(1)} m/s pitch speed. Battery about ${Math.round(p.batteryGrams)} g (bigger packs add weight); about ${p.fullThrottleMinutes.toFixed(1)} min at full throttle.`);
       },
     };

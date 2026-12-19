@@ -75,7 +75,7 @@ export function buildEDF(o) {
     // Approximate fan thrust with the existing RPM and axial speed curve.
     // Stators straighten the exhaust. No slipstream on the control surfaces.
     motor: {
-      edf: true, staticThrust: fan.thrust, pitchSpeed: fan.jetSpeed, spoolTime: fan.spool,
+      edf: true, kv: fan.kv, escAmps: fan.escAmps, staticThrust: fan.thrust, pitchSpeed: fan.jetSpeed, spoolTime: fan.spool,
       torqueFactor: 0, maxRpm: fan.rpm, blades: fan.blades, position: [-0.18 * l, 0, 0],
       discArea: Math.PI * (fan.diameter / 2) ** 2,
     },

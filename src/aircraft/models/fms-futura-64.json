@@ -8,7 +8,7 @@
   "root": 0.25, "tip": 0.10555556, "sweepBack": 0.151, "dihedralDeg": 3.5,
   "incidenceDeg": 1, "tailIncidenceDeg": -1.33,
   "throwsDeg": { "roll": 22, "pitch": 17, "yaw": 25 },
-  "fan": { "diameter": 0.064, "blades": 11, "rpm": 39200, "thrust": 11.2, "jetSpeed": 78, "spool": 0.22 },
+  "fan": { "escAmps": 40, "kv": 3150, "diameter": 0.064, "blades": 11, "rpm": 39200, "thrust": 11.2, "jetSpeed": 78, "spool": 0.22 },
   "battery": { "cells": 4, "capacity": 2200, "maxCurrent": 40, "internalResistance": 0.032 },
   "cruiseThrottle": 0.55, "dragArea": 0.0042,
   "colors": ["#646874", "#ffb514", "#fafafa"]

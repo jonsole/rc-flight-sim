@@ -237,6 +237,7 @@ body.touch #splash .keys-only { display: none; }
 .tune-reset { padding: 2px 8px; }
 .tune-reset:disabled { opacity: 0.3; cursor: default; }
 .tune-note { display: block; color: #8a93a0; margin-top: 4px; text-align: right; }
+.esc-warning { color: #ffb34e; }
 .tune-group > .hint { padding-bottom: 10px; }
 .tune-files { margin-top: 10px; gap: 8px; }
 /* Start-up progress (src/ui/loading.js). */

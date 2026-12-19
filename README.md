@@ -255,6 +255,16 @@ your browser per model (↺ puts one back, *Reset all* the lot). *Export*
 saves them to a file (send it in to have them built into the model) and
 *Import* loads one.
 
+On the L-39, Habu SS and Futura, open *Tuning → Battery* to adjust the
+cell count, capacity and internal resistance per cell. *Electric motor*
+adjusts Kv and winding resistance. The fan stays fixed. The simulation
+estimates its load from the stock RPM and current, then scales thrust with
+RPM squared and fan exit speed with RPM. Increasing capacity adds mass
+and runtime at the same cell count and resistance. The runtime estimate
+uses 80% of the pack. A warning flags estimated current above the stock
+ESC rating. The simulator does not enforce the limit or check voltage
+compatibility, fan RPM limits, heat or battery fit.
+
 ## Insect-net challenge
 
 *Menu → Challenges → Insect net tow* ties a fine insect-sampling net

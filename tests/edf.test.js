@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Box3, Vector3 } from 'three';
 import { getAircraft } from '../src/aircraft/index.js';
 import { Aircraft } from '../src/sim/aircraft.js';
-import { tunablesFor } from '../src/sim/tuning.js';
+import { tunablesFor, tunedDef, powerSummary } from '../src/sim/tuning.js';
 
 describe.each([
   ['arrows-l39-50', 0.659, 0.808, 0.48, 50, 11],
@@ -100,5 +100,46 @@ it.each(['eflite-habu-ss-50', 'fms-futura-64'])('%s aligns the gear and retains 
   root.traverse(node => {
     const uv = node.geometry?.attributes.uv;
     if (uv) expect(uv.array.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe.each(['arrows-l39-50', 'eflite-habu-ss-50', 'fms-futura-64'])('%s pack tuning', id => {
+  const { def } = getAircraft(id);
+  const stock = def.battery;
+  const tune = values => tunedDef(def, values);
+
+  it('offers the motor and battery controls without propeller adjustments', () => {
+    const controls = tunablesFor(def);
+    const keys = controls.map(t => t.key);
+    expect(keys).toEqual(expect.arrayContaining(['cells', 'capacity', 'cellResistance', 'kv', 'motorResistance']));
+    expect(keys.some(key => key.startsWith('prop'))).toBe(false);
+    const capacity = controls.find(t => t.key === 'capacity');
+    expect((stock.capacity - capacity.min) % capacity.step).toBe(0);
+    expect(tune({ propTips: 1, propBlades: 2, cells: 4 }).motor.prop).toBeUndefined();
+  });
+
+  it('increases fan speed, thrust and current from 3S to 4S at fixed capacity', () => {
+    const three = tune({ cells: 3 });
+    const four = tune({ cells: 4 });
+    const ratio = four.motor.maxRpm / three.motor.maxRpm;
+    expect(ratio).toBeGreaterThan(1);
+    expect(four.motor.staticThrust / three.motor.staticThrust).toBeCloseTo(ratio ** 2, 6);
+    expect(four.motor.pitchSpeed / three.motor.pitchSpeed).toBeCloseTo(ratio, 6);
+    expect(four.battery.maxCurrent).toBeGreaterThan(three.battery.maxCurrent);
+    expect(four.motor.discArea).toBe(def.motor.discArea);
+    expect(four.motor.torqueFactor).toBe(0);
+    expect(four.mass - three.mass).toBeCloseTo(stock.capacity * 0.000027, 6);
+    expect(tune({ cellResistance: 30 }).motor.staticThrust).toBeLessThan(def.motor.staticThrust);
+  });
+
+  it('adds weight and endurance while retaining stock performance at fixed resistance', () => {
+    const big = tune({ capacity: stock.capacity * 2 });
+    expect(big.mass).toBeGreaterThan(def.mass);
+    expect(big.inertia[0]).toBeGreaterThan(def.inertia[0]);
+    expect(big.motor.maxRpm).toBeCloseTo(def.motor.maxRpm, 6);
+    expect(big.motor.staticThrust).toBeCloseTo(def.motor.staticThrust, 6);
+    expect(big.battery.maxCurrent).toBeCloseTo(stock.maxCurrent, 6);
+    expect(powerSummary(big).fullThrottleMinutes).toBeCloseTo(2 * powerSummary(def).fullThrottleMinutes, 6);
+    expect(big.wingStrength).toEqual(def.wingStrength);
   });
 });
