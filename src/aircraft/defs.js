@@ -29,6 +29,13 @@ export function fromJson(o) {
   return out;
 }
 
+// Estimated positive and negative bending limits in multiples of the
+// stock 1 g root moment. These are simulation values, not rated limits.
+const WING_LIMITS = {
+  easystar: [4, 2.8], aeroscout: [5, 3.5], se5a: [5.5, 3.5],
+  buschtrottel: [7, 5], f22: [6, 4], kestrel: [10, 10],
+};
+
 /** A builder's entry from a model's JSON file, built-in tuning applied (no 3D model). */
 export function buildEntry(json) {
   const { builder, tuning, model: _model, sound, ...opts } = json;
@@ -37,6 +44,11 @@ export function buildEntry(json) {
   let entry = build(fromJson(opts));
   // Built-in tuning: becomes the model's defaults (a changed prop is drawn too).
   if (tuning && Object.keys(tuning).length) entry = { ...entry, def: tunedDef(entry.def, tuning) };
+  // Set the strength before user tuning. A heavier battery adds weight
+  // without making the spar stronger. Same 1 g estimate as wingFlex.
+  const [positive, negative] = WING_LIMITS[builder];
+  const moment = 0.23 * entry.def.mass * 9.81 * entry.def.wingSpan / 2;
+  entry.def.wingStrength = { positive: positive * moment, negative: negative * moment };
   // Its sound (src/audio/engine.js), if it has its own.
   // (Measured tones are for the prop it came with: forProp, to tell.)
   if (sound) {

@@ -117,6 +117,8 @@ export class Aircraft {
     this.breakEvents = []; // drained by the renderer to spawn debris
     this.motorPos = vec(def.motor.position);
     this.propEffects = false;
+    this.wingOverstress = false;
+    this.loads = new FlightLoads();
     this.propDynamics = propDynamics(def.motor);
 
     // Points checked against obstacles (trees, buildings...): every ground
@@ -253,6 +255,7 @@ export class Aircraft {
       c.depth = c.load = c.rimSpeed = c.toe = 0;
     }
     this.wingCL = this.wingStall = 0;
+    this.loads.reset();
     this.broken.clear();
     this.damage = {};
     this.damageLabel = '';
@@ -299,8 +302,10 @@ export class Aircraft {
   }
 
   setDamage(part, severity) {
-    if (!(severity > (this.damage[part] ?? 0))) return;
-    const amount = Math.min(1, severity);
+    // A negative wing value records a downward bend. The aerodynamic
+    // penalty depends on magnitude, independent of the direction.
+    if (!(Math.abs(severity) > Math.abs(this.damage[part] ?? 0))) return;
+    const amount = Math.min(1, Math.abs(severity));
     if (part === 'wheelL' || part === 'wheelR') {
       // Bent main leg: the wheel toes in and scrubs sideways on rollout.
       const wheel = this.contacts.find(c => c.part === part);
@@ -311,7 +316,7 @@ export class Aircraft {
         if (s.part === part) s.damage = amount;
       }
     } else return;
-    this.damage[part] = amount;
+    this.damage[part] = Math.sign(severity) * amount;
     const names = { wheelL: 'L gear', wheelR: 'R gear', wingL: 'L wing', wingR: 'R wing' };
     this.damageLabel = Object.keys(this.damage).map(key => names[key]).join(' · ');
   }
@@ -322,14 +327,27 @@ export class Aircraft {
    * stops producing lift, a broken wheel no longer holds the model up.
    */
   breakAt(contact, impactSpeed) {
-    const parts = [contact.part];
-    if (impactSpeed > 2.5 * (contact.crashSpeed || 3)) parts.push('prop');
-    for (const p of parts) {
-      if (!p || this.broken.has(p)) continue;
-      this.broken.add(p);
-      if (p === 'prop') this.propBroken = true;
-      this.breakEvents.push({ part: p, speed: impactSpeed });
-      this.#impact(p === 'prop' ? 'prop' : 'crunch', impactSpeed);
+    this.#detach(contact.part, impactSpeed);
+    if (impactSpeed > 2.5 * (contact.crashSpeed || 3)) this.#detach('prop', impactSpeed);
+  }
+
+  #detach(part, speed) {
+    if (!part || this.broken.has(part)) return;
+    this.broken.add(part);
+    if (part === 'prop') this.propBroken = true;
+    this.breakEvents.push({ part, speed });
+    this.#impact(part === 'prop' ? 'prop' : 'crunch', speed);
+  }
+
+  #overload(part, ratio, moment) {
+    // Progressive permanent deformation between yield and failure. Use
+    // peak damage, so a held load is independent of physics step count.
+    if (ratio <= 1) return;
+    if (ratio >= 1.5) {
+      this.crash(part === 'wingL' ? 'Left wing overstress' : 'Right wing overstress');
+      this.#detach(part, 4);
+    } else {
+      this.setDamage(part, Math.sign(moment) * (ratio - 1) / 0.5);
     }
   }
 
@@ -430,6 +448,7 @@ export class Aircraft {
     let wingLift = 0;
     let wingArea = 0;
     let wingStall = 0;
+    let leftMoment = 0, rightMoment = 0;
     const command = this.#assist(this.command);
     const c = this.servo;
     const travel = SERVO_RATE * dt;
@@ -552,7 +571,9 @@ export class Aircraft {
         _m.add(_r.crossVectors(s.pos, _tmp));
       }
       if (s.wing) {
-        s.load = _tmp.y; // signed body-up force in newtons for visual wing bending
+        s.load = _tmp.y; // signed body-up force in newtons
+        if (s.pos.z < 0) leftMoment -= s.load * s.pos.z;
+        else rightMoment += s.load * s.pos.z;
         wingLift += cl * s.area;
         wingArea += s.area;
         wingStall += co.stalled * s.area;
@@ -581,6 +602,17 @@ export class Aircraft {
     if (this.env.obstacles) this.#obstacleContacts(fWorld, _m, q, _qi);
     // Anything towed on a cord (the insect net, src/sim/net.js) pulls on the tail.
     if (this.tow) this.tow.step(this, dt, fWorld, _m, q, _qi);
+
+    // An accelerometer measures specific force along body up. Remove
+    // gravity before projection, retaining gear, thrust and tow forces.
+    const up = _tmp.copy(_yAxis).applyQuaternion(q);
+    const normalG = this.held ? up.y : fWorld.dot(up) / (this.mass * G) + up.y;
+    const flying = !this.held && !this.onGround && !this.crashed;
+    if (!this.crashed) this.loads.update(dt, normalG, leftMoment, rightMoment, def.wingStrength, flying);
+    if (flying && this.wingOverstress) {
+      this.#overload('wingL', this.loads.left, this.loads.leftMoment);
+      this.#overload('wingR', this.loads.right, this.loads.rightMoment);
+    }
 
     // --- Integrate (semi-implicit Euler) ----------------------------------
     this.velocity.addScaledVector(fWorld, dt / this.mass);
@@ -934,5 +966,37 @@ export class Aircraft {
     const heading = Math.atan2(fwd.z, fwd.x); // 0 = +x, positive towards +z
     const roll = Math.atan2(-right.y, up.y);
     return { heading, pitch, roll };
+  }
+}
+
+// Signed normal acceleration and per-wing root moments (N m). Smooth
+// over 40 ms to suppress isolated solver spikes. Contacts are handled
+// separately by the impact model and do not count towards peak flight G.
+class FlightLoads {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.g = this.peakG = 0;
+    this.airborne = false;
+    this.leftMoment = this.rightMoment = 0;
+    this.left = this.right = 0;
+  }
+
+  update(dt, normalG, left, right, strength, flying) {
+    const k = -Math.expm1(-dt / 0.04);
+    // Do not carry a touchdown impulse into the airborne peak on a bounce.
+    if (flying && !this.airborne) this.g = 0;
+    this.airborne = flying;
+    this.g += k * (normalG - this.g);
+    if (!flying) {
+      this.leftMoment = this.rightMoment = this.left = this.right = 0;
+      return;
+    }
+    if (Math.abs(this.g) > Math.abs(this.peakG)) this.peakG = this.g;
+    if (!strength) return;
+    this.leftMoment += k * (left - this.leftMoment);
+    this.rightMoment += k * (right - this.rightMoment);
+    this.left = Math.abs(this.leftMoment) / (this.leftMoment < 0 ? strength.negative : strength.positive);
+    this.right = Math.abs(this.rightMoment) / (this.rightMoment < 0 ? strength.negative : strength.positive);
   }
 }

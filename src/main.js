@@ -255,7 +255,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
@@ -1054,6 +1054,7 @@ function frame(now) {
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
     aircraft.snowDepth = snowDepth(world.snow.cover);
     aircraft.propEffects = settings.propEffects;
+    aircraft.wingOverstress = settings.wingOverstress;
     aircraft.update(dt);
     smoke.update(dt, aircraft, wind, settings.smoke);
     if (smoke.mesh.visible) {
@@ -1161,6 +1162,7 @@ function frame(now) {
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
+    showLoads: settings.showLoads,
     wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,

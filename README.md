@@ -128,6 +128,37 @@ on its windward side. Expect sinking air behind the ridge.
 
 ## Aerobatics
 
+Under **Flying → Aerobatics**, **Wing overstress damage** starts on for
+your aircraft. Switch it off to practise without bending or breaking
+wings from aerodynamic loads. Impact damage still applies. **Show G and
+wing loads** starts off and works independently with the HUD on (H).
+
+- **G** measures acceleration felt along the aircraft's up axis. Expect
+  about +1 G in level flight, zero in free fall and negative G in a push.
+- **PK** keeps the largest airborne reading by magnitude, including its
+  sign, until reset. Ground contact does not contribute to the peak.
+- **L** and **R** show the bending moment at each wing root as a percentage
+  of its estimated limit. Amber starts at 80% and red at 100%. Beyond
+  100% the wing bends permanently and loses performance. At 150% it
+  breaks away. Reset repairs the model and clears the peak.
+
+The simulation sums each panel's body-up force multiplied by its distance
+from the centreline. It smooths G and wing moments over 40 ms. Uneven
+lift, rolling and gusts can put more load on one wing. Added weight does
+not strengthen the spar. These estimates are for the simulator only.
+
+| Aircraft | Positive limit | Negative limit |
+| --- | ---: | ---: |
+| EasyStar | 4 | −2.8 |
+| AeroScout | 5 | −3.5 |
+| S.E.5a | 5.5 | −3.5 |
+| F-22 | 6 | −4 |
+| Buschtrottel variants | 7 | −5 |
+| Kestrel | 10 | −10 |
+
+The table uses multiples of the stock model's estimated 1 G wing-root
+moment. The G reading at the fuselage can differ from these values.
+
 Select **Kestrel 3D 900** for a purpose-built aerobatic model. Its estimated
 480 g flying weight and 10.2 N static thrust give it the power to climb
 vertically. Start around 70% throttle for level flight and use small stick
@@ -439,8 +470,8 @@ up and lift it back into the air.
 The ground effect calculation accounts for wing bank and the area of each
 attached panel. Wing airflow takes time to separate and reattach during
 quick pitch changes. The player model also shows each wing bending with
-its load. Partial wing damage leaves a lasting upward bend in the outer
-wing, visible best in chase view. The control surface and wingtip lights
+its load. Partial wing damage leaves a lasting bend in the outer wing, most
+visible in chase view. Negative overload bends the tip downwards. The control surface and wingtip lights
 follow the bend. Reset straightens the wing again. This is a visual
 approximation. Collision geometry stays rigid.
 

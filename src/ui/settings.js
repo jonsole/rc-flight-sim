@@ -60,6 +60,8 @@ export const DEFAULT_SETTINGS = {
   showHud: true,
   smoke: false,
   propEffects: false,
+  wingOverstress: true,
+  showLoads: false,
   fullscreen: true,      // phones and tablets: full screen when you press Fly (src/ui/fullscreen.js)
   // Touch screens
   touchControls: 'auto', // 'auto' | 'on' | 'off'
