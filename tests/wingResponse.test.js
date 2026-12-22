@@ -5,6 +5,7 @@ import { createFileModel } from '../src/aircraft/fileModel.js';
 import { Aircraft } from '../src/sim/aircraft.js';
 import { stallBlend } from '../src/sim/aero.js';
 import { ground } from '../src/sim/terrain.js';
+import { tunedDef } from '../src/sim/tuning.js';
 import { wingFlex } from '../src/view/wingFlex.js';
 
 const entry = getAircraft('kestrel-3d');
@@ -113,4 +114,32 @@ it('keeps the crease and light on the struck side as the aileron turns, then rep
   flex(ac, 0);
   expect(tips[-1]).toBe(0);
   expect(vertices().every((v, i) => v.distanceTo(straight[i]) < 1e-6)).toBe(true);
+});
+
+it('keeps both T-33 wings visible when retuning between physics steps', () => {
+  const jet = getAircraft('arrows-t33-50');
+  const model = jet.createModel();
+  const ac = new Aircraft(jet.def, { ground });
+  ac.resetInAir(new Vector3(0, 100, 0), 0, 18);
+  const flex = wingFlex(model, ac.wingSpan);
+  ac.step(0.01);
+  flex(ac, 0.01);
+
+  // The tuning menu keeps the model and flight clock while physics is paused.
+  const tuned = new Aircraft(tunedDef(jet.def, jet.batteryPresets[0]), { ground });
+  tuned.position.copy(ac.position);
+  tuned.velocity.copy(ac.velocity);
+  tuned.time = ac.time;
+  for (const dt of [0, 0.01]) {
+    if (dt) tuned.step(dt);
+    flex(tuned, dt);
+    for (const side of ['wingL', 'wingR']) {
+      const bends = [];
+      model.parts[side][0].traverseVisible(mesh => {
+        if (mesh.morphTargetInfluences) bends.push(...mesh.morphTargetInfluences);
+      });
+      expect(bends.length).toBeGreaterThan(0);
+      expect(bends.every(Number.isFinite)).toBe(true);
+    }
+  }
 });
