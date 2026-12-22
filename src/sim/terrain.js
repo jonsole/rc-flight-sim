@@ -223,7 +223,7 @@ const inRect = (r, x, z) => Math.abs(x - r.x) <= r.length / 2 && Math.abs(z - r.
 const CLUB_COS = Math.cos(clubAngle());
 const CLUB_SIN = Math.sin(clubAngle());
 
-function bareSurfaceAt(x, z) {
+export function bareSurfaceAt(x, z) {
   const cx = x * CLUB_COS + z * CLUB_SIN;
   const cz = -x * CLUB_SIN + z * CLUB_COS;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;

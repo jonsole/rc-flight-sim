@@ -337,7 +337,7 @@ export function bushShapes(detail) {
 
 /** The leafy bush shapes (src/world/fluffy.js), and their bare twigs from the ground (y -0.9 in the unit shape, see bushMatrix). */
 export const BUSH_SEEDS = [101, 131];
-export const leafyBushShapes = (detail) => BUSH_SEEDS.map((s) => fluffyCrown(s, detail));
+export const leafyBushShapes = (detail) => BUSH_SEEDS.map((s) => fluffyCrown(s, detail, true));
 export const bushTwigShapes = () => BUSH_SEEDS.map((s) => crownBranches(s, { from: -0.9 }));
 
 /**

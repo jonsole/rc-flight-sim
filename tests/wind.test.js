@@ -63,3 +63,73 @@ describe('wind round trees', () => {
     expect(at(w, -60, 6).eddy).toBeGreaterThan(0.25);
   });
 });
+
+it('reports actual gust and eddy speed without counting steady lift or changing the wind', () => {
+  const w = setup();
+  const stats = {};
+  const read = (x, agl) => {
+    const p = new Vector3(x, heightAt(x, 0) + agl, 0);
+    const v = w.at(p, 0, new Vector3(), agl, stats);
+    expect(v).toEqual(w.at(p, 0, new Vector3(), agl));
+    return v;
+  };
+  expect(read(-12, 12).y).toBeGreaterThan(0);
+  expect(stats.disturbance).toBeCloseTo(0);
+  read(45, 8);
+  expect(stats.disturbance).toBeGreaterThan(0);
+  w.gust.set(3, 0, 4);
+  read(-400, 10);
+  expect(stats.disturbance).toBeCloseTo(5);
+  read(-400, 1.5);
+  expect(stats.disturbance).toBeCloseTo(2.5);
+});
+
+describe('wind on final approach', () => {
+  const shed = { type: 'box', min: [-4, 0, -10], max: [4, 5, 10] };
+
+  it('moves the wake to the other side of a shed and clears it after a field edit', () => {
+    const w = new Wind();
+    w.setTrees([], [shed]);
+    expect(at(w, 20, 2).eddy).toBeGreaterThan(0.2);
+    expect(at(w, -20, 2).eddy).toBe(0);
+    w.directionDeg = 90;
+    expect(at(w, -20, 2).eddy).toBeGreaterThan(0.2);
+    expect(at(w, 20, 2).eddy).toBe(0);
+    w.setTrees([]);
+    expect(at(w, -20, 2).eddy).toBe(0);
+  });
+
+  it('uses polygon roofs for shelter but ignores fence collision slabs', () => {
+    const w = new Wind();
+    const b = { pts: [[-5, 0], [0, -8], [5, 0], [0, 8]], x0: -5, x1: 5, z0: -8, z1: 8, ridge: 6, y0: 0 };
+    w.setTrees([], [{ type: 'building', b }]);
+    expect(at(w, 15, 2).slow).toBeGreaterThan(0.4);
+    expect(at(w, 15, 30).slow).toBeLessThan(0.01);
+    w.setTrees([], [{ type: 'building', b: { ...b, kind: 'fence' } }]);
+    expect(at(w, 15, 2).slow).toBe(0);
+  });
+
+  it('allows a low return flow below forward-moving air in a tree wake', () => {
+    const w = setup();
+    expect(at(w, 27.5, 3).slow).toBeGreaterThan(1);
+    expect(at(w, 27.5, 15).slow).toBeLessThan(1);
+    expect(at(w, 15, 6).lift).toBeGreaterThan(0);
+    expect(at(w, 40, 6).lift).toBeLessThan(0);
+  });
+
+  it('varies across a wingspan without a jump at the old cell boundary', () => {
+    const w = setup();
+    const v = z => air(w, 35, 5, z);
+    expect(v(-0.001).distanceTo(v(0.001))).toBeLessThan(0.02);
+    expect(v(-0.6).distanceTo(v(0.6))).toBeGreaterThan(0.02);
+    expect(air(w, 29.999, 5).distanceTo(air(w, 30.001, 5))).toBeLessThan(0.02);
+  });
+
+  it('slows the wind more over long grass while preserving the 10 m reference speed', () => {
+    const w = new Wind();
+    w.setTrees([]);
+    expect(air(w, 200, 1).x).toBeLessThan(air(w, 0, 1).x);
+    expect(air(w, 200, 10).x).toBeCloseTo(w.speed);
+    expect(air(w, 0, 10).x).toBeCloseTo(w.speed);
+  });
+});

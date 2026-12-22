@@ -11,7 +11,35 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **Buschtrottel Agro** | Low wing with V-struts to the upper fuselage, full-span ailerons, black canopy block, low tailplane; orange and white; 8x4.5 three-blade prop. |
 | **Flite Test Mighty Mini F-22** | Foam-board pusher jet, 508 mm: the prop spins in a slot in the middle of the diamond wing; elevons, canted fins, no rudder or wheels. Hand-launched. |
 | **HobbyZone AeroScout S 2 1.1m** | Foam beginner trainer for club training: high wing with dihedral, pusher prop behind the cabin, tricycle gear with the nose wheel on the rudder. Starts in SAFE. |
+| **[Arrows L-39 Albatros 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-l-39-edf-pnp-with-vector)** | 659 mm span, 808 mm long, 480 g. 11-blade fan on 3S 1300 mAh. Hand launch and belly landing. |
+| **[Arrows Viper 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-viper-rc-airplanes-edf-pnp-w-vector)** | 773.5 mm span, 696 mm long. Estimated 450 g and 10.5 dm² wing. Upturned tips. |
+| **[Arrows BAE Hawk 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-bae-hawk-edf-pnp-with-vector)** | 661.5 mm span, 725 mm long. About 475 g. Red Arrows colours and downward-angled tailplane. |
+| **[Arrows T-33 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-t-33-edf-pnp-with-vector)** | 800.5 mm span, 750 mm long. About 495 g. Silver trainer with tip tanks. |
+| **[Arrows Avanti 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-avanti-edf-pnp-with-vector)** | 640 mm span, 750 mm long. About 460 g. Swept wings and raised tailplane. |
+| **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. 12-blade fan. |
+| **[FMS Futura 64mm EDF](https://www.fmshobby.com/products/fms-64mm-futura-edf-jet)** | 900 mm span, 995 mm long, about 1150 g. 16 dm² wing and an 11-blade fan. Simulated with a 4S 2200 mAh pack. |
+| **Kestrel 3D 900** | Original 900 mm electric aerobat with a symmetrical wing, full-span ailerons and a large rudder. |
 | **Multiplex EasyStar** | Elapor foam powered glider, 1.37 m: long high wing with curved-up tips, pusher Permax 400 behind the wing, rudder and elevator only (the roll stick works the rudder). Hand-launched, belly-landed. |
+
+All five Arrows jets use a 3S 1300 mAh pack and an 11-blade 50 mm fan.
+They have ailerons and elevator, a fixed fin and no landing gear.
+Advance to full throttle for release. Leave room for the jet to build speed,
+then ease back. Close the throttle for a belly landing. CG is measured aft of the leading edge.
+The simulation uses 42.5 mm for the L-39, 80 mm for the Avanti and 65 mm for
+the other three, midway through each published range. Hawk and T-33 masses
+come from published wing area and loading. The Viper mass and area are
+estimates. Outlines and paint approximate the linked product photos.
+Flight performance, trim and throws are estimates.
+The simulator's standard assists are available in place of the Vector gyro.
+
+The Habu and Futura take off from the runway with steerable
+nose wheels. Allow time for the fan to spool up. The controls need airspeed
+to work, as the exhaust clears the tail. Gear stays down and flaps stay up.
+The linked specifications supply the dimensions, flying weights and fan
+sizes. The meshes and paint are approximations. Wing sections, inertia,
+control throws, structural limits, thrust and drag are estimates. The fan
+uses the simulator’s RPM and airspeed curve with an estimated exit speed.
+Flight behaviour has not been validated against telemetry.
 
 The Buschtrottels are set up as built here: AT2308 1450Kv,
 3S 1350 mAh with an 8x6 prop (Agro: 8x4.5 three-blade), ~450 g, KFm2 wing,
@@ -89,6 +117,116 @@ npm run build      # output in dist/
 npm run preview
 ```
 
+## Wind arrows
+
+Press **U** or select **Weather → Wind → Moving wind arrows**. The setting
+starts off and is saved in your browser. Arrows drift with the local air
+around the aircraft you are watching. Longer arrows show faster flow.
+Look for air rising in front of trees and tumbling behind them.
+
+**Arrow range** sets the distance either side of the aircraft. Choose
+Close (18 m) for an approach, Local (36 m, the default) for circuits or
+Field (120 m) for a wider view. **Arrow density** sets a budget of 120,
+360 or 720 arrows. Sparse saves rendering work. Dense helps fill a wide
+view. These controls only affect the display.
+
+The wind model blends neighbouring cells on a 5 m grid. Trees and solid
+buildings shelter the air behind them. Near the ground the flow can curl
+back towards the obstacle. Smaller gusts in this wake can affect one wing
+more than the other. The wind slows more over rough grass than over the
+runway. These are approximations, especially around small sheds.
+
+Blue shows smooth air. The colour shifts through cyan to amber at 1.5 m/s
+and red at 3 m/s of gust and eddy motion. **WIND** on the HUD gives total
+air movement at the model in m/s. **GUST** gives the instantaneous strength
+of the gusts and eddies there, excluding steady wind, slope lift and thermals.
+
+## Soaring
+
+Under **Weather → Soaring**, both lift options start off. Try the EasyStar
+with wind speed at zero and **Thermals** at 4 m/s. Start in the air, cut
+power and circle near the start. **AIR** shows vertical air movement in m/s.
+**V/S** shows your climb or descent. Weak lift can slow a descent even
+when the aircraft is still losing height.
+
+Thermals widen and lean downwind with height. Expect sink around the core.
+For **Slope lift**, set a wind blowing uphill and fly parallel to the ridge
+on its windward side. Expect sinking air behind the ridge.
+
+## Aerobatics
+
+Under **Flying → Aerobatics**, **Wing overstress damage** starts on for
+your aircraft. Switch it off to practise without bending or breaking
+wings from aerodynamic loads. Impact damage still applies. **Show G and
+wing loads** starts off and works independently with the HUD on (H).
+
+- **G** measures acceleration felt along the aircraft's up axis. Expect
+  about +1 G in level flight, zero in free fall and negative G in a push.
+- **PK** keeps the largest airborne reading by magnitude, including its
+  sign, until reset. Ground contact does not contribute to the peak.
+- **L** and **R** show the bending moment at each wing root as a percentage
+  of its estimated limit. Amber starts at 80% and red at 100%. Beyond
+  100% the wing bends permanently and loses performance. At 150% it
+  breaks away. Reset repairs the model and clears the peak.
+
+The simulation sums each panel's body-up force multiplied by its distance
+from the centreline. It smooths G and wing moments over 40 ms. Uneven
+lift, rolling and gusts can put more load on one wing. Added weight does
+not strengthen the spar. These estimates are for the simulator only.
+
+| Aircraft | Positive limit | Negative limit |
+| --- | ---: | ---: |
+| EasyStar | 4 | −2.8 |
+| AeroScout | 5 | −3.5 |
+| S.E.5a | 5.5 | −3.5 |
+| F-22 | 6 | −4 |
+| Buschtrottel variants | 7 | −5 |
+| Arrows jets, Habu SS and Futura (estimated) | 8 | −5 |
+| Kestrel | 10 | −10 |
+
+The table uses multiples of the stock model's estimated 1 G wing-root
+moment. The G reading at the fuselage can differ from these values.
+
+Select **Kestrel 3D 900** for a purpose-built aerobatic model. Its estimated
+480 g flying weight and 10.2 N static thrust give it the power to climb
+vertically. Start around 70% throttle for level flight and use small stick
+movements at first. The coral upper wings and striped undersides help you
+track rolls. The model is fictional and its performance is simulated.
+
+To try a **powered flat spin** in the simulator, take the Kestrel high in
+calm air with assists off and full rates. From level flight near 12 m/s,
+close the throttle and ease in full up elevator over three seconds. Hold it,
+add full rudder and bring power to half with ailerons centred. For recovery,
+cut power and centre the controls. Let the rotation stop and airspeed build
+before gently pulling out of the dive. Leave plenty of height.
+
+Under **Tuning → Controls**, **Extra elevator expo** softens the Kestrel's
+response near centre while keeping full elevator travel for aerobatics.
+It applies after your transmitter settings. **Throttle to elevator** is
+available on all models and defaults to zero. To reduce pull-up in a
+powered dive, try −2% on the Kestrel. The mix increases linearly from
+zero at cruise throttle to your chosen value at full power. It also
+affects powered climbs and takeoffs. SAFE handles pitch automatically
+and ignores both settings.
+
+Press **B** in flight to start or stop a white smoke trail. The smoke drifts
+with the wind and disperses over six seconds. It is visible locally only.
+You can also toggle it under **Flying → Aerobatics** or assign a button in
+**Transmitter**.
+
+**Extra propeller effects** in the same Flying menu adds gyroscopic reaction,
+P-factor and spiralling propwash to your aircraft. Try a powered climb and
+a tight pull-up with flight assist off. The propeller inertia, asymmetric
+loading and swirl are estimates. Both options default to off.
+
+## Battery and landing
+
+The motor responds to voltage under load. The flight display shows **LAND SOON**
+at 20% charge remaining. At 5%, **POWER LIMITED** means motor power is tapering
+off. At empty, **MOTOR OFF** means you can still steer and glide to a landing.
+Resetting the aircraft gives you a fresh pack. These thresholds approximate
+a soft cutoff and apply to all models.
+
 ## Hosting on GitHub Pages
 
 `.github/workflows/pages.yml` publishes one Pages site with two channels:
@@ -125,6 +263,62 @@ Changes apply when you let go of a slider, in flight too, and are saved in
 your browser per model (↺ puts one back, *Reset all* the lot). *Export*
 saves them to a file (send it in to have them built into the model) and
 *Import* loads one.
+
+All five Arrows 50 mm jets offer a **4S 1400 mAh** preset alongside the
+default **3S 1300 mAh** pack. Selecting a pack changes only cell count and
+capacity for that aircraft. Other tuning stays in place. The 4S option
+comes from a pilot-reported L-39 setup with the original motor and ESC.
+Current and thrust are simulation estimates. Check the manufacturer's
+specifications before using a different battery in a real aircraft.
+
+On the Arrows jets, Habu SS and Futura, open *Tuning → Battery* to adjust the
+cell count, capacity and internal resistance per cell. *Electric motor*
+adjusts Kv and winding resistance. The fan stays fixed. The simulation
+estimates its load from the stock RPM and current, then scales thrust with
+RPM squared and fan exit speed with RPM. Increasing capacity adds mass
+and runtime at the same cell count and resistance. The runtime estimate
+uses 80% of the pack. A warning flags estimated current above the stock
+ESC rating. The simulator does not enforce the limit or check voltage
+compatibility, fan RPM limits, heat or battery fit.
+
+## Insect-net challenge
+
+*Menu → Challenges → Insect net tow* ties a fine insect-sampling net
+on a cord tied on under the model, below its CG. The net starts folded (on the grass behind
+the model, or trailing if you start in the air) and opens in the airflow;
+open, it drags hard. Climb to the sampling height (40 m, ±10), then fly
+three figure-of-8 circuits over the field: through the start gate where the
+two loops meet, round one loop, back through the middle and round the other
+the opposite way. Directions at the top of the screen say whether to climb
+or descend, which way to turn and which gate is next; the next gate is lit
+yellow and marked on screen, and the course is drawn as a dashed line.
+Gates only count at the sampling height. The net catches the insects
+drifting up there on the way round (the count is shown), and the clock runs
+from the start gate. The course is laid out over the most open part of the
+field, like the other challenges (`src/game/netTow.js`).
+
+The difficulty is the net's size: its drag at 10 m/s is 24% (easy), 44%
+(normal) or 70% (hard) of the model's static thrust, so each difficulty asks
+about as much of every model. Trees snag the net, and a hard enough pull
+snaps the cord. Best times are kept with the other challenges'. While the
+challenge is on, *Menu → Tuning* has an *Insect net* group: net size, drag
+factor and cord length, per model and difficulty (best times only count with
+the standard net). The net's bag is drawn as soft fabric
+(`src/view/netCloth.js`): it billows and flutters in the airflow, swings
+about behind, and crumples in a heap when dropped. The course's height, loop size and number of circuits
+are `COURSE` in `src/sim/net.js`; the drawing is in `src/view/netView.js`.
+
+## Links
+
+The address shows what you're flying, so it can be bookmarked or shared:
+`?field=waterbeach&plane=multiplex-easystar&challenge=net&level=hard` opens
+Barrack Field with the EasyStar set up for the insect net tow on hard. It
+follows along as you change the plane, the challenge or its difficulty
+(`&minutes=` too for the balloon burst's time limit). `plane` is the
+aircraft's id (`src/aircraft/index.js`), `challenge` one of `hoops`,
+`balloons`, `limbo`, `pylons`, `streamers`, `spot` (spot landing) or `net`, and `level`
+`easy`, `normal` or `hard`; anything not recognised falls back to the
+default. A multiplayer invite (`room=`) can be added to the same link.
 
 ## Flying fields
 
@@ -222,7 +416,7 @@ be assigned to *reset* and *change camera*. Settings are saved in the browser.
 
 Keyboard fallback: arrows = aileron/elevator, A/D = rudder, W/S = throttle,
 Hand launch: before throttling up, aileron or rudder turns you round and elevator walks you forward or back, to aim clear of trees.
-R = reset, X = save start position, C = camera, G = flight assist, P = pause, H = HUD, M = mute, Esc = menu.
+R = reset, X = save start position, C = camera, G = flight assist, B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
 
 *Start* (Menu → Flying) is *On the runway* (the field's own take-off spot), *In the air* (30 m up) or *Saved position* (greyed out until there is one): press X wherever you are, on the ground and stopped, in the air (height, heading and speed), or with a hand-launch model in your hand after walking and turning, and you start there from then on. One saved position per field, kept in this browser.
 
@@ -302,6 +496,30 @@ fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
 
+A hard touchdown or a glancing blow against a solid obstacle can leave
+the aircraft flyable with damage. The HUD identifies the affected side.
+A bent main wheel toes in and adds drag during rollout. A damaged wing
+loses lift, gains drag and has less aileron or elevon travel. The model
+uses the worst impact on each part, starting at 65% of its breakage
+speed measured perpendicular to the surface. This threshold and the
+handling changes are estimates. Tuning keeps the damage. Reset (R)
+repairs the aircraft.
+
+At touchdown each wheel spins up under load. A drifting wheel shares
+grip between spinning up and resisting sideways motion. Wheels keep
+spinning through a bounce and slow down in the air. The gear absorbs
+more energy on fast compression. Wheel inertia, bearing drag and tyre
+damping are estimates. A fast touchdown can still pitch a taildragger
+up and lift it back into the air.
+
+The ground effect calculation accounts for wing bank and the area of each
+attached panel. Wing airflow takes time to separate and reattach during
+quick pitch changes. The player model also shows each wing bending with
+its load. Partial wing damage leaves a lasting bend in the outer wing, most
+visible in chase view. Negative overload bends the tip downwards. The control surface and wingtip lights
+follow the bend. Reset straightens the wing again. This is a visual
+approximation. Collision geometry stays rigid.
+
 The E-flite numbers (`src/aircraft/se5a.js`) follow E-flite's published specs:
 899 mm span, 716 mm length, 1303 g with a 4S 2200 mAh pack, 3513-1100Kv motor
 with a 10x5 prop, and the CG at 72 mm behind the top-wing leading edge. Wing
@@ -316,17 +534,55 @@ limits). Switch with G or an assigned transmitter switch.
 npm test           # flight-model checks: stability, trim, stall, controls, takeoff, crash
 ```
 
+## Neural-network pilots
+
+`ml/` trains small neural networks to fly the models, on the same flight
+model the game runs (under Node, no browser): hold a heading, height and
+speed, fly through waypoints, or recover from an upset. Training uses
+Evolution Strategies across every CPU core.
+
+```bash
+npm run train -- --aircraft hobbyzone-aeroscout --task hold --gens 150
+npm run train:eval -- --policy ml/runs/hold-hobbyzone-aeroscout/best.json
+```
+
+See [ml/README.md](ml/README.md) for the tasks, rewards, observations and options.
+
+**AI flyers.** *Menu → Flying → AI flyers* puts up to six aeroplanes in the
+sky with you, each flown by small trained networks (`src/ml/aiFlyers.js`,
+`src/ml/aiPilot.js`). A model with its take-off and landing skills flies a
+club day: taxi out (or carried out), take off into wind, circuits on the far
+side of the strip from the pilots with the odd aerobatic manoeuvre, land,
+back to the pits, and again; one on the runway at a time, and they hold or
+go around if you're on it. In more than a light wind they take off and land
+straight into it, across the field if need be, on a strip checked clear of
+trees and fences. Others wander over the field at 40–70 m. They are drawn
+like other players (label, off-screen marker, shadow) and you can collide
+with them; after a crash one is back a few seconds later. Only you see
+them. Pick *A mix*, *Same as mine* or one model; only models with a policy
+in `src/ml/policies/` are offered. To add or update a skill, train it and
+copy it into the game:
+
+```bash
+npm run train -- --aircraft buschtrottel-shockcub --task hold --gens 100
+node ml/export-policy.js ml/runs/hold-buschtrottel-shockcub/best.json
+npm run train -- --aircraft buschtrottel-shockcub --task land --gens 200 --init src/ml/policies/buschtrottel-shockcub.json
+node ml/export-policy.js ml/runs/land-buschtrottel-shockcub/best.json
+```
+
 ## Project layout
 
 ```
 src/sim/       physics (no rendering): aero.js, aircraft.js, obstacles.js, terrain.js, wind.js
-src/aircraft/  aircraft registry (index.js), settings and 3D model files (models/), flight-model builders, the propeller
+src/aircraft/  aircraft registry (index.js, defs.js), settings and 3D model files (models/), flight-model builders, the propeller
+src/ml/        neural-network pilot: the network and what it sees (shared with the trainer)
+ml/            training harness for neural-network pilots (Node only, see ml/README.md)
 src/world/     sky, terrain, runway, trees, windsock
 src/view/      camera rig (LOS / FPV / chase)
 src/input/     transmitter (Gamepad API) + keyboard, expo & rates
 src/ui/        OSD/HUD, settings panel
 src/game/      challenges: hoops, balloons, limbo, pylon race, streamer cutting, spot landing
-src/audio/     synthesised motor and prop sound
+src/audio/     synthesised motor, prop, servo, wheel and airflow sounds
 tests/         vitest flight-model tests
 ```
 
@@ -344,9 +600,17 @@ can be read and edited on GitHub:
 | `ft-mini-f22.json` | Flite Test Mighty Mini F-22 |
 | `hobbyzone-aeroscout.json` | HobbyZone AeroScout S 2 1.1m |
 | `multiplex-easystar.json` | Multiplex EasyStar |
+| `arrows-viper-50.json` | Arrows Viper 50mm EDF |
+| `arrows-hawk-50.json` | Arrows BAE Hawk 50mm EDF |
+| `arrows-t33-50.json` | Arrows T-33 50mm EDF |
+| `arrows-avanti-50.json` | Arrows Avanti 50mm EDF |
+| `arrows-l39-50.json` | Arrows L-39 Albatros 50mm EDF |
+| `eflite-habu-ss-50.json` | E-flite Habu SS 50mm EDF |
+| `fms-futura-64.json` | FMS Futura 64mm EDF |
+| `kestrel-3d.json` | Kestrel 3D 900 |
 
 Each has `builder` (the code that turns the settings into a flight model and
-3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout` or `easystar`), `id`, `name`, `summary`, `notes`
+3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf` or `kestrel`), `id`, `name`, `summary`, `notes`
 (explanations, ignored by the code), the builder's settings, `model` (its 3D
 model file, below) and `tuning`.
 Units are metres, kilograms, newtons and seconds; angles are in degrees
@@ -359,7 +623,7 @@ colours, prop or mass) is a new aircraft in the list.
 
 ## 3D models (Blender)
 
-Each aircraft's 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
+The Kestrel is generated by `src/aircraft/kestrelModel.js` using the same named hinges and part groups. For the other aircraft the 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
 named by `"model"` in its JSON file. It is only the look: how it flies comes
 from the JSON settings. The files load with the flying field at start-up,
 before *Fly* can be pressed. The propeller is the one thing drawn in code

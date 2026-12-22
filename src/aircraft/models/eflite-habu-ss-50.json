@@ -1,0 +1,15 @@
+{
+  "builder": "edf",
+  "id": "eflite-habu-ss-50",
+  "name": "E-flite Habu SS 50mm EDF",
+  "summary": "Compact sport jet, 700 mm span. 12-blade 50 mm fan, 3S 1300 mAh, 577 g. Fixed gear. Start with this one for slower approaches.",
+  "notes": "EFL02350. Manufacturer dimensions, fan and loaded weight. Estimated wing planform, loads and performance.",
+  "span": 0.7, "length": 0.775, "mass": 0.577,
+  "root": 0.224, "tip": 0.102, "sweepBack": 0.095, "dihedralDeg": 5,
+  "incidenceDeg": 1.25, "tailIncidenceDeg": -0.95,
+  "throwsDeg": { "roll": 18, "pitch": 16, "yaw": 24 },
+  "fan": { "escAmps": 30, "kv": 4900, "diameter": 0.05, "blades": 12, "rpm": 43500, "thrust": 5.3, "jetSpeed": 64, "spool": 0.16 },
+  "battery": { "cells": 3, "capacity": 1300, "maxCurrent": 29, "internalResistance": 0.038 },
+  "cruiseThrottle": 0.58, "dragArea": 0.0037,
+  "colors": ["#f6f6f2", "#ff5700", "#353944"]
+}

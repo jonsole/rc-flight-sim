@@ -1,4 +1,5 @@
 // Synthesised electric motor + propeller sound (no audio files needed).
+import { airframeSound } from './airframe.js';
 import { propOrders } from './propTones.js';
 import { playImpact } from './impacts.js';
 export class EngineSound {
@@ -110,6 +111,7 @@ export class EngineSound {
     this.noise.start();
     this.am.start();
     this.wind.start(0, 0.7);
+    this.airframe = airframeSound(ctx, this.master, this.wind);
   }
 
   /**
@@ -131,6 +133,7 @@ export class EngineSound {
       const towards = ((listener.x - p.x) * v.x + (listener.y - p.y) * v.y + (listener.z - p.z) * v.z) / listenerDistance;
       dop = Math.min(1.5, Math.max(0.7, 343 / (343 - towards)));
     }
+    this.airframe(aircraft, dop, fpv, listenerDistance, t);
     const rpm = aircraft.propBroken ? 0 : aircraft.rpm;
     const m = aircraft.def.motor;
     // The prop's tones (src/audio/propTones.js): its own, measured, if it has

@@ -89,9 +89,11 @@ export class LowCloud {
   /** How far into the cloud a point is (0 clear .. 1 inside). */
   inside(p) {
     if (this.amount <= 0) return 0;
-    const inBand = smooth(this.base - 10, this.base + 10, p.y) * (1 - smooth(this.top - 12, this.top + 6, p.y));
-    if (inBand <= 0) return 0;
     const c = this.coverAt(p.x, p.z);
+    // Match the lumpy boundaries in vfDensity, including the wispy edges.
+    const lump = (c - 0.5) * 14;
+    const inBand = smooth(this.base - lump - 10, this.base - lump + 10, p.y)
+      * (1 - smooth(this.top + lump - 12, this.top + lump + 6, p.y));
     return inBand * c * c; // (thin towards its edges, as drawn)
   }
 

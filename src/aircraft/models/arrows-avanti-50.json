@@ -1,0 +1,19 @@
+{
+  "builder": "edf",
+  "id": "arrows-avanti-50",
+  "name": "Arrows Avanti 50mm EDF",
+  "summary": "Swept sport jet with a high tailplane. 640 mm span, 460 g estimated on 3S 1300 mAh. 4S 1400 mAh preset in Tuning. Full throttle hand launch, ailerons and elevator only. Belly land power off.",
+  "notes": "Arrows Hobby Avanti with Vector. CG at midpoint of published range. Estimated trim, throws and fan performance.",
+  "span": 0.64, "length": 0.75, "mass": 0.46,
+  "root": 0.196, "tip": 0.082125, "sweepBack": 0.096, "dihedralDeg": 3,
+  "cg": 0.08, "rudder": false,
+  "tailHeight": 0.077,
+  "handLaunch": { "height": 1.65, "speed": 11, "pitchDeg": 14, "throttle": 0.78 },
+  "incidenceDeg": 1.1, "tailIncidenceDeg": -1.45,
+  "throwsDeg": { "roll": 18, "pitch": 15 },
+  "fan": { "escAmps": 30, "kv": 4500, "diameter": 0.05, "blades": 11, "rpm": 41200, "thrust": 4.65, "jetSpeed": 63, "spool": 0.17 },
+  "batteryPresets": [{ "cells": 4, "capacity": 1400 }],
+  "battery": { "cells": 3, "capacity": 1300, "maxCurrent": 26, "internalResistance": 0.038 },
+  "cruiseThrottle": 0.54, "dragArea": 0.0027,
+  "colors": ["#f7f6f5", "#e32335", "#24252f"]
+}

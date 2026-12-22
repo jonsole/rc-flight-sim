@@ -453,26 +453,7 @@ export class Balloons {
           continue;
         }
       }
-      if (!live) continue;
-      if (ballTouches(ctx.shape, toBody(ctx.pose, b.pos, _b), this.radius, ctx.sweep)) {
-        this.#pop(b, ctx);
-        continue;
-      }
-      // Clipped the string?
-      if (!b.free) {
-        toBody(ctx.pose, b.peg, _A);
-        toBody(ctx.pose, top, _B);
-        const t = segmentTouches(ctx.shape, _A, _B, ctx.sweep);
-        if (t >= 0) {
-          b.cut(t);
-          b.line.visible = false;
-          b.strings = [new StringLine(b.trail), new StringLine(b.stub)];
-          for (const s of b.strings) this.group.add(s.line);
-          if (this.state === 'ready') this.state = 'running';
-          ctx.sfx('tick');
-          ctx.say('Cut the string: it\'s getting away!');
-        }
-      }
+      if (live) this.#hit(b, ctx, true);
     }
     // Shreds of rubber falling.
     for (const s of this.bits) {
@@ -499,13 +480,55 @@ export class Balloons {
     if (this.state === 'ready' && !ctx.ac.held && !ctx.ac.onGround && ctx.ac.velocity.length() > 3) this.state = 'running';
   }
 
-  #pop(b, ctx) {
+  /**
+   * Did the aeroplane in `ctx` pop balloon `b` or clip its string? `mine`:
+   * yours (it counts, and you hear it); else someone else's (an AI flyer).
+   * Returns true on a pop.
+   */
+  #hit(b, ctx, mine) {
+    if (b.popped || b.gone) return false;
+    if (ballTouches(ctx.shape, toBody(ctx.pose, b.pos, _b), this.radius, ctx.sweep)) {
+      this.#pop(b, ctx, mine);
+      return true;
+    }
+    // Clipped the string?
+    if (!b.free) {
+      toBody(ctx.pose, b.peg, _A);
+      toBody(ctx.pose, b.knot(_c), _B);
+      const t = segmentTouches(ctx.shape, _A, _B, ctx.sweep);
+      if (t >= 0) {
+        b.cut(t);
+        b.line.visible = false;
+        b.strings = [new StringLine(b.trail), new StringLine(b.stub)];
+        for (const s of b.strings) this.group.add(s.line);
+        if (mine) {
+          if (this.state === 'ready') this.state = 'running';
+          ctx.sfx('tick');
+          ctx.say('Cut the string: it\'s getting away!');
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Someone else's aeroplane (an AI flyer: ctx as for update) among the
+   * balloons: it pops them too, for itself. Returns how many it popped.
+   */
+  touch(ctx) {
+    if (this.state === 'done' || ctx.ac.crashed) return 0;
+    let n = 0;
+    for (const b of this.balloons) if (this.#hit(b, ctx, false)) n++;
+    return n;
+  }
+
+  #pop(b, ctx, mine = true) {
     b.popped = true;
     b.mesh.visible = false;
     b.line.visible = false;
-    this.burst++;
-    if (this.state === 'ready') this.state = 'running';
-    ctx.sfx('pop');
+    if (mine) this.burst++;
+    if (mine && this.state === 'ready') this.state = 'running';
+    if (mine) ctx.sfx('pop');
     for (let i = 0; i < 9; i++) {
       const m = new Mesh(new PlaneGeometry(0.12, 0.08), new MeshBasicMaterial({ color: b.mesh.material.color, side: DoubleSide }));
       m.userData.mover = true;
@@ -515,7 +538,7 @@ export class Balloons {
       this.bits.push({ m, v, spin: 5 + Math.random() * 10, life: 6 });
     }
     this.#replace(b);
-    ctx.say(`Pop! ${this.burst}`);
+    if (mine) ctx.say(`Pop! ${this.burst}`);
   }
 
   status() {
@@ -1099,6 +1122,27 @@ export class Streamers {
       this.state = 'done';
       ctx.sfx('finish');
     }
+  }
+
+  /**
+   * Someone else's aeroplane (an AI flyer: ctx as for update) cutting the
+   * streamers too: it can hit a streamer plane (and crash) like you. Returns
+   * how many cuts it made.
+   */
+  touch(ctx) {
+    if (this.state === 'done' || ctx.ac.crashed) return 0;
+    let n = 0;
+    for (const d of this.drones) {
+      if (!d.down && d.pose.p.distanceTo(ctx.pose.p) < 0.3 * (d.span + ctx.span)) {
+        d.down = { spin: 6 };
+        ctx.ac.crash('Collided with a streamer plane');
+        return n;
+      }
+      for (const r of d.ribbons) if (this.tryCut(r, ctx)) n++;
+    }
+    if (n) this.helped = true; // (your time isn't all yours, then)
+    if (this.drones.every((d) => d.out)) this.state = 'done';
+    return n;
   }
 
   /** Cut a ribbon if the aeroplane touches it this frame; the rest falls. Returns true on a cut. */

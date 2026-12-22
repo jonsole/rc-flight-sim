@@ -88,7 +88,7 @@ const bladeFactor = (b) => (b / 2) ** 0.75;
 function calibrate(d) {
   const m = d.motor;
   const b = d.battery;
-  if (!m.prop || !m.kv || !m.maxRpm) return null;
+  if ((!m.prop && !m.edf) || !m.kv || !m.maxRpm) return null;
   const n0 = m.maxRpm / 60;
   const v0 = b.cells * VCELL;
   const emf0 = (60 * n0) / m.kv;
@@ -96,7 +96,7 @@ function calibrate(d) {
   const kt0 = 60 / (2 * Math.PI * m.kv);
   const q0 = kt0 * (b.maxCurrent - (m.noLoadCurrent ?? 0));
   return {
-    prop: { ...m.prop }, kv: m.kv, rMotor, cells: b.cells, capacity: b.capacity, cellR: b.internalResistance / b.cells,
+    prop: m.prop, kv: m.kv, rMotor, cells: b.cells, capacity: b.capacity, cellR: b.internalResistance / b.cells,
     n0, q0, kq0: q0 / (n0 * n0), thrust0: m.staticThrust, pitchSpeed0: m.pitchSpeed, discArea0: m.discArea,
     torque0: m.staticThrust * m.torqueFactor, noLoad: m.noLoadCurrent ?? 0,
   };
@@ -106,11 +106,13 @@ function calibrate(d) {
 function solvePower(d, ref, pw) {
   const m = d.motor;
   const p = pw.prop;
-  const pd = p.pitchIn / p.diameterIn;
-  const pd0 = ref.prop.pitchIn / ref.prop.diameterIn;
-  const dr = p.diameterIn / ref.prop.diameterIn;
-  const bf = bladeFactor(p.blades) / bladeFactor(ref.prop.blades);
-  const kq = ref.kq0 * bf * (pd / pd0) ** 1.3 * dr ** 5;
+  // A fixed EDF rotor follows the fan affinity laws. At unchanged
+  // geometry, torque and static thrust scale with RPM² and exit speed
+  // with RPM. Only exposed props have user-adjustable geometry.
+  const dr = p ? p.diameterIn / ref.prop.diameterIn : 1;
+  const pitchRatio = p ? p.pitchIn / ref.prop.pitchIn : 1;
+  const bf = p ? bladeFactor(p.blades) / bladeFactor(ref.prop.blades) : 1;
+  const kq = ref.kq0 * bf * (pitchRatio / dr) ** 1.3 * dr ** 5;
   const kt = 60 / (2 * Math.PI * pw.kv);
   const v = pw.cells * VCELL;
   const rTot = pw.rMotor + pw.cellR * pw.cells;
@@ -125,11 +127,11 @@ function solvePower(d, ref, pw) {
   }
   const n = lo;
   const r = n / ref.n0;
-  m.prop = { ...p };
+  if (p) m.prop = p;
   m.kv = pw.kv;
   m.maxRpm = n * 60;
-  m.staticThrust = ref.thrust0 * bf ** 0.85 * (pd / pd0) ** 0.6 * r * r * dr ** 4;
-  m.pitchSpeed = ref.pitchSpeed0 * (p.pitchIn / ref.prop.pitchIn) * r;
+  m.staticThrust = ref.thrust0 * bf ** 0.85 * (pitchRatio / dr) ** 0.6 * r * r * dr ** 4;
+  m.pitchSpeed = ref.pitchSpeed0 * pitchRatio * r;
   if (ref.discArea0) m.discArea = ref.discArea0 * dr * dr;
   // The prop-strike points sit at the tips: a bigger prop reaches lower.
   if (dr !== 1) {
@@ -194,11 +196,11 @@ export const TUNABLES = [
   { group: 'Motor', key: 'rightThrust', label: 'Right-thrust', unit: '°', min: -5, max: 8, step: 0.5,
     get: (d) => (d.motor.rightThrust ?? 0) / deg, set: (d, v) => (d.motor.rightThrust = v * deg) },
   { group: 'Propeller', key: 'propDiameter', label: 'Diameter', unit: 'in', min: 0.6, max: 1.5, rel: true, step: 0.5, power: true,
-    get: (d) => calibrate(d)?.prop.diameterIn ?? null },
+    get: (d) => calibrate(d)?.prop?.diameterIn ?? null },
   { group: 'Propeller', key: 'propPitch', label: 'Pitch', unit: 'in', min: 0.5, max: 2, rel: true, step: 0.5, power: true,
-    get: (d) => calibrate(d)?.prop.pitchIn ?? null },
+    get: (d) => calibrate(d)?.prop?.pitchIn ?? null },
   { group: 'Propeller', key: 'propBlades', label: 'Blades', unit: '', min: 2, max: 6, step: 1, power: true,
-    get: (d) => calibrate(d)?.prop.blades ?? null },
+    get: (d) => calibrate(d)?.prop?.blades ?? null },
   // Blade tips: only the look and the sound (square tips are much noisier).
   { group: 'Propeller', key: 'propTips', label: 'Blade tips', unit: '', min: 0, max: 1, step: 1,
     choices: { 0: 'Tapered', 1: 'Square (bullnose)' },
@@ -247,6 +249,12 @@ export const TUNABLES = [
     get: (d) => degOrNull(throwOf(d, 'roll')), set: (d, v) => scaleThrow(d, 'roll', v) },
   { group: 'Controls', key: 'elevator', label: 'Elevator throw', unit: '°', min: 0, max: 40, step: 0.5,
     get: (d) => degOrNull(throwOf(d, 'pitch')), set: (d, v) => scaleThrow(d, 'pitch', v) },
+  { group: 'Controls', key: 'pitchExpo', label: 'Extra elevator expo', unit: '%', min: 0, max: 85, step: 1,
+    get: (d) => (d.pitchExpo ?? 0) * 100, set: (d, v) => (d.pitchExpo = v / 100),
+    note: () => 'Softens pitch near centre after transmitter expo. Full travel stays available. Inactive in SAFE.' },
+  { group: 'Controls', key: 'powerPitchMix', label: 'Throttle to elevator', unit: '%', min: -25, max: 25, step: 1,
+    get: (d) => (d.powerPitchMix ?? 0) * 100, set: (d, v) => (d.powerPitchMix = v / 100),
+    note: (d) => `Above ${Math.round((d.cruiseThrottle ?? 0.5) * 100)}% throttle, gradually add elevator up to this amount at full power. Negative values reduce pull-up. Inactive in SAFE.` },
   { group: 'Controls', key: 'rudder', label: 'Rudder throw', unit: '°', min: 0, max: 45, step: 0.5,
     get: (d) => degOrNull(throwOf(d, 'yaw')), set: (d, v) => scaleThrow(d, 'yaw', v) },
   { group: 'Stability', key: 'dihedral', label: 'Effective dihedral', unit: '°', min: -5, max: 15, step: 0.5,
@@ -257,10 +265,15 @@ export const TUNABLES = [
 export function tunablesFor(def) {
   return TUNABLES.filter((t) => !t.hidden).map((t) => {
     const dflt = t.get(def);
+    if (def.motor.edf && t.key === 'torque') return null;
+    if (def.motor.edf && t.key === 'pitchSpeed') t = { ...t, label: 'Fan exit speed' };
     if (dflt == null) return null;
     // `rel` ranges are multiples of the default; `around` ranges are either
     // side of it.
     const [min, max] = t.rel ? [t.min * dflt, t.max * dflt] : t.around ? [dflt + t.min, dflt + t.max] : [t.min, t.max];
+    // Anchor the range input to whole 50 mAh increments so 1300,
+    // 1500, 2200 etc. are selectable without browser rounding.
+    if (t.key === 'capacity') return { ...t, dflt, min: Math.ceil(min / t.step) * t.step, max };
     return { ...t, dflt, min, max };
   }).filter(Boolean);
 }
@@ -298,11 +311,13 @@ export function tunedDef(def, values) {
   d.battery = { ...def.battery };
   d.parasite = { ...def.parasite };
   d.inertia = [...def.inertia];
-  for (const t of TUNABLES) if (!t.power && values[t.key] != null) t.set(d, Number(values[t.key]));
-  const powerKeys = Object.keys(POWER).filter((k) => values[k] != null);
+  // Imported settings can come from a propeller aircraft.
+  const applies = (key) => values[key] != null && !(d.motor.edf && key.startsWith('prop'));
+  for (const t of TUNABLES) if (!t.power && applies(t.key)) t.set(d, Number(values[t.key]));
+  const powerKeys = Object.keys(POWER).filter(applies);
   const ref = powerKeys.length ? calibrate(d) : null;
   if (ref) {
-    const pw = { prop: { ...ref.prop }, kv: ref.kv, rMotor: ref.rMotor, cells: ref.cells, capacity: ref.capacity, cellR: ref.cellR };
+    const pw = { prop: ref.prop && { ...ref.prop }, kv: ref.kv, rMotor: ref.rMotor, cells: ref.cells, capacity: ref.capacity, cellR: ref.cellR };
     for (const k of powerKeys) POWER[k](pw, Number(values[k]));
     solvePower(d, ref, pw);
   }

@@ -7,7 +7,7 @@
 // Shapes are unit sized: crowns fit a radius-1 sphere at the origin;
 // conifers stand on y = 0 with radius 1 at the base and height 1; trunks
 // rise from y = 0 to 1. Colours are per vertex (shading), tinted per tree.
-import { IcosahedronGeometry, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Vector3, CatmullRomCurve3, TubeGeometry } from 'three';
+import { ShaderChunk, IcosahedronGeometry, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Vector3, CatmullRomCurve3, TubeGeometry } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, noise3, crownClumps, lumpScale } from '../sim/treeShapes.js';
 
@@ -195,7 +195,8 @@ export function trunk(seed, detailed = false, tp = {}) {
   const R = detailed ? 2 : 1;
   const tube = (pts, r0, r1, radial, segs) => taperedTube(pts, r0, detailed ? Math.max(r1 * 0.5, 0.001) : r1, radial * R - (detailed ? 2 : 0), segs * R, detailed);
   const rnd = rng(seed);
-  const lean = (rnd() - 0.5) * 0.02;
+  // The first value of this generator is nearly zero for small seeds.
+  const lean = (noise3(seed * 0.37, 1.1, 0.7) - 0.5) * 0.026;
   const top = tp.top ?? 0.56;
   const parts = [
     tube([
@@ -209,6 +210,16 @@ export function trunk(seed, detailed = false, tp = {}) {
       ? new CylinderGeometry(0.022, 0.036, 0.04, 14, 2, true).translate(0, 0.02, 0).deleteAttribute('uv')
       : ni(new CylinderGeometry(0.022, 0.034, 0.03, 7, 1, true).translate(0, 0.015, 0)),
   ];
+  // Buttresses run down into the ground. Keep the same angular
+  // pattern at both distances without adding extra meshes.
+  const base = parts[1].attributes.position;
+  for (let i = 0; i < base.count; i++) {
+    const angle = Math.atan2(base.getZ(i), base.getX(i));
+    const foot = Math.max(0, 1 - base.getY(i) / 0.04);
+    const ridge = Math.max(0, Math.sin(angle * 5 + seed) + 0.35 * Math.cos(angle * 3));
+    const k = 1 + foot * foot * (ridge * 0.65 - 0.08);
+    base.setXYZ(i, base.getX(i) * k, base.getY(i), base.getZ(i) * k);
+  }
   const limbs = tp.limbs ? tp.limbs[0] + Math.floor(rnd() * (tp.limbs[1] - tp.limbs[0] + 1)) : 5 + Math.floor(rnd() * 2);
   const pick = (range, a, b) => (range ? range[0] + rnd() * (range[1] - range[0]) : a + rnd() * b);
   for (let i = 0; i < limbs; i++) {
@@ -219,6 +230,10 @@ export function trunk(seed, detailed = false, tp = {}) {
     const dir = new Vector3(Math.cos(az) * Math.cos(up), Math.sin(up), Math.sin(az) * Math.cos(up));
     const start = new Vector3(lean * (y0 / top), y0, 0);
     const mid = start.clone().addScaledVector(dir, len * 0.5);
+    // Stronger elbows in old spreading trees than in slender leaders.
+    const elbow = len * (tp.barkRelief === 1 ? 0.15 : 0.055) * Math.sin(seed + i * 2.4);
+    mid.x -= Math.sin(az) * elbow;
+    mid.z += Math.cos(az) * elbow;
     mid.y += len * 0.04;
     const end = start.clone().addScaledVector(dir, len);
     end.y += len * 0.15; // curving upwards
@@ -233,12 +248,16 @@ export function trunk(seed, detailed = false, tp = {}) {
       // Close up: another side branch, further out, the other way.
       const az3 = az - (az2 - az) * 0.8;
       const d3 = new Vector3(Math.cos(az3) * 0.75, 0.65, Math.sin(az3) * 0.75).normalize();
-      const s3 = start.clone().lerp(end, 0.75);
+      const s3 = new CatmullRomCurve3([start, mid, end]).getPoint(0.75);
       parts.push(tube([s3, s3.clone().addScaledVector(d3, len * 0.25), s3.clone().addScaledVector(d3, len * 0.45).add(new Vector3(0, len * 0.05, 0))], r0 * 0.4, 0.0018, 4, 3));
     }
   }
   const geo = mergeGeometries(parts);
   geo.computeVertexNormals();
+  if (detailed) {
+    const relief = new Float32Array(geo.attributes.position.count).fill(tp.barkRelief ?? 0.65);
+    geo.setAttribute('aBark', new Float32BufferAttribute(relief, 1));
+  }
   return shade(geo, (pos) => {
     // Darker at the foot and in the crown's shade, a little mottled.
     const k = (0.7 + 0.5 * Math.min(1, pos.y / 0.3)) * (pos.y > 0.4 ? 0.8 : 1) * (0.9 + 0.2 * noise3(pos.x * 90, pos.y * 40, pos.z * 90));
@@ -264,6 +283,26 @@ export function coniferTrunk() {
     const k = 0.75 + 0.4 * Math.min(1, pos.y / 0.2);
     return [k, k * 0.95, k * 0.9];
   });
+}
+
+// Add light transmitted through backlit foliage after cloud and terrain
+// shadows attenuate the directional light. Distant cards also contain bark.
+export function leafLighting(shadow = 1) {
+  return ShaderChunk.lights_fragment_begin
+    .replace('directionalLightShadow.shadowIntensity,',
+      `directionalLightShadow.shadowIntensity * ${shadow.toFixed(2)},`)
+    .replace(/(getDirectionalLightInfo\([\s\S]*?)(RE_Direct\()/, `$1
+      #ifdef IMPOSTOR
+        if (leaf)
+      #endif
+      {
+        float facing = max(dot(-geometryViewDir, directLight.direction), 0.0);
+        float back = max(-dot(geometryNormal, directLight.direction), 0.0);
+        float through = back * (0.08 + 0.38 * pow(facing, 4.0));
+        reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
+          * vec3(1.15, 1.04, 0.65) * through;
+      }
+      $2`);
 }
 
 /**
@@ -330,6 +369,13 @@ export function addLeafShading(material) {
           float m = cNoise(wp.xz * 0.45 + wp.y * 0.6) * 0.6 + cNoise(wp.xz * 1.7 - wp.y * 1.3) * 0.4;
           diffuseColor.rgb *= mix(vec3(0.84, 0.86, 0.86), vec3(1.12, 1.12, 0.96), m);
           #endif
+          // Pull vivid greens towards olive and blue-green. Use the green
+          // fraction to leave brown bark and autumn colours alone.
+          vec3 albedo = diffuseColor.rgb;
+          float green = smoothstep(0.0, 0.36, (albedo.g - max(albedo.r, albedo.b)) / max(albedo.g, 0.001));
+          float value = dot(albedo, vec3(0.3, 0.55, 0.15));
+          vec3 foliage = mix(albedo, vec3(value), 0.37) * vec3(0.88, 0.73, 0.93);
+          diffuseColor.rgb = mix(albedo, foliage, green);
           #ifndef CONIFER
           float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
           // Each tree turns its own colour in autumn (by where it stands),

@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   // Graphics (src/world/quality.js); blank = chosen for the device on first run
   graphics: '',          // 'low' | 'medium' | 'high'
   viewDistance: '',      // metres as a string, '0' = unlimited
+  grassDistance: 'auto', // follows graphics quality until overridden
   treeStyle: 'fluffy',
   sunGlare: true,
   startSpots: {},        // your saved start position per field (main.js savedSpot; X saves it)
@@ -36,18 +37,31 @@ export const DEFAULT_SETTINGS = {
   googleKey: '',         // your Google Maps Platform API key (stays in this browser)
   // Environment
   windSpeed: 3,
+  windArrows: false,
+  windArrowDensity: 'normal',
+  windArrowRange: 'local',
+  thermalStrength: 0,
+  slopeLift: false,
   windDir: 270,
   turbulence: 0.3,
   timeOfDay: 14,         // hours, local solar time
   dayOfYear: 172,        // time of year (21 Jun): the sun, and the trees and grass
   cloudCover: 0.35,      // 0 clear .. 1 overcast
   godRays: true,
-  clouds3d: true,         // 3D clouds on High graphics (src/world/volclouds.js)         // sunbeams through gaps in the clouds
+  clouds3d: true,         // High graphics
+  clouds3dMedium: false,  // opt in separately on Medium
   cloudType: 'auto',     // src/world/clouds.js CLOUD_TYPES, or 'auto' (changing with the season and day)
   useClock: false,       // follow the computer's clock (time and date) instead
+  // AI flyers (src/ml/aiFlyers.js)
+  aiFlyers: '0',         // how many, '0'..'6'
+  aiAircraft: 'mix',     // 'mix' | 'same' (as yours) | an aircraft id
   // Misc
   volume: 0.6,
   showHud: true,
+  smoke: false,
+  propEffects: false,
+  wingOverstress: true,
+  showLoads: false,
   fullscreen: true,      // phones and tablets: full screen when you press Fly (src/ui/fullscreen.js)
   // Touch screens
   touchControls: 'auto', // 'auto' | 'on' | 'off'
@@ -81,4 +95,12 @@ export function saveSettings(s) {
   } catch {
     /* ignore */
   }
+}
+
+// Older profiles saved clouds3d=true even when Medium only drew the sheet.
+// Keep that preference for High without enabling the extra passes on Medium.
+export function cloudSettingKey(graphics) {
+  if (graphics === 'high') return 'clouds3d';
+  if (graphics === 'medium') return 'clouds3dMedium';
+  return null;
 }

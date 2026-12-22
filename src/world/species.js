@@ -53,13 +53,13 @@ export const WOOD = {
   // short zig-zag twigs.
   oak: {
     crown: { start: [-0.55, -0.2], bow: 0.02, crook: 0.3, thick: 1.35, sides: [2, 5], sideLen: [0.6, 1.0], sideUp: [-0.1, 0.35], sideCrook: 0.4, twigs: [2, 5], twigLen: [0.15, 0.3], twigUp: [0.0, 0.6] },
-    trunk: { top: 0.38, limbs: [3, 4], y0: [0.24, 0.36], up: [0.2, 0.55], len: [0.22, 0.34], limbR: 1.25 },
+    trunk: { barkRelief: 1, top: 0.38, limbs: [3, 4], y0: [0.24, 0.36], up: [0.2, 0.55], len: [0.22, 0.34], limbR: 1.25 },
   },
   // Silver birch: a slender leader to the top, many short limbs angled up
   // then drooping, long fine hanging twigs.
   birch: {
     crown: { leader: true, start: [-0.45, 0.55], bow: 0.05, crook: 0.05, thick: 0.55, sides: [3, 6], sideLen: [0.6, 1.1], sideUp: [0.35, 0.75], sideDroop: 0.35, sideCrook: 0.08, twigs: [3, 6], twigLen: [0.4, 0.7], twigUp: [-0.3, 0.2], twigDroop: 0.6, twigThick: 0.6, twigDark: 0.9 },
-    trunk: { top: 0.85, limbs: [6, 8], y0: [0.35, 0.75], up: [0.6, 0.95], len: [0.07, 0.13], limbR: 0.6 },
+    trunk: { barkRelief: -1, top: 0.85, limbs: [6, 8], y0: [0.35, 0.75], up: [0.6, 0.95], len: [0.07, 0.13], limbR: 0.6 },
   },
   // Ash: tall and straight, few steeply rising limbs, stout upturned twigs.
   ash: {
@@ -69,7 +69,7 @@ export const WOOD = {
   // Beech: limbs fanning up at about 45 degrees, fine twigs in flat sprays.
   beech: {
     crown: { start: [-0.4, 0.0], bow: 0.15, crook: 0.06, sides: [3, 5], sideUp: [0.3, 0.7], sideCrook: 0.1, twigs: [3, 5], twigLen: [0.2, 0.35], twigUp: [0.0, 0.3], twigThick: 0.8 },
-    trunk: { top: 0.5, limbs: [5, 6], y0: [0.3, 0.45], up: [0.6, 0.9], len: [0.17, 0.25] },
+    trunk: { barkRelief: 0.18, top: 0.5, limbs: [5, 6], y0: [0.3, 0.45], up: [0.6, 0.9], len: [0.17, 0.25] },
   },
   // Horse chestnut: sturdy, rising limbs, twigs sweeping up at the tips.
   horseChestnut: {

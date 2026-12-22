@@ -1,5 +1,6 @@
 // Settings / setup panel (plain DOM).
 import { canFullscreen, isFullscreen, toggleFullscreen } from './fullscreen.js';
+import { cloudSettingKey } from './settings.js';
 import { CLOUD_TYPES } from '../world/clouds.js';
 import { CHANNELS, rawInput } from '../input/input.js';
 import { CAMERA_LABELS } from '../view/cameras.js';
@@ -7,11 +8,13 @@ import { AIRCRAFT, getAircraft } from '../aircraft/index.js';
 import { formatHours } from '../world/sun.js';
 import { formatDay } from '../world/seasons.js';
 import { listedLocations, LOCATION } from '../sim/location.js';
-import { QUALITY, DISTANCES } from '../world/quality.js';
+import { QUALITY, DISTANCES, GRASS_RANGES, grassRange, qualityPreset } from '../world/quality.js';
 import { googleSessions } from '../world/googleTiles.js';
 import { MODES, LEVELS, MINUTES, loadBest, bestKey } from '../game/challenges.js';
+import { netTunables, loadNetTuning, saveNetTuning } from '../sim/net.js';
 import { AircraftPreview } from './preview.js';
 import { tunablesFor, loadTuning, saveTuning, tunedDef, powerSummary } from '../sim/tuning.js';
+import { AI_AIRCRAFT } from '../ml/aiFlyers.js';
 
 const CH_LABEL = { roll: 'Aileron (roll)', pitch: 'Elevator (pitch)', yaw: 'Rudder (yaw)', throttle: 'Throttle' };
 
@@ -139,6 +142,13 @@ export class Panel {
             challenge === 'none' ? null : this.#pick('challengeLevel', LEVELS)),
           sub('Flight assist'),
           this.#pick('assist', { off: 'Off (manual)', as3x: 'AS3X (gyro stabilised)', safe: 'SAFE (self-levelling)' }),
+          sub('Aerobatics'),
+          this.#check('Aerobatic smoke (B)', 'smoke'),
+          this.#check('Extra propeller effects', 'propEffects'),
+          el('p', { class: 'hint' }, 'Adds gyroscopic reaction, P-factor and spiralling propwash. Try a powered climb in manual mode.'),
+          this.#check('Wing overstress damage', 'wingOverstress'),
+          this.#check('Show G and wing loads', 'showLoads'),
+          el('p', { class: 'hint' }, 'With the HUD on, PK shows peak flight G. Each wing turns amber at 80% load. With damage enabled, 100% is the bending limit and 150% breaks the wing. Limits are estimates.'),
           sub('Camera'),
           this.#pick('cameraMode', CAMERA_LABELS),
           sub('Start'),
@@ -150,6 +160,7 @@ export class Panel {
             return this.#pick('startMode', { runway: 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
           })(),
           el('p', { class: 'hint' }, this.opts.savedSpotText?.() ?? ''),
+          ...this.#aiRows(sub),
           sub('Volume'),
           this.#range('', 'volume', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`))),
     ];
@@ -210,6 +221,21 @@ export class Panel {
     ];
   }
 
+  /** AI flyers: how many, and which aircraft (only those with a trained policy). */
+  #aiRows(sub) {
+    if (!AI_AIRCRAFT.length) return [];
+    const kinds = { mix: AI_AIRCRAFT.length > 1 ? 'A mix' : getAircraft(AI_AIRCRAFT[0]).name };
+    if (AI_AIRCRAFT.includes(this.settings.aircraft) && AI_AIRCRAFT.length > 1) kinds.same = 'Same as mine';
+    if (AI_AIRCRAFT.length > 1) for (const id of AI_AIRCRAFT) kinds[id] = getAircraft(id).name;
+    if (!(this.settings.aiAircraft in kinds)) this.settings.aiAircraft = 'mix';
+    return [
+      sub('AI flyers'),
+      this.#pick('aiFlyers', Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((n) => [String(n), n ? String(n) : 'None']))),
+      ...(Number(this.settings.aiFlyers) ? [this.#pick('aiAircraft', kinds)] : []),
+      el('p', { class: 'hint' }, 'Aeroplanes flown by small neural networks trained in this simulator: circuits, landings and aerobatics (or just flying round) on the far side from you. Only you see them; you can collide with them.'),
+    ];
+  }
+
   /** Tuning: the flight settings of the model you're flying (src/sim/tuning.js), in collapsible groups. */
   tab_tune() {
     const entry = this.opts.aircraftEntry();
@@ -240,22 +266,24 @@ export class Panel {
       const b2 = this.root.querySelector('.body');
       if (b2) b2.scrollTop = top;
     };
-    const setValue = (t, v) => {
+    const setValue = (t, v, vals = values, save = commit) => {
       const nv = Math.min(t.max, Math.max(t.min, Math.round(v / t.step) * t.step));
-      if (Math.abs(nv - t.dflt) < t.step / 2) delete values[t.key];
-      else values[t.key] = Number(nv.toFixed(6));
-      commit();
+      if (Math.abs(nv - t.dflt) < t.step / 2) delete vals[t.key];
+      else vals[t.key] = Number(nv.toFixed(6));
+      save();
     };
     const tuned = tunedDef(entry.def, values);
 
-    const row = (t) => {
-      const v = values[t.key] ?? t.dflt;
-      const changed = values[t.key] != null;
+    // (A row for one setting, kept in `vals` and saved by `save`: the model's
+    // tuning, or the insect net's.)
+    const row = (t, vals = values, save = commit) => {
+      const v = vals[t.key] ?? t.dflt;
+      const changed = vals[t.key] != null;
       const show = el('span', { class: 'val' }, fmt(t, v));
       const note = t.note ? el('small', { class: 'tune-note' }, t.note(tuned, v)) : null;
       // A setting with named choices is a drop-down rather than a slider.
       if (t.choices) {
-        const sel = el('select', { class: 'tune-choice', onchange: (e) => setValue(t, Number(e.target.value)) },
+        const sel = el('select', { class: 'tune-choice', onchange: (e) => setValue(t, Number(e.target.value), vals, save) },
           Object.entries(t.choices).map(([k, label]) => el('option', { value: k, selected: Number(k) === Math.round(v) }, label)));
         return el('div', { class: changed ? 'tune-row tuned' : 'tune-row' },
           el('div', { class: 'tune-head' },
@@ -263,7 +291,7 @@ export class Panel {
             el('small', {}, `default ${fmt(t, t.dflt)}`),
             el('button', {
               class: 'tune-reset', title: `Back to ${fmt(t, t.dflt)}`, disabled: !changed,
-              onclick: () => { delete values[t.key]; commit(); },
+              onclick: () => { delete vals[t.key]; save(); },
             }, '↺')),
           el('div', { class: 'tune-ctl' }, sel));
       }
@@ -273,25 +301,66 @@ export class Panel {
           show.textContent = fmt(t, e.target.value);
           if (note) note.textContent = t.note(tuned, Number(e.target.value));
         },
-        onchange: (e) => setValue(t, Number(e.target.value)),
+        onchange: (e) => setValue(t, Number(e.target.value), vals, save),
       });
-      const btn = (label, d, title) => el('button', { class: 'tune-step', title, onclick: (e) => { e.preventDefault(); setValue(t, v + d * t.step); } }, label);
+      const btn = (label, d, title) => el('button', { class: 'tune-step', title, onclick: (e) => { e.preventDefault(); setValue(t, v + d * t.step, vals, save); } }, label);
       return el('div', { class: changed ? 'tune-row tuned' : 'tune-row' },
         el('div', { class: 'tune-head' },
           el('span', { class: 'tune-lbl' }, t.label),
           el('small', {}, `default ${fmt(t, t.dflt)}`),
           el('button', {
             class: 'tune-reset', title: `Back to ${fmt(t, t.dflt)}`, disabled: !changed,
-            onclick: () => { delete values[t.key]; commit(); },
+            onclick: () => { delete vals[t.key]; save(); },
           }, '↺')),
         el('div', { class: 'tune-ctl' }, btn('−', -1, 'Less'), input, btn('+', 1, 'More'), show),
         note);
+    };
+
+    // Store ordinary tuning values so manual changes, export and reset
+    // work exactly as they do with the sliders.
+    const batteryPicker = () => {
+      if (!entry.batteryPresets?.length) return null;
+      const stock = entry.def.battery;
+      const packs = [stock, ...entry.batteryPresets];
+      const active = packs.findIndex(p => p.cells === tuned.battery.cells && p.capacity === tuned.battery.capacity);
+      const select = el('select', {
+        class: 'tune-choice', 'aria-label': 'Battery preset',
+        onchange: e => {
+          const pack = packs[Number(e.target.value)];
+          if (!pack) return;
+          for (const key of ['cells', 'capacity']) {
+            if (pack[key] === stock[key]) delete values[key];
+            else values[key] = pack[key];
+          }
+          commit();
+        },
+      }, el('option', { value: -1, disabled: true, selected: active === -1 }, 'Custom'),
+      packs.map((p, i) => el('option', { value: i, selected: i === active },
+        `${p.cells}S · ${p.capacity} mAh${i === 0 ? ' (default)' : ''}`)));
+      return el('div', { class: 'tune-row' },
+        el('span', { class: 'tune-lbl' }, 'Battery preset'),
+        el('div', { class: 'tune-ctl' }, select));
     };
 
     // Summaries shown at the end of a group.
     const after = {
       Battery: () => {
         const p = powerSummary(tuned);
+        if (tuned.motor.edf) {
+          const { cells, capacity } = tuned.battery;
+          const weight = Math.round(tuned.mass * 1000);
+          const rpm = Math.round(p.rpm / 100) * 100;
+          const limit = tuned.motor.escAmps;
+          const warning = p.current > limit + 0.05
+            ? el('strong', { class: 'esc-warning' }, `Estimated current exceeds the stock ${limit} A ESC rating. `)
+            : null;
+          return el('p', { class: 'hint' },
+            `${cells}S · ${capacity} mAh · ${Math.round(p.batteryGrams)} g pack · ${weight} g all-up. ` +
+            `At full throttle, expect about ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
+            `${p.thrust.toFixed(1)} N static thrust and ${p.pitchSpeed.toFixed(1)} m/s fan exit speed. ` +
+            `About ${p.fullThrottleMinutes.toFixed(1)} min to 80% discharge. `,
+            warning, 'Simulation estimates only. Check the real motor, fan and ESC ratings before changing packs.');
+        }
         return el('p', { class: 'hint' }, `Full throttle on a fresh pack: ${Math.round(p.rpm / 100) * 100} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W; ${p.thrust.toFixed(1)} N static thrust, ${p.pitchSpeed.toFixed(1)} m/s pitch speed. Battery about ${Math.round(p.batteryGrams)} g (bigger packs add weight); about ${p.fullThrottleMinutes.toFixed(1)} min at full throttle.`);
       },
     };
@@ -305,11 +374,36 @@ export class Panel {
     const out = [
       el('p', { class: 'hint' }, `${entry.name}. Changes apply straight away, in flight too, and are saved in this browser for this model. Export them to send in and have them built in.`),
     ];
+    // The insect net, while that challenge is on: per model and difficulty.
+    if (this.settings.challenge === 'net') {
+      const level = LEVELS[this.settings.challengeLevel] ? this.settings.challengeLevel : 'normal';
+      const netVals = loadNetTuning(entry.id, level);
+      const saveNet = () => {
+        saveNetTuning(entry.id, level, netVals);
+        this.opts.onNetRetune?.();
+        const body = this.root.querySelector('.body');
+        const top = body?.scrollTop ?? 0;
+        this.render();
+        const b2 = this.root.querySelector('.body');
+        if (b2) b2.scrollTop = top;
+      };
+      const n = Object.keys(netVals).length;
+      const det = el('details', { class: 'tune-group', open: open.net !== false },
+        el('summary', {}, `Insect net (${LEVELS[level].toLowerCase()})`, n ? el('span', { class: 'tune-count' }, `${n} changed`) : null),
+        ...netTunables(entry.def, level).map((t) => row(t, netVals, saveNet)),
+        el('p', { class: 'hint' }, 'For the insect net tow challenge, on this model and difficulty. Changing the net starts the challenge again; best times only count with the standard net.'));
+      det.addEventListener('toggle', () => {
+        open.net = det.open;
+        saveOpen();
+      });
+      out.push(det);
+    }
     for (const g of groups) {
       const n = g.items.filter((t) => values[t.key] != null).length;
       const det = el('details', { class: 'tune-group', open: !!open[g.name] },
         el('summary', {}, g.name, n ? el('span', { class: 'tune-count' }, `${n} changed`) : null),
-        ...g.items.map(row),
+        g.name === 'Battery' ? batteryPicker() : null,
+        ...g.items.map((t) => row(t)), // (not map(row): its index and array would be taken as where to save)
         after[g.name]?.());
       det.addEventListener('toggle', () => {
         open[g.name] = det.open;
@@ -441,6 +535,11 @@ export class Panel {
   }
 
   tab_view() {
+    const rangeLabel = r => r.cut ? `${r.name} (${r.cut} m / ${r.rough} m)` : r.name;
+    const grassOptions = {
+      auto: `Auto · ${rangeLabel(grassRange(qualityPreset(this.settings)))}`,
+      ...Object.fromEntries(Object.entries(GRASS_RANGES).map(([key, r]) => [key, rangeLabel(r)])),
+    };
     const group = this.#groups('rcsim.viewOpen', { Screen: true });
     return [
       group('Screen',
@@ -463,10 +562,12 @@ export class Panel {
       group('Graphics',
       this.#select('Quality', 'graphics', Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name]))),
       this.#select('Scenery distance', 'viewDistance', DISTANCES),
+      this.#select('Grass detail distance', 'grassDistance', grassOptions),
+      el('p', { class: 'hint' }, 'Distances show short grass first, then rough grass and flowers. Changes apply immediately. Off keeps the grass texture.'),
       this.#select('Trees and bushes', 'treeStyle', { fluffy: 'Leafy', classic: 'Classic (solid)' }),
       this.#check('Leaves face the camera (off: face the screen, as before)', 'cardsFaceCamera'),
       this.#check('Sun glare', 'sunGlare'),
-      el('p', { class: 'hint' }, 'Lower these if the picture is jerky. Low draws simpler trees and fewer pixels; a shorter distance leaves out far trees and brings the haze in. Leafy trees lose their leaves in winter; classic ones are a little quicker to draw. Changing any of these reloads the simulator.')),
+      el('p', { class: 'hint' }, 'Lower these if the picture is jerky. Low draws simpler trees and fewer pixels; a shorter distance leaves out far trees and brings the haze in. Leafy trees lose their leaves in winter; classic ones are a little quicker to draw. Changing quality, scenery distance or tree style reloads the simulator.')),
       ...(LOCATION.data ? [group('Scenery',
         this.#select('Scenery', 'scenery', { built: 'Built in (LIDAR and OpenStreetMap)', google: 'Google photorealistic 3D' }),
         this.#text('Google Maps API key', 'googleKey', { type: 'password', placeholder: 'AIza…' }),
@@ -481,12 +582,21 @@ export class Panel {
       return `${v}° (${names[Math.round(v / 45) % 8]})`;
     };
     // Collapsible groups (which are open: remembered in this browser).
+    const cloudKey = cloudSettingKey(this.settings.graphics);
     const group = this.#groups('rcsim.weatherOpen', { Wind: true, Time: true });
     return [
       group('Wind',
         this.#range('Wind speed', 'windSpeed', 0, 12, 0.5, (v) => `${v} m/s (${Math.round(v * 3.6)} km/h)`),
         this.#range('Wind from', 'windDir', 0, 359, 5, compass),
-        this.#range('Turbulence', 'turbulence', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)),
+        this.#range('Turbulence', 'turbulence', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`),
+        this.#check('Moving wind arrows (U)', 'windArrows'),
+        this.#select('Arrow density', 'windArrowDensity', { sparse: 'Sparse', normal: 'Normal', dense: 'Dense' }),
+        this.#select('Arrow range', 'windArrowRange', { close: 'Close (18 m)', local: 'Local (36 m)', field: 'Field (120 m)' }),
+        el('p', { class: 'hint' }, 'Arrows follow the air. Longer arrows mean faster wind. Blue shows smooth air, amber and red show stronger gusts and eddies. The HUD shows wind and gust strength at the model in m/s.')),
+      group('Soaring',
+        this.#range('Thermals', 'thermalStrength', 0, 6, 0.5, (v) => v ? `${v} m/s` : 'Off'),
+        this.#check('Slope lift', 'slopeLift'),
+        el('p', { class: 'hint' }, 'Try 4 m/s thermals in calm air. Start in the air, cut power and circle near the start. AIR shows rising (+) or sinking (−) air. For slope lift, fly along a hillside facing the wind.')),
       group('Time',
         this.#range('Time of day', 'timeOfDay', 0, 24, 0.25, formatHours),
         this.#range('Time of year', 'dayOfYear', 1, 365, 1, formatDay),
@@ -495,7 +605,7 @@ export class Panel {
         this.#range('Cloud cover', 'cloudCover', 0, 1, 0.05, (v) => (v < 0.05 ? 'Clear' : v > 0.85 ? 'Overcast' : `${Math.round(v * 100)}%`)),
         this.#select('Cloud type', 'cloudType', { auto: 'Changing (by season and day)', ...Object.fromEntries(Object.entries(CLOUD_TYPES).map(([k, t]) => [k, t.name])) }),
         this.#check('Sunbeams through the clouds', 'godRays'),
-        this.#check('3D clouds (High graphics)', 'clouds3d')),
+        cloudKey ? this.#check('3D clouds (higher GPU load)', cloudKey) : null),
       group('Mist and fog',
         this.#select('Mist and fog', 'mist', { seasonal: 'Seasonal (spring and autumn mornings)', off: 'Off', light: 'Light mist', thick: 'Thick fog' }),
         this.#select('Low cloud', 'lowCloud', { seasonal: 'Seasonal (spring and autumn)', off: 'Off', broken: 'Broken', overcast: 'Overcast' })),
@@ -573,9 +683,10 @@ export class Panel {
       group('Switches',
       btnRow('reset', 'Reset aircraft'),
       btnRow('camera', 'Change camera'),
-      btnRow('assist', 'Flight assist (cycle)')),
+      btnRow('assist', 'Flight assist (cycle)'),
+      btnRow('smoke', 'Toggle smoke')),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · G: flight assist · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

@@ -61,10 +61,15 @@ export function coefficients(alpha, p, separation) {
   // beyond the stall angle (≈3%/degree by default; less for slatted wings).
   let clPost = clPlate;
   if (Math.abs(a) < Math.PI / 2) {
+    // During reattachment separation can still be high at low incidence.
+    // Taper the retained lift to zero instead of flipping from +CLmax to
+    // -CLmax as a stalled panel crosses its zero-lift angle.
     const clPeak = p.cla * p.alphaStall;
     const past = Math.max(0, Math.abs(aLin) - p.alphaStall);
     const retained = clPeak * Math.max(0, 1 - (p.stallDrop ?? 1.6) * past);
-    clPost = Math.sign(aLin) * Math.max(Math.abs(clPlate), retained);
+    const reattach = Math.max(0.001, p.alphaStall - (p.stallHysteresis ?? 0));
+    const fraction = Math.min(1, Math.abs(aLin) / reattach);
+    clPost = Math.sign(aLin) * Math.max(Math.abs(clPlate), retained) * fraction * fraction * (3 - 2 * fraction);
   }
   const cl = (1 - sigma) * clLin + sigma * clPost;
   const cdInduced = (clLin * clLin) / (Math.PI * p.e * p.ar);

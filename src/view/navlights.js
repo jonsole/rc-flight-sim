@@ -95,6 +95,11 @@ export function addNavLights(model, { shine = false } = {}) {
   const partOf = new Map([[L, 'wingL'], [SL, 'wingL'], [R, 'wingR'], [SR, 'wingR'], [T, 'tail']]);
   return {
     lights: all,
+    bendTip(sign, offset) {
+      const tip = sign < 0 ? L : R;
+      tip.position.y = (sign < 0 ? e.left : e.right).y + offset;
+      (sign < 0 ? SL : SR).position.y = tip.position.y;
+    },
     update(night, t, camera, viewH, broken) {
       const on = night > 0.05;
       const k = (2 * 1) / (viewH * camera.projectionMatrix.elements[5]); // scale per screen pixel
@@ -110,6 +115,7 @@ export function addNavLights(model, { shine = false } = {}) {
       }
       for (const lamp of lamps) {
         const led = lamp.userData.led;
+        lamp.position.copy(led.position);
         const lit = on && !broken?.has(partOf.get(led));
         // Steady glow, much brighter and white during a strobe flash.
         const flash = led !== T && strobe > 0;

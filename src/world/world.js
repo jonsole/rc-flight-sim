@@ -1,4 +1,7 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { Meadow } from './meadow.js';
+import { Woodland } from './woodland.js';
+import { addBark } from './bark.js';
 import {
   Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
@@ -12,7 +15,8 @@ import { clubAngle, LOCATION } from '../sim/location.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
-import { addGroundDetail, groundUniforms } from './ground.js';
+import { addLandingShadows } from './landing.js';
+import { addStripGrass, addGroundDetail, groundUniforms } from './ground.js';
 import { seasonFor } from './seasons.js';
 import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, addLeafShading, leafUniforms } from './trees.js';
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
@@ -21,10 +25,10 @@ import { LowCloud } from './mist.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
-import { installVolumetricFog, fog4, FIELD_GLSL } from './volfog.js';
+import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
-import { QUALITY } from './quality.js';
+import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
 import { clubhouse, shippingContainer, car, gazebo, pyramidTent, gravelTexture, bushes, bushMatrix, siteFence, bushShapes, leafyBushShapes, bushTwigShapes } from './props.js';
 
@@ -45,8 +49,8 @@ function skyDir(elevationDeg, azimuthDeg, out) {
 const HAZE = [
   [-12, new Color('#070b16')],
   [-5, new Color('#28334f')],
-  [0, new Color('#d39a72')],
-  [8, new Color('#e3c7a4')],
+  [0, new Color('#ac8693')],
+  [8, new Color('#b7baca')],
   [20, new Color('#a9c7ec')],
 ];
 function hazeColour(el, out) {
@@ -326,7 +330,10 @@ function treeMatrices(t, o, trunkM, crownM) {
     o.scale.set(c.r, c.ch, c.r);
   } else {
     o.position.set(t.x, c.cy, t.z);
-    o.scale.set(c.sx, c.sy, c.sx);
+    // Preserve the surveyed height. Use the same spread on branches,
+    // near leaves, distant pictures and editor moves.
+    const width = c.sx * (SPECIES[speciesOf(t).name]?.spread ?? 1);
+    o.scale.set(width, c.sy, width);
   }
   o.updateMatrix();
   crownM.copy(o.matrix);
@@ -385,6 +392,10 @@ export class World {
     ]);
     this.twigMeshes = [];
     this.scene = new Scene();
+    this.woodland = new Woodland(this.quality);
+    this.setGrassDistance(opts.grassDistance);
+    this.scene.add(...this.woodland.meshes);
+    this.builtScenery.push(...this.woodland.meshes);
     this.scene.background = new Color('#9cc3e6');
     // Exponential haze: distant hills fade into the colour of the horizon.
     // A shorter scenery distance closes the haze in to match, except where
@@ -408,12 +419,6 @@ export class World {
     this.#sky();
     this.clouds = new CloudLayer();
     this.scene.add(this.clouds.mesh);
-    // High graphics: the low clouds in 3D (src/world/volclouds.js).
-    if (this.quality.volumetricClouds && opts.renderer?.capabilities?.isWebGL2) {
-      this.volClouds = new VolumetricClouds(this.clouds);
-      this.scene.add(this.volClouds.mesh, this.volClouds.raysMesh);
-      this.clouds.setVolumetric(true);
-    }
     // Low cloud you can fly through: its pattern and drift (src/world/mist.js),
     // drawn by the volumetric fog (volfog.js).
     this.lowCloud = new LowCloud();
@@ -505,8 +510,19 @@ export class World {
         // ground fades into (the same colour, mixed the same way), so
         // there's no line where they meet.
         vec3 sd = normalize(vWorldPosition - cameraPosition);
+        // A deeper blue above the daylight haze, retaining the bright
+        // forward scattering around the sun and fading under cloud.
+        float clearSky = smoothstep(0.08, 0.45, fogSun.y) * fogTop.w
+                       * (1.0 - smoothstep(0.55, 0.97, dot(sd, fogSun.xyz)));
+        float altitude = smoothstep(0.0, 0.46, sd.y);
+        gl_FragColor.rgb *= 1.0 - clearSky * altitude * vec3(0.46, 0.21, 0.045);
         float toHaze = max(skyFog, 1.0 - smoothstep(-0.01, 0.16, sd.y));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, skyFogColor, toHaze);
+        vec3 horizonRGB = vfHaze(sd, skyFogColor);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonRGB, toHaze);
+        // Restore the part of the solar disc lost in the horizon blend.
+        float disc = sundisk * smoothstep(-0.01, 0.012, sd.y) * fogTop.w
+                   * (1.0 - skyFog) * (1.0 - smoothstep(0.06, 0.16, sd.y));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb, vec3(1.0, 0.94, 0.78)), disc);
         // Sunbeams: looking towards the sun, the hazy air under the clouds
         // is lit where sunlight comes through the gaps and dark in the
         // clouds' shadows - shafts fanning out from the sun. Along the line
@@ -515,7 +531,7 @@ export class World {
         // (Only within ~50 degrees of the sun, where they show; sampled at
         // 12 points along the line of sight, each pixel's a little offset
         // so the samples don't stack up as bands.)
-        if (godRays > 0.0 && cloudCover > 0.01 && toSun > 0.6 && cloudSunDir.y > 0.02) {
+        if (cameraPosition.y < cloudShape.x && godRays > 0.0 && cloudCover > 0.01 && toSun > 0.6 && cloudSunDir.y > 0.02) {
           float phase = (toSun - 0.6) / 0.4;
           phase *= phase;
           float base = cloudShape.x;
@@ -532,11 +548,11 @@ export class World {
           lit /= 12.0;
           // Brighter shafts, darker streaks, gently (about the average, so
           // the sky doesn't change overall).
-          gl_FragColor.rgb *= 1.0 + godRays * cloudShadowStrength * phase * (lit - 0.6) * 0.9;
+          gl_FragColor.rgb *= 1.0 + smoothstep(0.0, 100.0, base - cameraPosition.y) * godRays * cloudShadowStrength * phase * (lit - 0.6) * 0.9;
         }
         // Mist and low cloud in the way (out to 3 km).
         if (fogMistA.x > 0.0 || fogMistA.z > 0.0) {
-          vec4 f = vfAlong(cameraPosition, cameraPosition + sd * 3000.0, skyFogColor);
+          vec4 f = vfAlong(cameraPosition, cameraPosition + sd * 3000.0, horizonRGB);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, f.yzw, 1.0 - exp(-f.x));
         }
       }`);
@@ -591,7 +607,7 @@ export class World {
     this.night = night;
     // Daylight: strength and colour from the sun's height (warm and weak
     // near the horizon). At night the moon takes over, faint and blue.
-    const daylight = smooth(-3, 14, el);
+    const daylight = smooth(-3, 14, el) ** 0.72;
     const warm = 1 - smooth(2, 22, el);
     const moonUp = smooth(-3, 8, moon.elevation);
     if (el > -3) {
@@ -700,22 +716,16 @@ export class World {
     const H = Math.max(top * 0.3, 4);
     const overhead = mistD * (Math.max(0, top - camPos.y) + H * Math.exp(-Math.max(0, camPos.y - top) / H));
     const veil = 1 - Math.exp(-overhead * 1.2);
-    // How far anything can be seen (m): in the mist (or a cloud), beyond the
-    // point where it's all but solid fog there's no need to draw anything
-    // (the camera's far plane: see main.js).
-    const groundY = heightAt(camPos.x, camPos.z);
-    const inMist = mistD > 0 ? 1 - smooth(groundY + top, groundY + top * 2 + 20, camPos.y) : 0;
-    let far = Infinity;
-    if (inMist > 0) far = 6 / (0.7 * mistD) / Math.max(inMist, 1e-3);
-    if (inCloud > 0.3) far = Math.min(far, 350 / inCloud);
+    // Patchy fog cannot set a global far plane: a clear view through
+    // a gap may extend kilometres beyond the bank around the camera.
     // Falling snow: the air thickens evenly (volfog.js); nothing is seen
     // much past twice the visibility.
     const falling = this.snow.falling;
     const snowVis = snowVisibility(falling);
     fog4.under.w = falling > 0 ? 3 / snowVis : 0;
-    far = Math.min(far, snowVis * 2.5);
-    this.visibleFar = Math.max(250, far);
+    this.visibleFar = snowVis * 2.5;
     const grey = Math.max(veil, inCloud);
+    fog4.top.w = hazeStrength(this.sunElevation ?? 30, grey, mist, falling, cloudUniforms.cloudCover.value);
     this.fogNow = grey;
     // The haze turns pale grey with mist: its own colour of the moment,
     // greyed and a little lighter (so it darkens through dusk with the sky).
@@ -740,7 +750,7 @@ export class World {
     su.skyFogColor.value.copy(fog.color).convertLinearToSRGB(); // (as the scene's fog uses it)
     this.clouds.uniforms.mistFade.value = Math.min(1, Math.max(grey * 1.3, falling * 1.5));
     // Sunlight through the mist above you, and below the low cloud.
-    const overcast = camPos.y < lc.base ? lc.amount * 0.6 : 0;
+    const overcast = lc.amount * 0.6 * (1 - smooth(lc.base - 10, lc.top, camPos.y));
     const dim = 1 - Math.max(veil * 0.75, overcast, inCloud * 0.8, Math.min(0.85, falling * 1.2));
     this.sun.intensity = (this.sunBase ?? this.sun.intensity) * dim;
     this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + 0.15 * grey);
@@ -800,13 +810,25 @@ export class World {
 
   /** Draw the 3D clouds for this frame, if they're on (before the scene). */
   renderClouds(renderer, camera) {
-    this.volClouds?.render(renderer, camera);
+    // Re-centre the fallback sheet before its finite edge becomes visible.
+    const e = camera.matrixWorld.elements;
+    this.clouds.mesh.position.x = e[12];
+    this.clouds.mesh.position.z = e[14];
+    if (this.volClouds?.enabled) this.volClouds.render(renderer, camera);
   }
 
-  /** 3D clouds (High graphics only) on or off. */
+  /** 3D clouds (Medium and High graphics) on or off. */
   setVolumetricClouds(on) {
-    if (!this.volClouds) return;
+    // Avoid generating the 3D noise texture and allocating render targets
+    // until the player actually uses volumetric clouds.
+    if (!this.volClouds) {
+      if (!on || !this.quality.volumetricClouds || !this.renderer?.capabilities?.isWebGL2 ||
+          !this.renderer.extensions.has('EXT_color_buffer_float')) return;
+      this.volClouds = new VolumetricClouds(this.clouds, this.quality === QUALITY.medium);
+      this.scene.add(this.volClouds.mesh, this.volClouds.raysMesh);
+    }
     this.volClouds.enabled = on;
+    if (!on) this.volClouds.mesh.visible = this.volClouds.raysMesh.visible = false;
     this.clouds.setVolumetric(on);
     this.setGodRays(this.godRays ?? 1);
   }
@@ -818,10 +840,10 @@ export class World {
    */
   setGodRays(k) {
     this.godRays = k;
-    const vol = !!this.volClouds?.enabled;
+    const vol = this.volClouds?.enabled && !this.volClouds.medium;
     this.sky.material.uniforms.godRays.value = vol ? 0 : k;
     if (this.volClouds) {
-      this.volClouds.rays = k > 0;
+      this.volClouds.rays = vol && k > 0;
       this.volClouds.raysUniforms.godRays.value = k;
     }
   }
@@ -892,8 +914,8 @@ export class World {
     const tex = grassTexture();
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
-    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))));
-    const ground = new Mesh(geo, mat);
+    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))), { sparkle: true });
+    const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.terrainMesh = ground;
@@ -914,7 +936,8 @@ export class World {
       const g = new PlaneGeometry(RUNWAY.length, RUNWAY.width);
       g.rotateX(-Math.PI / 2);
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
-      const rw = new Mesh(g, addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 }))));
+      const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
+      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)), { sparkle: true })));
       // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
       rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
       rw.receiveShadow = true;
@@ -925,7 +948,8 @@ export class World {
 
     // Pilot box (gravel pad) and safety fence line, where the club has them.
     if (PILOT_PAD) {
-      const pad = new Mesh(new PlaneGeometry(PILOT_PAD.length, PILOT_PAD.width), addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: gravelTexture(), polygonOffset: true, polygonOffsetFactor: -2 }))));
+      const pad = new Mesh(new PlaneGeometry(PILOT_PAD.length, PILOT_PAD.width), addSnowCover(addCloudShadows(new MeshLambertMaterial({ map: gravelTexture(), polygonOffset: true, polygonOffsetFactor: -2 })), { sparkle: true }));
+      addLandingShadows(pad.material);
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(PILOT_PAD.x, 0.002, PILOT_PAD.z);
       pad.receiveShadow = true;
@@ -949,6 +973,30 @@ export class World {
     this.club.add(rail);
   }
 
+  // Resize only the grass batches. The rest of the scene stays loaded.
+  setGrassDistance(setting) {
+    const range = grassRange(this.quality, setting);
+    if (range === this.grassRange) return;
+    this.grassRange = range;
+    this.woodland.setGrassDistance(range.rough);
+    for (const mesh of this.meadow?.meshes ?? []) {
+      this.scene.remove(mesh);
+      this.builtScenery.splice(this.builtScenery.indexOf(mesh), 1);
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    this.meadow = null;
+    if (!range.cut) return;
+    this.meadow = new Meadow(this.quality, setting);
+    if (this.seasonDay != null) this.meadow.season(this.seasonDay, seasonFor(this.seasonDay));
+    for (const mesh of this.meadow.meshes) {
+      mesh.visible = !this.googleMode;
+      this.scene.add(mesh);
+      this.builtScenery.push(mesh);
+    }
+  }
+
   /**
    * Google photorealistic tiles on (or off): they replace the ground,
    * buildings and runway; the trees, hedges and fences (yours included) stay
@@ -968,6 +1016,8 @@ export class World {
   setSeason(day) {
     this.seasonDay = day;
     const s = seasonFor(day);
+    this.woodland.season(s);
+    this.meadow?.season(day, s);
     leafUniforms.uBare.value = s.bare;
     leafUniforms.uAutumn.value = s.autumn;
     leafUniforms.uFresh.value = s.fresh;
@@ -981,7 +1031,7 @@ export class World {
       lod.setSeason(day);
       this.#syncTwigs(lod);
     }
-    // Branches show once any tree's leaves are going (species differ).
+    // Reveal the seasonal brushwood as leaves fall.
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
     if (this.fluffy && Math.abs(s.bare - (this.shadowBare ?? -1)) > 0.04) {
@@ -1011,6 +1061,7 @@ export class World {
    * Built once, and again after each edit (rebuildSite).
    */
   #site() {
+    this.woodland.index(this.obstacles.trees, this.obstacles.bushes);
     this.siteObjects = [];
     this.twigMeshes = [];
     this.lods = [];
@@ -1029,7 +1080,7 @@ export class World {
         shape: (b) => b.shape,
         species: (b) => bushSpeciesAt(b.x, b.z),
         bark: (b, out) => barkColor({ x: b.x, z: b.z, species: 'hawthorn' }, out),
-        leafy: leafyBushShapes('blob'), // (bushes: the fewest, biggest cards)
+        leafy: leafyBushShapes(q.bushNear),
         solid: [0, 1].map((k) => impostorGeometry(CROWN_SEEDS.length + k)),
         leafyMat: this.cardMat,
         solidMat: this.#impostorMat(),
@@ -1261,7 +1312,7 @@ export class World {
           trunk: (kind, sp) => this.#wood('trunk', TRUNK_SEEDS[kind], sp),
           plainMat: this.#plainWoodMat(),
           closeMat: this.#closeWoodMat(),
-          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD), true),
+          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addBark(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD)), true),
           trunkMatrix: (t, out) => {
             treeMatrices(t, o, out, _crownM);
             return out;
@@ -1270,7 +1321,9 @@ export class World {
         },
         onDraw: (t, mesh, slot) => (t.drawn.crown = [mesh, slot]),
       });
-      this.#addLod(lod, CROWN_SEEDS.map((sd) => blobCrown(sd)), 'tree', lodTrees);
+      // Open crowns expose forks in summer too. Both sides of the
+      // close/ordinary wood transition must draw or the limbs vanish.
+      this.#addLod(lod, CROWN_SEEDS.map((sd) => blobCrown(sd)), 'tree', lodTrees, { woodAlways: true });
       this.trees.crowns.push(...lod.meshes, ...lod.shadows);
     }
     if (this.fluffy && lodConifers.length) {
@@ -1347,7 +1400,7 @@ export class World {
     }
     // The wood: plain branches (with the leafy crowns), and close up the
     // detailed branches and trunks, each kind made when first needed (so
-    // set up as it arrives). Branches show only out of leaf.
+    // set up as it arrives). Keep nearby branch structure visible through gaps in summer too.
     const addWood = (m) => {
       const role = m.userData.role;
       m.castShadow = role === 'twigs'; // (the plain ones cast the shadows)
@@ -1355,7 +1408,8 @@ export class World {
       m.userData.kind = kind;
       if (kind === 'tree') m.userData.trees = list;
       this.scene.add(m);
-      if (role !== 'closeTrunk' && !woodAlways) {
+      const summerWood = role === 'closeWood' && this.quality !== QUALITY.low;
+      if (role !== 'closeTrunk' && !summerWood && !woodAlways) {
         this.twigMeshes.push(m);
         m.visible = this.twigsOn ?? true;
       }
@@ -1374,7 +1428,7 @@ export class World {
       let geo;
       if (kind === 'trunk') geo = trunk(seed, true, w.trunk);
       else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER[sp], seed, { close: kind === 'coniferClose' });
-      else geo = crownWood(seed, { from, wood: w.crown, close: kind === 'close' });
+      else geo = crownWood(seed, { from, wood: w.crown, bend: SPECIES[sp]?.bend, close: kind === 'close' });
       this.woodCache.set(key, geo);
     }
     return this.woodCache.get(key);
@@ -1417,7 +1471,7 @@ export class World {
     const shapes = [
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
-      ...(anyBush ? leafyBushShapes('blob').map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR })) : [null, null]),
+      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR })) : [null, null]),
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
@@ -1426,7 +1480,11 @@ export class World {
   }
 
   /** Leafy crowns follow the camera (src/world/lod.js): call every frame. */
-  updateLod(camPos) {
+  updateLod(camPos, camera) {
+    if (!this.googleMode) {
+      this.woodland.update(camPos);
+      this.meadow?.update(camPos, camera);
+    }
     this.lodAt = { x: camPos.x, z: camPos.z };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);
   }

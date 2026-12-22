@@ -94,7 +94,7 @@ float cloudNoise(vec2 xz) {
 // Cloud density (0..1) at a point on the cloud layer.
 float cloudDensity(vec2 xz) {
   float t = cloudThreshold();
-  return smoothstep(t, t + cloudShape.w, cloudNoise(xz));
+  return smoothstep(0.01, 0.12, cloudCover) * smoothstep(t, t + cloudShape.w, cloudNoise(xz));
 }
 `;
 
@@ -154,15 +154,13 @@ export class CloudLayer {
     };
     const mat = new ShaderMaterial({
       uniforms: this.uniforms,
-      // (Drawn at the far distance whatever the camera's far plane: they're
-      // part of the sky, faded by any mist in between, not cut off by it.)
+      // Keep the real sheet depth so it can cover terrain below the camera.
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
         void main() {
           vec4 w = modelMatrix * vec4(position, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
-          gl_Position.z = gl_Position.w * 0.99999;
         }`,
       fragmentShader: /* glsl */ `
         ${UNIFORM_DECLS}
@@ -178,7 +176,7 @@ export class CloudLayer {
         }
         void main() {
           vec3 dir = normalize(vWorld - cameraPosition);
-          if (dir.y < 0.002) discard;
+          if (abs(dir.y) < 0.002) discard;
           float base = cloudShape.x, T = cloudShape.y;
           // Where the line of sight meets the cloud base. (Following it on
           // up to find the clouds' sides came out as streaks near the
@@ -195,13 +193,16 @@ export class CloudLayer {
           float deep = cloudH(n);
           float towardSun = cloudDensity(q.xz + cloudSunDir.xz / max(cloudSunDir.y, 0.15) * T * 0.4);
           float lit = mix(0.5, 0.05, deep) + 0.35 * (1.0 - d) + 0.25 * (1.0 - towardSun);
+          if (dir.y < 0.0) lit = 0.64 + 0.36 * deep;
           vec3 c = mix(shadeColor, lightColor, lit);
           c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * 0.85, grey);
           // Fade into the horizon haze far away.
           float haze = smoothstep(1500.0, 6500.0, dist);
-          c = mix(c, hazeColor, haze * 0.85);
+          c = mix(c, vfHazeLinear(dir, hazeColor), haze * 0.85);
           // (The base fades out at its edge; a side is solid.)
           float a = min(1.0, d * 1.5) * (1.0 - smoothstep(5000.0, 6800.0, dist)) * mix(1.0, 0.8, night) * (1.0 - mistFade);
+          // Fade through the sheet rather than flipping across the screen.
+          a *= smoothstep(0.0, 45.0, abs(base - cameraPosition.y)) * smoothstep(0.01, 0.12, cloudCover);
           // Mist and low cloud between here and it hide it (gradually).
           if (fogMistA.x > 0.0 || fogMistA.z > 0.0) a *= exp(-vfAlong(cameraPosition, q, hazeColor).x);
           if (a < 0.005) discard;
@@ -245,7 +246,7 @@ export class CloudLayer {
           vec4 w = modelMatrix * vec4(position, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
-          gl_Position.z = gl_Position.w * 0.99999;
+          gl_Position.z = gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
         uniform vec2 cirrusOffset; uniform float cirrusAmount; uniform vec2 cirrusDir;
@@ -267,19 +268,21 @@ export class CloudLayer {
           vec2 q = vWorld.xz + cirrusOffset;
           // Combed out along the wind: long strands, hooked by a slow warp.
           vec2 a = vec2(dot(q, cirrusDir), dot(q, vec2(-cirrusDir.y, cirrusDir.x)));
-          vec2 p = vec2(a.x / 9000.0, a.y / 900.0);
-          p.y += 0.6 * cFbm(p * vec2(1.0, 0.3) + 3.0);
-          float n = cFbm(p * vec2(1.0, 3.0));
+          // Keep the bands broad when looking along the wind. Very thin
+          // parallel streaks converge into sharp spokes near the horizon.
+          vec2 p = vec2(a.x / 5400.0, a.y / 1650.0);
+          p.y += 1.55 * cFbm(p * vec2(1.2, 0.35) + 3.0);
+          float n = cFbm(p * vec2(1.0, 1.45));
           float patches = smoothstep(0.35, 0.65, cFbm(q / 14000.0 + 7.0));
-          float d = smoothstep(0.48, 0.75, n) * patches * cirrusAmount;
+          float d = smoothstep(0.40, 0.82, n) * patches * cirrusAmount;
           float dist = length(vWorld.xz - cameraPosition.xz);
-          float alpha = d * 0.55 * (1.0 - smoothstep(20000.0, 30000.0, dist)) * mix(1.0, 0.5, night) * (1.0 - mistFade);
+          float alpha = d * 0.42 * (1.0 - smoothstep(20000.0, 30000.0, dist)) * mix(1.0, 0.5, night) * (1.0 - mistFade);
           vec3 dir = normalize(vWorld - cameraPosition);
           if (fogMistA.x > 0.0 || fogMistA.z > 0.0) alpha *= exp(-vfAlong(cameraPosition, cameraPosition + dir * 3000.0, hazeColor).x);
           if (alpha < 0.005) discard;
           // White, brighter towards the sun; into the haze low down.
           vec3 c = lightColor * (1.05 + 0.4 * pow(max(dot(dir, cloudSunDir), 0.0), 6.0));
-          c = mix(c, hazeColor, smoothstep(8000.0, 28000.0, dist) * 0.8);
+          c = mix(c, vfHazeLinear(dir, hazeColor), smoothstep(8000.0, 28000.0, dist) * 0.8);
           gl_FragColor = vec4(c, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -306,6 +309,10 @@ export class CloudLayer {
     this.type = id in CLOUD_TYPES ? id : 'fair';
     cloudUniforms.cloudShape.value.set(T.base, T.thick, T.scale, T.edge);
     cloudUniforms.cloudRoll.value.x = T.stretch;
+    if (T.stretch === 1) {
+      cloudUniforms.cloudRoll.value.y = 1;
+      cloudUniforms.cloudRoll.value.z = 0;
+    }
     cloudUniforms.cloudRoll.value.w = T.noLow ? 0 : T.dark;
     this.uniforms.grey.value = T.grey;
     this.mesh.position.y = T.base;
@@ -354,8 +361,11 @@ export class CloudLayer {
     o.x -= wx * speed * dt;
     o.y -= wz * speed * dt;
     // (Rolls lie along the wind.)
-    cloudUniforms.cloudRoll.value.y = wx;
-    cloudUniforms.cloudRoll.value.z = wz;
+    // Only elongated rolls have an orientation. Turning the wind must
+    // not rotate the entire cumulus field around the origin.
+    const rolls = cloudUniforms.cloudRoll.value;
+    rolls.y = rolls.x > 1 ? wx : 1;
+    rolls.z = rolls.x > 1 ? wz : 0;
     // About one small lump's size every couple of minutes.
     const e = cloudUniforms.cloudEvolve.value;
     e.x += 0.006 * dt;
@@ -416,7 +426,7 @@ export function addCloudShadows(material) {
         {
           float up = max(cloudSunDir.y, 0.08);
           vec2 at = vCloudWorld.xz + cloudSunDir.xz / up * (cloudShape.x - vCloudWorld.y);
-          vCloudShade = 1.0 - cloudShadowStrength * cloudRoll.w * cloudDensity(at);
+          vCloudShade = 1.0 - cloudShadowStrength * cloudRoll.w * cloudDensity(at) * (1.0 - smoothstep(cloudShape.x, cloudShape.x + cloudShape.y, vCloudWorld.y));
         }
         #endif`);
     shader.fragmentShader = shader.fragmentShader
@@ -431,7 +441,7 @@ export function addCloudShadows(material) {
           // Follow the sun ray up to the cloud layer.
           float up = max(cloudSunDir.y, 0.08);
           vec2 at = vCloudWorld.xz + cloudSunDir.xz / up * (cloudShape.x - vCloudWorld.y);
-          float shade = 1.0 - cloudShadowStrength * cloudRoll.w * cloudDensity(at);
+          float shade = 1.0 - cloudShadowStrength * cloudRoll.w * cloudDensity(at) * (1.0 - smoothstep(cloudShape.x, cloudShape.x + cloudShape.y, vCloudWorld.y));
           #endif
           // The aeroplane's shadow: no direct sun where its silhouette falls,
           // beyond it from the sun.

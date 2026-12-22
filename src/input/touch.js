@@ -113,6 +113,7 @@ export class TouchControls {
       bar.append(b);
     };
     button('CAM', 'Change camera', () => opts.onAction('KeyC'));
+    button('VIEW', 'Watch the AI flyers in turn', () => opts.onAction('KeyV'));
     button('RESET', 'Reset aircraft', () => opts.onAction('KeyR'));
     button('ASSIST', 'Flight assist: manual / AS3X / SAFE', () => opts.onAction('KeyG'));
     // Full screen on and off (src/ui/fullscreen.js), where the browser can.

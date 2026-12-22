@@ -1,11 +1,21 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
+function signed(v) {
+  return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
+}
+
+function batteryWarning(ac) {
+  const used = ac.battery.used / ac.def.battery.capacity;
+  if (used >= 1) return 'MOTOR OFF';
+  if (used >= 0.95) return 'POWER LIMITED';
+  return used >= 0.8 ? 'LAND SOON' : '';
+}
+
 export class OSD {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.flightTime = 0;
-    this.armed = false;
+    this.reset();
     this.showHud = true;
   }
 
@@ -19,12 +29,17 @@ export class OSD {
     this.h = h;
   }
 
-  update(dt, aircraft) {
+  update(dt, aircraft, air = null) {
+    const k = 1 - Math.exp(-dt / 0.45);
+    this.air = air == null ? null : (this.air ?? air) * (1 - k) + k * air;
+    this.climb += (aircraft.velocity.y - this.climb) * k;
     if (aircraft.throttleActual > 0.05) this.armed = true;
     if (this.armed && !aircraft.crashed) this.flightTime += dt;
   }
 
   reset() {
+    this.air = null;
+    this.climb = 0;
     this.flightTime = 0;
     this.armed = false;
   }
@@ -43,8 +58,15 @@ export class OSD {
       this.#alerts(aircraft, info, mode === 'fpv');
       return;
     }
+    if (aircraft.damageLabel && !aircraft.crashed) {
+      this.#message(`DAMAGE · ${aircraft.damageLabel}`, this.h * 0.72, 14);
+    }
     if (mode === 'fpv') this.#fpv(aircraft, info);
     else this.#los(aircraft, info);
+    if (info.wind && mode === 'fpv') {
+      this.#text(`WIND ${info.wind.speed.toFixed(1)}`, 12, this.h / 2 + 24, 'left', 13);
+      this.#text(`GUST ${info.wind.disturbance.toFixed(1)} m/s`, 12, this.h / 2 + 41, 'left', 13);
+    }
   }
 
   /** What's gone wrong (or is paused), centred, wrapped to fit a phone. */
@@ -92,7 +114,7 @@ export class OSD {
     lines.forEach((l, i) => this.#text(l.replace(/ -$/, ''), this.w / 2, y + i * fs * 1.25, 'center', fs));
   }
 
-  #text(str, x, y, align = 'left', size = 18) {
+  #text(str, x, y, align = 'left', size = 18, colour = '#f4f4f4') {
     const ctx = this.ctx;
     ctx.font = `bold ${size}px "Consolas", "Courier New", monospace`;
     ctx.textAlign = align;
@@ -100,8 +122,16 @@ export class OSD {
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(0,0,0,0.9)';
     ctx.strokeText(str, x, y);
-    ctx.fillStyle = '#f4f4f4';
+    ctx.fillStyle = colour;
     ctx.fillText(str, x, y);
+  }
+
+  #loads({ g, peakG, left, right }, x, y, size) {
+    const width = size * 0.61;
+    const colour = ratio => ratio >= 1 ? '#ff6258' : ratio >= 0.8 ? '#ffbf3f' : '#f4f4f4';
+    this.#text(`${signed(g)}G PK ${signed(peakG)}`, x, y, 'left', size);
+    this.#text(`L ${Math.round(left * 100)}%`, x + width * 18, y, 'left', size, colour(left));
+    this.#text(`R ${Math.round(right * 100)}%`, x + width * 25, y, 'left', size, colour(right));
   }
 
   #fpv(ac, info) {
@@ -150,18 +180,23 @@ export class OSD {
 
     const v = ac.battery.voltage;
     const cells = ac.def.battery.cells;
+    const warning = batteryWarning(ac);
     const low = v / cells < 3.5;
-    this.#text(`${v.toFixed(1)}V${low && Math.floor(performance.now() / 400) % 2 ? ' LOW' : ''}`, pad, top, 'left', fs);
+    this.#text(`${v.toFixed(1)}V ${warning || (low && Math.floor(performance.now() / 400) % 2 ? 'LOW' : '')}`, pad, top, 'left', fs);
     this.#text(`${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
     const t = this.flightTime;
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
     this.#text(`RSSI ${info.rssi}`, w - pad, top + fs * 1.3, 'right', fs * 0.85);
+
+    if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
 
     // Speed / altitude
     this.#text(`${Math.round(ac.airspeed * 3.6)} km/h`, pad, h / 2, 'left', fs);
     this.#text(`${Math.round(ac.position.y)} m`, w - pad, h / 2, 'right', fs);
     const vs = ac.velocity.y;
     this.#text(`${vs >= 0 ? '+' : ''}${vs.toFixed(1)} m/s`, w - pad, h / 2 + fs * 1.3, 'right', fs * 0.8);
+
+    if (this.air != null) this.#text(`AIR ${signed(this.air)} m/s`, w - pad, h / 2 + fs * 2.5, 'right', fs * 0.8);
 
     // Home arrow and distance
     const dx = info.home.x - ac.position.x;
@@ -203,11 +238,21 @@ export class OSD {
     // Bottom-left normally; top-left when the touch sticks occupy the bottom.
     let y = info.touch ? 64 : h - 16 - fs * 4.2;
     const lines = [
-      `SPD ${Math.round(ac.airspeed * 3.6)} km/h`,
-      `ALT ${ac.position.y.toFixed(1)} m`,
-      `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V`,
+      `SPD ${Math.round(ac.airspeed * 3.6)} km/h` + (this.air == null ? '' : `   AIR ${signed(this.air)} m/s`),
+      `ALT ${ac.position.y.toFixed(1)} m` + (this.air == null ? '' : `   V/S ${signed(this.climb)} m/s`),
+      `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
       `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
     ];
+    if (info.wind) {
+      lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
+      if (!info.touch) y -= fs * 1.35;
+    }
+    if (info.showLoads) {
+      if (info.touch) {
+        this.#loads(ac.loads, x, y, fs);
+        y += fs * 1.35;
+      } else this.#loads(ac.loads, x, y - fs * 1.35, fs);
+    }
     for (const l of lines) {
       this.#text(l, x, y, 'left', fs);
       y += fs * 1.35;

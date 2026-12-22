@@ -1,5 +1,5 @@
 // Challenges (Menu → Challenges): hoops, balloon burst, limbo, a pylon race,
-// streamer cutting and spot landing, laid out in the most open part of the field
+// streamer cutting, spot landing and the insect net tow (src/game/netTow.js), laid out in the most open part of the field
 // (src/game/arena.js). This runs the chosen course (src/game/courses.js):
 // its clock, best scores (kept in this browser per field), the HUD, the
 // marker pointing at what's next, and the sounds. Pressing R (reset)
@@ -12,12 +12,15 @@
 import { Vector3 } from 'three';
 import { findArena } from './arena.js';
 import { COURSES, Streamers, formatTime, LEVELS } from './courses.js';
+import { NetTowCourse } from './netTow.js';
 import { Ribbon, RibbonMesh } from './ribbon.js';
 import { bodyShape } from './geom.js';
 import { CourseShadow } from './shadow.js';
 import { PlaneShadow } from '../view/planeShadow.js';
 import { LOCATION } from '../sim/location.js';
 import { getAircraft } from '../aircraft/index.js';
+import { AiEntrants } from './aiEntrants.js';
+import { aiCanFly } from '../ml/challengeGuides.js';
 
 export { LEVELS };
 export const MINUTES = [2, 5, 10]; // balloon burst time limits
@@ -33,7 +36,7 @@ export function bestKey(mode, level, field, minutes) {
 }
 
 export const MODES = { none: { title: 'Free flying', about: 'No challenge: just fly.' } };
-for (const C of COURSES) MODES[C.id] = { title: C.title, about: C.about, Course: C };
+for (const C of [...COURSES, NetTowCourse]) MODES[C.id] = { title: C.title, about: C.about, Course: C };
 
 const BEST_KEY = 'rcsim.best.v1';
 const _v = new Vector3();
@@ -108,7 +111,9 @@ function sfx(sound, kind) {
 export class Challenges {
   /**
    * @param {object} o { scene, obstacles, ground, wind, sound, aircraftTypes() -> entries for the
-   *                     streamer planes, makeProxy(entry), root (HUD element), marker (element) }
+   *                     streamer planes, makeProxy(entry), root (HUD element), marker (element),
+   *                     aiFlyers() -> the AI flyers ([{ id, aircraft, pilot }], src/ml/aiFlyers.js),
+   *                     who have a go too }
    */
   constructor(o) {
     this.o = o;
@@ -126,18 +131,21 @@ export class Challenges {
     this.theirs = new Map(); // peer id -> { ribbons, meshes, sent: [n, n] }
     this.pendingCuts = [];
     this.msgTimer = 0;
+    this.entrants = new AiEntrants(); // AI flyers having a go (src/game/aiEntrants.js)
+    this.aiList = null;
     this.#buildHud();
   }
 
   #buildHud() {
     const root = this.o.root;
     if (!root) return;
-    root.innerHTML = '<div class="ch-title"></div><div class="ch-big"></div><div class="ch-line"></div><div class="ch-best"></div>';
+    root.innerHTML = '<div class="ch-title"></div><div class="ch-big"></div><div class="ch-line"></div><div class="ch-best"></div><div class="ch-ai"></div>';
     this.hud = {
       title: root.querySelector('.ch-title'),
       big: root.querySelector('.ch-big'),
       line: root.querySelector('.ch-line'),
       best: root.querySelector('.ch-best'),
+      ai: root.querySelector('.ch-ai'),
     };
     this.msg = document.createElement('div');
     this.msg.id = 'challenge-msg';
@@ -227,9 +235,14 @@ export class Challenges {
       minutes: this.minutes,
       droneTypes: this.o.aircraftTypes?.() ?? [],
       makeProxy: this.o.makeProxy,
+      // (The insect net: sized for the model, with its own tuning.)
+      aircraftId: this.o.aircraftId?.(),
+      aircraftDef: this.o.aircraftDef?.(),
     };
     this.course = new M.Course(env);
+    this.env = env;
     this.o.scene.add(this.course.group);
+    this.#setEntrants();
     // Shadows: one for everything that stays put, and the streamer planes'
     // own (src/game/shadow.js).
     this.courseShadow ||= new CourseShadow(this.o.scene, this.o.ground);
@@ -243,7 +256,21 @@ export class Challenges {
     this.say(M.title);
   }
 
+  /** The AI flyers have a go too (each its own copy of the course), if they can fly this one. */
+  #setEntrants() {
+    const list = this.o.aiFlyers?.() ?? [];
+    this.aiList = list;
+    const M = MODES[this.mode];
+    if (!this.course || !M.Course || !aiCanFly(this.mode) || !list.length) {
+      this.entrants.clear();
+      return;
+    }
+    const flyers = list.map((f) => ({ id: f.id, aircraft: f.aircraft, pilot: f.pilot, name: `AI ${f.id.slice(2)} · ${getAircraft(f.aircraft)?.name ?? f.aircraft}` }));
+    this.entrants.set(this.mode, M.Course, this.env, flyers, this.course);
+  }
+
   #clear() {
+    this.entrants.clear();
     this.courseShadow?.setObjects(null);
     for (const d of this.course?.drones ?? []) d.shadow?.dispose();
     if (this.course) {
@@ -348,7 +375,10 @@ export class Challenges {
       shade: c.shadow?.strength ?? 0,
     };
     this.course.env.me = ac;
+    // (New AI flyers: they join in.)
+    if ((this.o.aiFlyers?.() ?? []) !== this.aiList) this.#setEntrants();
     if (!c.paused) {
+      this.entrants.update(dt, wind, floor);
       const was = this.course.state;
       this.course.update(ctx);
       const limit = this.course.limit;
@@ -449,6 +479,12 @@ export class Challenges {
       return;
     }
     const Course = MODES[this.mode].Course;
+    if (this.course.helped) {
+      // (AI flyers cut streamers too: not a time to keep.)
+      this.finished = { text: `${s.text}, with AI help` };
+      this.say(`Finished: ${s.text}, with AI help`);
+      return;
+    }
     const all = loadBest();
     const old = all[this.key];
     const better = !old || (Course.higher ? s.value > old.value : s.value < old.value);
@@ -476,6 +512,12 @@ export class Challenges {
     this.hud.big.textContent = big;
     this.hud.line.textContent = line;
     this.hud.best.textContent = best ? `Best ${best.text}${best.aircraft ? ` (${best.aircraft})` : ''}` : '';
+    // The AI flyers: what each is doing, and its best this session.
+    const ai = this.entrants.lines().map((x) => `<div><b>${x.name}</b> ${x.now}${x.best ? ` · best ${x.best}` : ''}</div>`).join('');
+    if (ai !== this.aiHtml) {
+      this.hud.ai.innerHTML = ai;
+      this.aiHtml = ai;
+    }
     this.#steps();
     this.#marker(camera, ac);
   }

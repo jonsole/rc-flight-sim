@@ -237,6 +237,7 @@ body.touch #splash .keys-only { display: none; }
 .tune-reset { padding: 2px 8px; }
 .tune-reset:disabled { opacity: 0.3; cursor: default; }
 .tune-note { display: block; color: #8a93a0; margin-top: 4px; text-align: right; }
+.esc-warning { color: #ffb34e; }
 .tune-group > .hint { padding-bottom: 10px; }
 .tune-files { margin-top: 10px; gap: 8px; }
 /* Start-up progress (src/ui/loading.js). */
@@ -252,6 +253,9 @@ body.touch #splash .keys-only { display: none; }
 #challenge .ch-big { font: 700 24px/1.15 ui-monospace, Menlo, Consolas, monospace; }
 #challenge .ch-best { font-size: 11px; color: #bcc; }
 #challenge .ch-best:empty { display: none; }
+#challenge .ch-ai { font-size: 11px; color: #bcc; margin-top: 4px; }
+#challenge .ch-ai:empty { display: none; }
+#challenge .ch-ai b { color: #e0e6ea; font-weight: 600; }
 body.challenge #mp-toast { top: 130px; }
 #challenge-msg {
   position: fixed; top: 30%; left: 50%; transform: translateX(-50%); z-index: 4; pointer-events: none; opacity: 0;

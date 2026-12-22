@@ -218,6 +218,12 @@ export class Peers {
         v.sweep = {};
       }
 
+      // The one the camera is following (watching an AI flyer): no label.
+      if (peer.id === me?.watching) {
+        v.tag.visible = false;
+        v.label.style.display = 'none';
+        continue;
+      }
       // Label: in the scene above the aeroplane when in view; otherwise a
       // marker on the edge of the screen on the side the aeroplane is.
       const dist = me ? me.aircraft.position.distanceTo(ac.position) : 0;

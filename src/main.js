@@ -3,6 +3,7 @@ import { Aircraft } from './sim/aircraft.js';
 import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
 import { seasonFor } from './world/seasons.js';
+import { WindArrows } from './view/windArrows.js';
 import { Wind } from './sim/wind.js';
 import { World, RUNWAY } from './world/world.js';
 import { AIRCRAFT, getAircraft, loadModelFile, loadModelFiles, onModelLoaded } from './aircraft/index.js';
@@ -10,9 +11,13 @@ import { AircraftPreview } from './ui/preview.js';
 import { Input } from './input/input.js';
 import { TouchControls, isTouchDevice } from './input/touch.js';
 import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
+import { SmokeTrail } from './view/smoke.js';
 import { Debris } from './view/debris.js';
+import { wingFlex } from './view/wingFlex.js';
 import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
+import { updateGrassWash } from './world/grassWash.js';
+import { updateLandingShadows } from './world/landing.js';
 import { Shadows } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
 import { Peers } from './view/peers.js';
@@ -23,7 +28,7 @@ import { clockHours, dayOfYear } from './world/sun.js';
 import { cloudTypeFor } from './world/clouds.js';
 import { OSD } from './ui/osd.js';
 import { Panel } from './ui/panel.js';
-import { loadSettings, saveSettings } from './ui/settings.js';
+import { cloudSettingKey, loadSettings, saveSettings } from './ui/settings.js';
 import { EngineSound } from './audio/engine.js';
 import { LOCATION, listedLocations, clubAngle, clubToWorld, pilotSpot } from './sim/location.js';
 import { QUALITY, qualityPreset, viewDistance } from './world/quality.js';
@@ -36,6 +41,8 @@ import { weatherFor } from './world/mist.js';
 import { snowFor, snowLineFor, snowAtHeight } from './world/snow.js';
 import { loadEdits } from './sim/edits.js';
 import { Editor } from './editor/editor.js';
+import { AiFlyers } from './ml/aiFlyers.js';
+import { chooseStrip, sameStrip } from './ml/fieldStrip.js';
 import { Challenges, MODES, LEVELS } from './game/challenges.js';
 
 // The version running: the GitHub commit it was built from, and its date.
@@ -101,11 +108,13 @@ renderer.shadowMap.type = PCFSoftShadowMap;
 // Scenery edits for this field (src/sim/edits.js), before anything is built.
 loadEdits(LOCATION.id, LOCATION.layout.edits);
 const obstacles = new Obstacles();
-const world = new World(obstacles, { quality, viewDistance: viewDistance(settings), treeStyle: settings.treeStyle, renderer, defer: true });
+const world = new World(obstacles, { quality, grassDistance: settings.grassDistance, viewDistance: viewDistance(settings), treeStyle: settings.treeStyle, renderer, defer: true });
 // Built a step at a time, the start screen showing how far it's got.
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
-wind.setTrees(obstacles.trees); // trees shelter the field and stir up the air behind them
+let windArrows;
+[wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
+wind.setTrees(obstacles.trees, obstacles.shapes);
 const input = new Input();
 const rig = new CameraRig(settings);
 // Scenery shadows (redrawn only when the sun moves; smaller map on phones),
@@ -156,7 +165,7 @@ const editor = new Editor({
   canvas,
   root: document.getElementById('editor'),
   onRebuilt: () => {
-    wind.setTrees(obstacles.trees);
+    wind.setTrees(obstacles.trees, obstacles.shapes);
     windsockPos.set(obstacles.windsock?.x ?? 0, obstacles.windsock?.height ?? 5, obstacles.windsock?.z ?? 0);
     challenges.relayout();
   },
@@ -183,17 +192,25 @@ function openEditor() {
 
 let entry = null; // selected aircraft (registry entry)
 let aircraft = null; // flight model
+// Watching an AI flyer (V): the camera follows it instead of you, in
+// whichever camera mode you're in. You keep flying meanwhile.
+let watching = null; // its id ('ai2'), or null for your own plane
 let model = null; // 3D model
+let updateFlex;
 let modelBack = 0; // how far the model reaches behind its middle (m; set in replaceModel, for handHold)
 
 /** Swap in another aircraft: new flight model, 3D model and camera mounts. */
 const debris = new Debris(world.scene, ground);
-// Tracks in lying snow from the wheels, skids and airframe (src/world/snowTracks.js).
+const smoke = new SmokeTrail();
+const smokeLight = world.sun.color.clone();
+world.scene.add(smoke.mesh);
+// Tracks in lying snow from the wheels, skids and airframe.
 const snowTracks = new SnowTracks();
 world.scene.add(snowTracks.mesh);
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
+  smoke.clear();
   debris.clear();
   if (model) {
     world.scene.remove(model.root);
@@ -214,6 +231,7 @@ function replaceModel() {
   const box = new Box3().setFromObject(model.root);
   modelBack = box.isEmpty() ? 0 : Math.max(0, -box.min.x);
   navLights = addNavLights(model, { shine: true });
+  updateFlex = wingFlex(model, aircraft.wingSpan, navLights);
   planeShadow.setModel(model, entry.def.wingSpan);
   world.scene.add(model.root);
   snowTracks.setModel(model);
@@ -227,6 +245,7 @@ function loadAircraft(id) {
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   aircraft.assistMode = settings.assist;
   replaceModel();
+  watching = null;
   rig.setAircraft(entry);
 }
 
@@ -236,14 +255,42 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
+  for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
+  aircraft.tow = old.tow; // (the insect net, still on)
   // A different prop: show it.
   if (JSON.stringify(aircraft.def.motor.prop) !== oldProp) replaceModel();
 }
 // The 3D model files (src/aircraft/models/*.glb) were loaded before this
 // module (src/boot.js).
 loadAircraft(settings.aircraft);
+// A plane chosen by link (?plane=): with its own flight assist.
+if (!settings.assist) settings.assist = entry.defaultAssist;
+// Checked: an unknown challenge is free flying, an unknown level normal.
+if (!MODES[settings.challenge]) settings.challenge = 'none';
+if (!LEVELS[settings.challengeLevel]) settings.challengeLevel = 'normal';
+saveSettings(settings);
+
+/**
+ * The address shows what you're flying, to share or bookmark:
+ * ?field=&plane=&challenge=&level= (and &minutes= for the balloon burst),
+ * keeping anything else there (a room). Updated as they change.
+ */
+function syncUrl() {
+  const q = new URLSearchParams(location.search);
+  q.set('field', LOCATION.id);
+  q.set('plane', entry.id);
+  const ch = MODES[settings.challenge] && settings.challenge !== 'none' ? settings.challenge : null;
+  for (const k of ['challenge', 'level', 'minutes']) q.delete(k);
+  if (ch) {
+    q.set('challenge', ch);
+    q.set('level', settings.challengeLevel);
+    if (ch === 'balloons') q.set('minutes', String(settings.balloonMinutes));
+  }
+  const url = `${location.pathname}?${q.toString()}${location.hash}`;
+  if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(null, '', url);
+}
 const osd = new OSD(document.getElementById('osd'));
 const sound = new EngineSound();
 // Challenges: hoops, balloons, limbo, pylon race, streamer cutting (src/game/).
@@ -255,6 +302,8 @@ const challenges = new Challenges({
   sound,
   root: document.getElementById('challenge'),
   marker: document.getElementById('challenge-mark'),
+  aircraftId: () => entry.id,
+  aircraftDef: () => entry.def,
   // The streamer planes: the loaded models, yours last.
   aircraftTypes: () => {
     const loaded = AIRCRAFT.filter((a) => a.fileScene && a.id !== entry.id);
@@ -262,6 +311,7 @@ const challenges = new Challenges({
   },
   makeProxy: (e) => new Aircraft(e.def, { ground }),
   aircraftName: () => entry.name,
+  aiFlyers: () => ai.pilots,
 });
 const analog = document.getElementById('analog');
 {
@@ -318,9 +368,12 @@ function applySettings() {
   wind.speed = settings.windSpeed;
   wind.directionDeg = settings.windDir;
   wind.turbulence = settings.turbulence;
+  wind.thermalStrength = settings.thermalStrength;
+  wind.slopeLift = settings.slopeLift;
   applyTime(); // (and the cloud cover)
   world.setGodRays(settings.godRays === false ? 0 : 1);
-  world.setVolumetricClouds(settings.clouds3d !== false);
+  const cloudKey = cloudSettingKey(settings.graphics);
+  world.setVolumetricClouds(cloudKey !== null && settings[cloudKey]);
   sound.volume = settings.volume;
   osd.showHud = settings.showHud;
   const showTouch = settings.touchControls === 'on' || (settings.touchControls === 'auto' && (TOUCH_DEVICE || touchSeen));
@@ -440,6 +493,7 @@ function handHold(def) {
 }
 
 function resetAircraft() {
+  smoke.clear();
   // Put the model back together if anything broke off.
   if (aircraft.broken.size || debris.items.length) replaceModel();
   // Take off into wind along the runway (which may be turned: the club frame).
@@ -526,6 +580,7 @@ function selectAircraft(id) {
   resetAircraft();
   if (panel?.visible) panel.render();
   updateSplash();
+  syncUrl();
 }
 
 // --- Multiplayer -------------------------------------------------------------
@@ -538,6 +593,71 @@ peers.addShadow = (model, span) => {
   s.setModel(model, span);
   return s;
 };
+// AI flyers (Menu → Flying): aeroplanes flown by trained neural networks
+// (src/ml/), flying circuits from the runway (taking off and landing into
+// wind, as you do) or round the middle of the field. Drawn like other players.
+/** Where they take off and land: the runway, or straight into a stronger wind (src/ml/fieldStrip.js). */
+function aiStrip() {
+  const [px, pz] = pilotSpot();
+  return chooseStrip({ windFromDeg: settings.windDir, windSpeed: settings.windSpeed, ground, obstacles, pilot: { x: px, z: pz } });
+}
+// (Worked out only while there are AI flyers: checking every strip near you
+// for trees takes up to a second.)
+let aiStripNow = null;
+let aiStripFor = null; // the wind it was worked out for
+const ai = (() => {
+  const [x, z] = clubToWorld(RUNWAY.x, RUNWAY.z);
+  const [px, pz] = pilotSpot();
+  return new AiFlyers({ ground, wind, obstacles }, { x, z, radius: 90, strip: aiStripNow, pilot: { x: px, z: pz }, windSpeed: settings.windSpeed }, getAircraft);
+})();
+// You in their way (rolling or sat on their lane, or low over it): they
+// hold short, or go around. Their lane is 5 m beside the runway, so you on
+// the runway itself don't count: only within 3 m of their line.
+ai.field.blocked = () => {
+  const p = aircraft.position;
+  const s = ai.field.strip;
+  if (!s) return false;
+  return p.y - ground.heightAt(p.x, p.z) < 5 && Math.abs(s.lateral(p)) < 3 && Math.abs(s.along(p)) < s.length / 2 + 15;
+};
+/** The wind changed enough to move their strip: they start again from the pits. */
+function updateAiStrip() {
+  if (!(Number(settings.aiFlyers) > 0)) return;
+  const wind = `${settings.windDir},${settings.windSpeed}`;
+  if (wind === aiStripFor) return;
+  aiStripFor = wind;
+  const s = aiStrip();
+  // (Wind speed alone: only if it crosses a model's circuit limit does
+  // anything change, but starting again then is simplest.)
+  if (sameStrip(s, aiStripNow) && Math.abs(settings.windSpeed - (ai.field.windSpeed ?? 0)) < 1) return;
+  aiStripNow = s;
+  ai.setStrip(s, settings.windSpeed);
+}
+let aiStripTimer = 0;
+/** After the wind setting stops changing (dragging a slider changes it many times). */
+function updateAiStripSoon() {
+  clearTimeout(aiStripTimer);
+  aiStripTimer = setTimeout(updateAiStrip, 400);
+}
+function watchedPilot() {
+  return watching ? ai.pilots.find((p) => p.id === watching) ?? null : null;
+}
+/** V: your plane → AI 1 → AI 2 → … → your plane. */
+function cycleView() {
+  const order = [null, ...ai.pilots.map((p) => p.id)];
+  if (order.length === 1) {
+    watching = null;
+    toast('No AI flyers to watch: add some in Menu → Flying');
+    return;
+  }
+  watching = order[(order.indexOf(watching) + 1) % order.length];
+  const p = watchedPilot();
+  rig.setAircraft(p ? getAircraft(p.aircraft) : entry);
+  toast(p ? `Watching AI ${p.id.slice(2)} (${getAircraft(p.aircraft).name}) · V for the next` : 'Back to your plane');
+}
+function applyAi() {
+  updateAiStrip();
+  ai.set(Number(settings.aiFlyers) || 0, settings.aiAircraft, entry.id).catch((e) => console.warn('AI flyers:', e));
+}
 const mpBadge = document.getElementById('mp-badge');
 const mpToast = document.getElementById('mp-toast');
 const mpServer = () => settings.mpServer || ''; // (no built-in server)
@@ -644,7 +764,11 @@ const panel = new Panel(document.getElementById('panel'), {
     applySettings();
     saveSettings(settings);
     if (key === 'aircraft') selectAircraft(value);
+    if (key === 'aircraft' || key === 'aiFlyers' || key === 'aiAircraft') applyAi();
+    if (key === 'aiFlyers') panel.render(); // shows or hides the AI aircraft choice
+    if (key === 'windDir' || key === 'windSpeed') updateAiStripSoon();
     if (key === 'location') changeField(value);
+    if (key === 'grassDistance') world.setGrassDistance(value);
     // The scenery is built for these once, so they take effect on a reload.
     if (key === 'graphics' || key === 'viewDistance' || key === 'treeStyle') reloadKeepingRoom();
     if (key === 'googleKey' && googleTiles) {
@@ -661,6 +785,7 @@ const panel = new Panel(document.getElementById('panel'), {
       challenges.restart();
       resetAircraft();
       panel?.render(); // (the tab's options and description depend on the challenge)
+      syncUrl();
     }
   },
   onReset: resetAircraft,
@@ -673,6 +798,7 @@ const panel = new Panel(document.getElementById('panel'), {
   savedSpotText: () => savedSpotText(),
   aircraftEntry: () => entry,
   onRetune: () => retune(),
+  onNetRetune: () => challenges.restart(), // (the insect net changed: a new one, and start again)
   onClose: () => setMenu(false),
 });
 
@@ -707,6 +833,9 @@ input.onAction = (code) => {
     case 'KeyX':
       savePosition();
       break;
+    case 'KeyV':
+      cycleView();
+      break;
     case 'KeyC':
       settings.cameraMode = rig.cycle();
       saveSettings(settings);
@@ -723,6 +852,16 @@ input.onAction = (code) => {
     }
     case 'KeyP':
       paused = !paused;
+      break;
+    case 'KeyU':
+      settings.windArrows = !settings.windArrows;
+      saveSettings(settings);
+      if (panel.visible) panel.render();
+      break;
+    case 'KeyB':
+      settings.smoke = !settings.smoke;
+      saveSettings(settings);
+      if (panel.visible) panel.render();
       break;
     case 'KeyH':
       settings.showHud = !settings.showHud;
@@ -781,6 +920,7 @@ splashChallenge.addEventListener('change', (e) => {
   challenges.setMode(settings.challenge, false);
   challenges.restart();
   resetAircraft();
+  syncUrl();
 });
 const splashLevel = document.getElementById('splash-level');
 for (const [k, t] of Object.entries(LEVELS)) splashLevel.append(new Option(t, k));
@@ -795,6 +935,7 @@ splashLevel.addEventListener('change', (e) => {
   challenges.setLevel(settings.challengeLevel, settings.balloonMinutes);
   challenges.restart();
   resetAircraft();
+  syncUrl();
 });
 splashGraphics.addEventListener('change', (e) => {
   settings.graphics = e.target.value;
@@ -862,7 +1003,9 @@ applySettings();
 rig.setMode(settings.cameraMode);
 challenges.setMode(settings.challenge, false);
 challenges.setLevel(settings.challengeLevel, settings.balloonMinutes);
+syncUrl();
 resetAircraft();
+applyAi();
 paused = true; // until the splash is dismissed
 
 // --- Main loop -------------------------------------------------------------------
@@ -910,7 +1053,14 @@ function frame(now) {
     // points on the model as its tracks: src/world/snowTracks.js).
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
     aircraft.snowDepth = snowDepth(world.snow.cover);
+    aircraft.propEffects = settings.propEffects;
+    aircraft.wingOverstress = settings.wingOverstress;
     aircraft.update(dt);
+    smoke.update(dt, aircraft, wind, settings.smoke);
+    if (smoke.mesh.visible) {
+      smoke.mesh.material.color.copy(world.hemi.color).multiplyScalar(world.hemi.intensity * 0.45)
+        .add(smokeLight.copy(world.sun.color).multiplyScalar(world.sun.intensity * 0.4));
+    }
     // Parts that broke off in a crash fly away as debris.
     while (aircraft.breakEvents.length) {
       const ev = aircraft.breakEvents.shift();
@@ -918,8 +1068,10 @@ function frame(now) {
       snowTracks.setModel(model); // (without the part that came off)
     }
     debris.update(dt);
+    ai.update(dt);
     snowTracks.update(aircraft, dt, world.snow, debris.items);
-    osd.update(dt, aircraft);
+    const soaring = wind.thermalStrength > 0 || wind.slopeLift;
+    osd.update(dt, aircraft, soaring ? wind.at(aircraft.position, aircraft.time, windTmp).y : null);
   }
   // Following the clock: move the sun along every 20 s.
   if (settings.useClock && (clockTimer -= dt) <= 0) {
@@ -932,34 +1084,58 @@ function frame(now) {
   model.root.position.copy(aircraft.position);
   model.root.quaternion.copy(aircraft.orientation);
   model.update(aircraft, paused ? 0 : dt);
+  updateFlex(aircraft, paused ? 0 : dt);
   navLights.update(world.night, now / 1000, rig.camera, window.innerHeight, aircraft.broken);
 
   const fpv = rig.mode === 'fpv';
   const cockpitCam = fpv && settings.fpvMount === 'cockpit';
-  model.setPilotVisible(!cockpitCam, cockpitCam ? entry.views.cockpit : null);
+  // (The AI flyer being watched, if any: gone, e.g. fewer flyers now, back to you.)
+  const watched = watchedPilot();
+  if (watching && !watched) {
+    watching = null;
+    rig.setAircraft(entry);
+  }
+  model.setPilotVisible(!cockpitCam || !!watched, cockpitCam && !watched ? entry.views.cockpit : null);
   if (editor.active) editor.update(dt);
-  else rig.update(aircraft, dt);
+  else {
+    // Towing (the insect net): the chase camera stands back to see it.
+    rig.towReach = !watched && aircraft.tow && !aircraft.tow.snapped ? aircraft.tow.cordLength + aircraft.tow.diameter * 2 : 0;
+    rig.update(watched ? watched.pilot.ac : aircraft, dt);
+  }
   if (googleTiles?.visible) googleTiles.update(rig.camera, renderer, dt);
   // Other players (after the camera has moved, so their labels line up).
   rig.camera.updateMatrixWorld();
-  const solid = mp.connected && !paused && !aircraft.crashed && now / 1000 > mpGraceUntil;
+  const solid = !paused && !aircraft.crashed && now / 1000 > mpGraceUntil;
   peers.night = world.night;
   // Aeroplane shadows as dark as the scenery's.
   const shadowDark = world.shadowDarkness();
   peers.shadowCtx = { renderer, lightDir: world.lightDir, strength: shadowDark };
-  const hit = peers.update(mp.peers, dt, rig.camera, { aircraft, id: entry.id, solid });
+  // (AI flyers are drawn the same way, alongside them.)
+  const others = ai.peers.size ? new Map([...mp.peers, ...ai.peers]) : mp.peers;
+  const hit = peers.update(others, dt, rig.camera, { aircraft, id: entry.id, solid, watching });
   if (hit) {
     // Mid-air (or on the ground): the part that hit breaks off, and the other
     // player is told so they crash too (their view of us is a little older).
     aircraft.crash(`Collided with ${hit.peer.name}`);
     aircraft.breakAt({ part: hit.sample.part, crashSpeed: 3 }, hit.relSpeed);
     aircraft.velocity.lerp(hit.velocity, 0.5);
-    mp.sendHit(hit.peer.id, hit.theirPart, hit.relSpeed);
+    if (hit.peer.ai) ai.hit(hit.peer.id, hit.theirPart, hit.relSpeed);
+    else mp.sendHit(hit.peer.id, hit.theirPart, hit.relSpeed);
   }
   challenges.update(dt, { aircraft, entry, camera: rig.camera, paused: paused || editor.active, peers, mp, shadow: { renderer, lightDir: world.lightDir, strength: shadowDark } });
+  const showWind = settings.windArrows && !editor.active;
+  if (showWind) {
+    if (!windArrows) {
+      windArrows = new WindArrows();
+      world.scene.add(windArrows.mesh);
+    }
+    windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera, settings);
+  } else if (windArrows) windArrows.mesh.visible = false;
   world.updateShadows();
   world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
-  world.updateLod(rig.camera.position); // leafy crowns near the camera (src/world/lod.js)
+  world.updateLod(rig.camera.position, rig.camera); // leafy crowns near the camera (src/world/lod.js)
+  updateLandingShadows(aircraft, ground);
+  updateGrassWash(aircraft);
   planeShadow.update(renderer, aircraft.position, world.lightDir, shadowDark);
   world.updateWindsock(wind.at(windsockPos, 0, windTmp), dt, now / 1000);
   if (!paused) world.updateClouds(dt, wind); // (the steady wind: drift aloft)
@@ -973,7 +1149,7 @@ function frame(now) {
   rssi = Math.max(0, Math.min(99, Math.round(99 - dist / 8)));
   analog.style.opacity = fpv && settings.fpvAnalog ? String(0.06 + Math.max(0, (dist - 250) / 900)) : '0';
 
-  // In fog, nothing beyond what can be seen is drawn (smoother in thick fog).
+  // Only uniform falling snow limits visibility in every direction.
   {
     const far = Math.min(20000, world.visibleFar ?? Infinity);
     if (Math.abs(rig.camera.far - far) > 1) {
@@ -982,10 +1158,12 @@ function frame(now) {
     }
   }
   glare.update(rig.camera, world, obstacles, dt, settings.sunGlare !== false && !editor?.active);
-  world.renderClouds(renderer, rig.camera); // (3D clouds, High graphics)
+  world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
+    showLoads: settings.showLoads,
+    wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,
     paused,
@@ -998,7 +1176,13 @@ function frame(now) {
     vfov: rig.camera.fov,
     tilt: (settings.fpvTilt * Math.PI) / 180,
   });
-  sound.update(aircraft, dist, fpv, eye);
+  // The sound is the plane you're watching: yours, or the AI flyer you
+  // switched to (V). Bumps and crashes heard only from that one (the others'
+  // dropped, not saved up to all play at once when you switch to them).
+  const heard = watched ? watched.pilot.ac : aircraft;
+  for (const p of ai.pilots) if (p.pilot.ac !== heard) p.pilot.ac.impacts?.splice(0);
+  if (heard !== aircraft) aircraft.impacts?.splice(0);
+  sound.update(heard, heard === aircraft ? dist : eye.distanceTo(heard.position), fpv, eye);
 }
 
 // Before the Fly button comes on: get the graphics card ready, so the first
@@ -1018,7 +1202,7 @@ try {
 }
 setStage('Preparing the graphics…', 0.6);
 await nextFrame();
-world.updateLod(rig.camera.position);
+world.updateLod(rig.camera.position, rig.camera);
 world.updateShadows();
 renderer.render(world.scene, rig.camera);
 {
@@ -1043,6 +1227,8 @@ window.sim = {
   renderer,
   rig,
   mp,
+  /** AI flyers (src/ml/aiFlyers.js). */
+  ai,
   input,
   settings,
   challenges,

@@ -1,6 +1,7 @@
+import { edfModel } from './edfModel.js';
 // Aircraft registry. Each model's settings live in a JSON file in
 // src/aircraft/models/ (readable and editable on GitHub): which builder makes
-// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar), its name and summary, and the
+// it ("builder": se5a | buschtrottel | f22 | aeroscout | easystar | kestrel | edf), its name and summary, and the
 // builder's options (units: metres, kilograms, newtons, seconds; angles in
 // degrees where the name ends in "Deg"). A "tuning" section holds built-in
 // changes in the Tuning tab's terms (src/sim/tuning.js), applied on top.
@@ -8,70 +9,40 @@
 // file in the same folder (glTF, made in Blender: see src/aircraft/fileModel.js).
 //
 // Each entry: { id, name, summary, defaultAssist, def, geometry, views, createModel(opts) }
-import { buildSE5a } from './se5a.js';
-import { buildF22 } from './f22.js';
-import { buildBuschtrottel } from './buschtrottel.js';
-import { buildAeroScout } from './aeroscout.js';
-import { buildEasyStar } from './easystar.js';
-import { tunedDef } from '../sim/tuning.js';
+import { buildEntry, fromJson } from './defs.js';
 import { createFileModel } from './fileModel.js';
 import { propModel } from './prop.js';
 import { Group } from 'three';
+import { kestrelModel } from './kestrelModel.js';
 
 /** Stands in until the model file has loaded (and in tests, which don't load them). */
 function emptyModel() {
   return { root: new Group(), parts: {}, update() {}, setPilotVisible() {} };
 }
 
-const BUILDERS = { se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
-
-/** JSON options to the builders' terms: `…Deg` angles to radians (key without "Deg"); notes dropped. */
-export function fromJson(o) {
-  if (Array.isArray(o)) return o.map(fromJson);
-  if (!o || typeof o !== 'object') return o;
-  const out = {};
-  for (const [k, v] of Object.entries(o)) {
-    if (k === 'notes') continue;
-    if (k.endsWith('Deg') && typeof v === 'number') out[k.slice(0, -3)] = (v * Math.PI) / 180;
-    else if (k.endsWith('Deg') && v && typeof v === 'object') {
-      // e.g. "throwsDeg": { "aileron": 22 } (a group of angles)
-      out[k.slice(0, -3)] = Object.fromEntries(Object.entries(v).map(([kk, vv]) => [kk, (vv * Math.PI) / 180]));
-    } else out[k] = fromJson(v);
-  }
-  return out;
-}
+export { fromJson };
 
 /** An aircraft from its JSON file. */
 export function buildAircraft(json) {
-  const { builder, tuning, model: modelFile, sound, ...opts } = json;
-  const build = BUILDERS[builder];
-  if (!build) throw new Error(`${json.id}: unknown builder "${builder}"`);
-  let entry = build(fromJson(opts));
-  // Built-in tuning: becomes the model's defaults (a changed prop is drawn too).
-  if (tuning && Object.keys(tuning).length) entry = { ...entry, def: tunedDef(entry.def, tuning) };
-  // Its sound (src/audio/engine.js), if it has its own.
-  // (Measured tones are for the prop it came with: forProp, to tell.)
-  if (sound) {
-    const P = entry.def.motor.prop || {};
-    entry = { ...entry, def: { ...entry.def, sound: { ...fromJson(sound), forProp: `${P.blades || entry.def.motor.blades || 2}${P.tip}` } } };
-  }
+  const modelFile = json.model;
+  const entry = buildEntry(json);
   // The 3D model: its file (loadModelFiles), with the propeller drawn in code
   // at the file's prop marker, so a prop changed in Tuning shows.
   const withFile = {
     ...entry,
     modelFile: modelFile || null,
-    fileScene: null,
+    fileScene: json.builder === 'edf' ? edfModel(entry.geometry) : json.builder === 'kestrel' ? kestrelModel(entry.geometry) : null,
     /** opts.prop: the prop as tuned ({ diameterIn, pitchIn, blades, tip }); default the model's own. */
     createModel(o = {}) {
       if (!withFile.fileScene) return emptyModel();
-      return createFileModel(withFile.fileScene, { propFrom: propModel(o.prop || withFile.def.motor.prop) });
+      return createFileModel(withFile.fileScene, { propFrom: entry.def.motor.edf ? null : propModel(o.prop || withFile.def.motor.prop) });
     },
   };
   return withFile;
 }
 
 // Every model file, in this order first (the first is the default), then any others.
-const ORDER = ['eflite-se5a-900', 'buschtrottel-shockcub', 'buschtrottel-highlander', 'buschtrottel-agro', 'ft-mini-f22', 'hobbyzone-aeroscout', 'multiplex-easystar'];
+const ORDER = ['eflite-se5a-900', 'buschtrottel-shockcub', 'buschtrottel-highlander', 'buschtrottel-agro', 'ft-mini-f22', 'hobbyzone-aeroscout', 'multiplex-easystar', 'kestrel-3d', 'eflite-habu-ss-50', 'fms-futura-64', 'arrows-l39-50'];
 const files = Object.values(import.meta.glob('./models/*.json', { eager: true, import: 'default' }));
 files.sort((a, b) => {
   const ia = ORDER.indexOf(a.id);
@@ -96,6 +67,7 @@ export function loadModelFile(id, onProgress) {
   const a = getAircraft(id);
   if (!loads.has(a.id)) {
     loads.set(a.id, (async () => {
+      if (a.fileScene) return true;
       if (!a.modelFile) return false;
       const url = MODEL_URLS[a.modelFile];
       if (!url) {
