@@ -99,7 +99,7 @@ export class Aircraft {
       // Orthonormalise chord against span.
       chord.addScaledVector(span, -chord.dot(span)).normalize();
       const normal = new Vector3().crossVectors(span, chord).normalize();
-      return { ...s, pos: vec(s.pos), chord, span, normal, alpha: 0, cl: 0, stalled: 0, sep: null, deflection: 0 };
+      return { ...s, pos: vec(s.pos), chord, span, normal, alpha: 0, cl: 0, load: 0, stalled: 0, sep: null, deflection: 0 };
     });
     // Wingspan for ground effect: given by the definition, else estimated from
     // the outermost wing panel.
