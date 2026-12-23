@@ -32,6 +32,21 @@ const LEAF_SIZES = [1, 0.7, 0.5, 0.35];
 const LEAF_FRAC = 0.1;
 /** The atlas's rows: a leaf shape each (in the species' order, SPECIES_ORDER). */
 export const LEAF_ROWS = ['oak', 'ash', 'beech', 'sycamore', 'horseChestnut', 'birch', 'hawthorn', 'scotsPine', 'spruce', 'leyland', 'larch', 'yew', 'cedar'];
+// Bright leaf tips pass more light than overlapping leaves at the stalk.
+// Sample brightness before seasonal tinting so autumn keeps its own hue.
+// The distant atlas already contains the occlusion of the whole spray.
+export const LEAF_EXPOSURE = /* glsl */ `
+  #ifdef IMPOSTOR
+    float leafRow = vSpecies;
+    float tip = smoothstep(0.18, 0.79, alb.g / max(alb.a, 0.01));
+  #else
+    float leafRow = vLeafCell.y;
+    float tip = smoothstep(0.38, 1.06, diffuseColor.g) * mix(0.64, 1.0, vCardUp);
+  #endif
+  float leafExposure = mix(0.16, 1.0, tip)
+    * (leafRow < ${LEAF_ROWS.indexOf('scotsPine').toFixed(1)} ? 1.0 : 0.28);
+`;
+
 // Use the same bend for leaf cards, their shadows and the distant atlas.
 // The central leader stays fixed. Most of the bend is at the tips.
 export const TIP_BEND = 0.75;
@@ -1060,6 +1075,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
       }
       #endif`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
+      ${LEAF_EXPOSURE}
       {
         vec2 tsz = vec2(textureSize(map, 0));
         vec2 ddx = dFdx(vMapUv * tsz / ${LEAF_GRID});

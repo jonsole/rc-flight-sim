@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { hazeStrength } from '../src/world/volfog.js';
-import { leafLighting } from '../src/world/trees.js';
+import { makeImpostor } from '../src/world/impostor.js';
+import { addCloudShadows } from '../src/world/clouds.js';
+import { leafLighting, addLeafShading } from '../src/world/trees.js';
 import { DirectionalLight, MeshLambertMaterial, PerspectiveCamera, RepeatWrapping, ShaderLib } from 'three';
 import { Shadows, useShadowLayers } from '../src/world/shadows.js';
 import { turfMap } from '../src/world/relief.js';
@@ -27,6 +29,20 @@ it('applies leaf transmission once after directional shadows in Three.js', () =>
   expect(shader.match(/float through/g)).toHaveLength(1);
   expect(shader).toContain('directionalLightShadow.shadowIntensity * 0.45');
   expect(shader.indexOf('float through')).toBeGreaterThan(shader.indexOf('directionalLightShadow.shadowIntensity'));
+});
+
+it('keeps distant bark and snow out of backlighting and reuses the baked leaf sample', () => {
+  const material = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), { foliage: true });
+  const shader = { ...ShaderLib.lambert, uniforms: {} };
+  makeImpostor(material, { columns: 1 }).onBeforeCompile(shader);
+  const src = shader.fragmentShader;
+  expect(src.match(/impPick\(uImpAlbedo/g)).toHaveLength(1);
+  expect(src).toContain('float leafExposure');
+  expect(src).toContain('float snowMask = 0.0');
+  expect(src).toContain('snowMask = s;');
+  expect(src).toMatch(/#ifdef IMPOSTOR\s+if \(leaf\)\s+#endif\s+\{\s+float facing/);
+  expect(src.indexOf('scatter * (1.0 - snowMask)')).toBeGreaterThan(src.indexOf('snowMask = s;'));
+  expect(src.indexOf('float leafExposure')).toBeLessThan(src.indexOf('float through'));
 });
 
 it('includes distant crown casters only in the cached scenery shadow pass', () => {

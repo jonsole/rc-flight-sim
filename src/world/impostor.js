@@ -16,7 +16,7 @@ import {
   WebGLRenderTarget, OrthographicCamera, Scene, Mesh, ShaderMaterial, BufferGeometry,
   Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace,
 } from 'three';
-import { bendGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT } from './fluffy.js';
+import { bendGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
 import { leafLighting, leafUniforms } from './trees.js';
 
@@ -321,7 +321,8 @@ export function makeImpostor(material, atlas) {
           #if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
             diffuseColor.rgb /= max(vColor, vec3(0.05));
           #endif
-        } else discard;`)
+        } else discard;
+        ${LEAF_EXPOSURE}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = impN;`);
   };

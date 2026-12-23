@@ -303,11 +303,18 @@ export function leafLighting(shadow = 1) {
       {
         float facing = max(dot(-geometryViewDir, directLight.direction), 0.0);
         float back = max(-dot(geometryNormal, directLight.direction), 0.0);
-        // Diffuse transmission within a spray, with a warmer rim
-        // looking into the sun. Reuse the shadowed light for both.
-        float through = back * (0.22 + 0.52 * pow(facing, 4.0));
+        // The normal belongs to a whole spray, so even a side-on spray
+        // has some blades facing away from us. Keep the original diffuse
+        // term outside the forward lobe. Moonlight is below the threshold.
+        float lobe = facing * facing;
+        lobe *= lobe;
+        float sun = smoothstep(0.32, 1.35, directLight.color.r);
+        float through = back * (0.22 + 0.52 * lobe);
+        vec3 scatter = vec3(1.15, 1.04, 0.65) * through;
+        scatter += vec3(1.78, 1.32, 0.32) * sun * lobe
+          * (0.58 + 0.66 * back) * leafExposure;
         reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
-          * vec3(1.15, 1.04, 0.65) * through;
+          * scatter * (1.0 - snowMask);
       }
       $2`);
 }
