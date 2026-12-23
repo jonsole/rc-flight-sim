@@ -4,46 +4,71 @@
 // collisions use.
 import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, Color, DoubleSide } from 'three';
 
+import { LOCATION } from '../sim/location.js';
+import { addFacades, surface as S } from './facades.js';
+import { drawHotel } from './glocknerhof.js';
+
 const WALLS = {
-  house: ['#9c5f45', '#a87457', '#b9a58a', '#8f5240', '#c9c0ae'],
-  other: ['#b8b4aa', '#a9aaa6', '#c4bda9', '#8d9091'],
+  house: ['#ffe0cd', '#ffd799', '#e6c6a0', '#e1b7aa', '#fff6e0'],
+  other: ['#f0e6ce', '#d0dedd', '#ffdda9', '#e7ded4'],
 };
 const ROOFS = {
-  pitched: ['#4b3a33', '#5a3b30', '#3f4246', '#6b4a3a'],
+  pitched: ['#765343', '#ae6045', '#515963', '#956045'],
   flat: ['#6d6d6a', '#7c7b76', '#5d5f60', '#8a8a86'],
 };
 
 /** @param {ReturnType<import('../sim/buildings.js').prepareBuilding>[]} buildings */
-export function buildingsMesh(buildings) {
+export function buildingsMesh(buildings, site = LOCATION.id) {
   const pos = [];
   const col = [];
+  const bay = [];
   const c = new Color();
   let seed = 9;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const pick = (list) => list[Math.floor(rnd() * list.length)];
-  const tri = (a, b, d, colour) => {
+  const tint = new Color();
+  const tri = (a, b, d, colour, layer = S.plain, uv = [0, 1, 1, 1, .5, 0]) => {
     pos.push(...a, ...b, ...d);
-    for (let i = 0; i < 3; i++) col.push(colour.r, colour.g, colour.b);
+    tint.set(colour);
+    for (let i = 0; i < 3; i++) {
+      col.push(tint.r, tint.g, tint.b);
+      bay.push(uv[i * 2], uv[i * 2 + 1], layer);
+    }
   };
-  const quad = (a, b, d, e, colour) => {
-    tri(a, b, d, colour);
-    tri(a, d, e, colour);
+  // Bottom left, bottom right, top right, top left.
+  const quad = (a, b, d, e, colour, layer, u = 1, v = 1) => {
+    tri(a, b, d, colour, layer, [0, v, u, v, u, 0]);
+    tri(a, d, e, colour, layer, [0, v, u, 0, 0, 0]);
   };
   const wallCol = new Color();
   const roofCol = new Color();
   for (const b of buildings) {
-    const house = /house|residential|terrace|detached|semi|bungalow|garage/.test(b.kind) || (b.gable && b.kind === 'yes');
+    if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri)) continue;
+    const span = Math.max(b.x1 - b.x0, b.z1 - b.z0);
+    const shed = /industrial|warehouse|hangar|barn|shed|garage/.test(b.kind) ||
+      (/commercial|yes/.test(b.kind) && span > 22 && b.ridge - b.y0 < 11);
+    const house = !shed && (/house|residential|terrace|detached|semi|bungalow/.test(b.kind) ||
+      (b.kind === 'yes' && (b.gable || span < 18)));
     wallCol.set(pick(house ? WALLS.house : WALLS.other)).multiplyScalar(0.92 + rnd() * 0.16);
     roofCol.set(pick(b.gable ? ROOFS.pitched : ROOFS.flat)).multiplyScalar(0.9 + rnd() * 0.2);
     const top = b.gable ? b.eave : b.ridge;
     const p = b.pts;
-    // Walls.
+    const brick = house && site !== 'glocknerhof' && rnd() < .68;
+    const floors = shed ? 1 : Math.max(1, Math.round((top - b.y0) / (house ? 3 : 3.6)));
+    const facade = shed ? S.metal : brick ? S.house : house ? S.render : S.office;
+    const roof = b.gable ? S.tile : S.seam;
+    // Narrow returns and service walls don't get a compressed row of windows.
     for (let i = 0; i < p.length; i++) {
       const [x0, z0] = p[i];
       const [x1, z1] = p[(i + 1) % p.length];
       // A little darker on alternate walls, so corners read.
       c.copy(wallCol).multiplyScalar(i % 2 ? 0.94 : 1);
-      quad([x0, b.y0, z0], [x1, b.y0, z1], [x1, top, z1], [x0, top, z0], c);
+      const length = Math.hypot(x1 - x0, z1 - z0);
+      const bays = Math.max(1, Math.round(length / (shed ? 7 : 3.5)));
+      const layer = length < 2 ? (brick ? S.brick : S.plain) : shed && length >= 5 && i % 2 === 0 ? S.loading : facade;
+      const wallTop = b.gable ? top : top - .28;
+      quad([x0, b.y0, z0], [x1, b.y0, z1], [x1, wallTop, z1], [x0, wallTop, z0], c, layer, bays, floors);
+      if (!b.gable) quad([x0, wallTop, z0], [x1, wallTop, z1], [x1, top, z1], [x0, top, z0], roofCol);
     }
     if (b.gable) {
       // Start the ring on a long side: a-c long, c-d short.
@@ -54,24 +79,27 @@ export function buildingsMesh(buildings) {
       const r2 = mid(e, a);
       const at = (u) => [u[0], b.eave, u[1]];
       // Roof slopes, overhanging nothing (keeps it simple and exact).
-      quad(at(a), at(cc), r1, r2, roofCol);
+      quad(at(a), at(cc), r1, r2, roofCol, roof, b.gable.halfL, b.gable.halfW / 2);
       c.copy(roofCol).multiplyScalar(0.85);
-      quad(at(d), at(e), r2, r1, c);
+      quad(at(d), at(e), r2, r1, c, roof, b.gable.halfL, b.gable.halfW / 2);
       // Gable ends.
-      tri(at(cc), at(d), r1, wallCol);
-      tri(at(e), at(a), r2, wallCol);
+      tri(at(cc), at(d), r1, wallCol, brick ? S.brick : S.plain);
+      tri(at(e), at(a), r2, wallCol, brick ? S.brick : S.plain);
     } else {
       const contour = p.map(([x, z]) => new Vector2(x, z));
       for (const [i, j, k] of ShapeUtils.triangulateShape(contour, [])) {
-        tri([p[i][0], top, p[i][1]], [p[j][0], top, p[j][1]], [p[k][0], top, p[k][1]], roofCol);
+        tri([p[i][0], top, p[i][1]], [p[j][0], top, p[j][1]], [p[k][0], top, p[k][1]], roofCol, roof,
+          [i, j, k].flatMap(n => [p[n][0] / 6, p[n][1] / 6]));
       }
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.setAttribute('bay', new Float32BufferAttribute(bay, 3));
   g.computeVertexNormals();
   const m = new Mesh(g, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  addFacades(m.material);
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
