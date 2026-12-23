@@ -12,13 +12,14 @@ import { snowUniforms } from './snow.js';
 import { leafUniforms } from './trees.js';
 import { inLake } from '../sim/lake.js';
 import { onTrack } from './woodland.js';
+import { plantFade } from './plantFade.js';
 import { grassRange } from './quality.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 
 function patch(kind) {
   const flower = kind === 'flowers', cut = kind === 'cut';
   const rnd = rng(6593);
-  const pos = [], colors = [], indices = [];
+  const pos = [], colors = [], indices = [], spine = [];
   const point = (x, y, z, r, g, b) => {
     pos.push(x, y, z);
     colors.push(r, g, b);
@@ -39,7 +40,10 @@ function patch(kind) {
     const lean = h * (flower ? 0.12 : 0.24 + rnd() * 0.62);
     const w = flower ? 0.005 : cut ? 0.008 : 0.011;
     const light = 0.68 + rnd() * 0.48;
+    // All vertices of a stem and its bloom share one stable fade phase.
+    const phase = (i * 0.618034) % 1;
     const blade = (t, side, k) => {
+      spine.push(x + dx * lean * t * t, h * t, z + dz * lean * t * t, phase);
       const value = light * k;
       return point(x + dx * lean * t * t - dz * side * w, h * t, z + dz * lean * t * t + dx * side * w,
         value * (0.12 + t * 0.12), value * 0.31, value * 0.055);
@@ -57,6 +61,8 @@ function patch(kind) {
     }
     if (!flower) continue;
     const cx = x + dx * lean, cz = z + dz * lean;
+    // Collapse petals into the flower head, never towards the ground.
+    spine.push(cx, h, cz, phase);
     const centre = point(cx, h, cz, 1, 0.49, 0.03);
     const yellow = rnd() < 0.5;
     for (let j = 0; j < 7; j++) {
@@ -64,12 +70,14 @@ function patch(kind) {
       const petal = (offset) => point(cx + Math.cos(angle + offset) * 0.035,
         h + 0.011 + Math.sin(angle + a) * 0.016, cz + Math.sin(angle + offset) * 0.035,
         1, yellow ? 0.72 : 0.98, yellow ? 0.06 : 0.86);
+      spine.push(cx, h, cz, phase, cx, h, cz, phase);
       indices.push(centre, petal(-0.38), petal(0.38));
     }
   }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geo.setAttribute('plantSpine', new Float32BufferAttribute(spine, 4));
   geo.setIndex(indices);
   // Treat the tufts as a softly lit surface. Vertical blade normals
   // otherwise produce black slivers on the shaded side of every tuft.
@@ -80,7 +88,7 @@ function patch(kind) {
 }
 
 function batch(kind, radius, capacity) {
-  const mat = addCloudShadows(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true }));
+  const mat = addCloudShadows(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true, transparent: true, forceSinglePass: true }));
   const prev = mat.onBeforeCompile;
   mat.customProgramCacheKey = () => 'meadow-' + radius;
   mat.onBeforeCompile = (shader, renderer) => {
@@ -95,15 +103,14 @@ function batch(kind, radius, capacity) {
         ${WASH_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
-        float fade = 1.0 - smoothstep(${(radius * 0.65).toFixed(1)}, ${radius}.0, distance(cameraPosition, root));
         float snow = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
-        fade *= 1.0 - smoothstep(0.03, 0.62, snow);
         float gust = 0.65 + 0.35 * sin(uLeafTime * 3.0 - dot(root.xz, uWindDir.xz) * 1.8);
         vec3 wake = grassWash(root);
         vec3 bend = uWindDir * min(uWindSpeed * 0.045, 0.45) * gust + vec3(wake.x, 0.0, wake.y);
-        transformed += transpose(mat3(instanceMatrix)) * bend * max(position.y, 0.0);
+        transformed += transpose(mat3(instanceMatrix)) * bend * max(transformed.y, 0.0);
         transformed.y *= 1.0 - 0.7 * wake.z;
-        transformed *= fade;`);
+        transformed *= 1.0 - smoothstep(0.03, 0.62, snow);`);
+    plantFade(shader, radius.toFixed(1));
   };
   const mesh = new InstancedMesh(patch(kind), mat, capacity);
   mesh.frustumCulled = false;

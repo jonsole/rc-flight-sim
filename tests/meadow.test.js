@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene } from 'three';
+import { PerspectiveCamera, Scene, ShaderLib } from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import { inField, setLocation } from '../src/sim/location.js';
 import { QUALITY } from '../src/world/quality.js';
@@ -134,4 +134,48 @@ it('switches grass off and back on without duplicating scenery or losing winter'
   expect(world.scene.children).toHaveLength(3);
   expect(world.woodland.grass.material.visible).toBe(true);
   expect(restored.flowers.material.visible).toBe(false);
+});
+
+it('tapers blades and petals to their own stems without moving the plant', async () => {
+  const { Woodland } = await import('../src/world/woodland.js');
+  const meadow = new Meadow(QUALITY.medium);
+  const woodland = new Woodland(QUALITY.medium);
+  for (const mesh of [...meadow.meshes, woodland.grass]) {
+    const shader = { ...ShaderLib.lambert, uniforms: {} };
+    mesh.material.onBeforeCompile(shader);
+    expect(mesh.material.transparent && mesh.material.forceSinglePass).toBe(true);
+    expect(shader.fragmentShader).toContain('diffuseColor.a *= vPlantCoverage');
+    expect(shader.vertexShader).toContain('mix(plantSpine.xyz, position');
+    const { position, plantSpine } = mesh.geometry.attributes;
+    expect(plantSpine.count).toBe(position.count);
+    expect(plantSpine.array.every(Number.isFinite)).toBe(true);
+    expect(new Set(Array.from({ length: position.count }, (_, i) => plantSpine.getW(i))).size).toBeGreaterThan(1);
+    // At the far edge every triangle must have at least two coincident
+    // points. No scraps of geometry may survive the CPU distance cutoff.
+    const indices = mesh.geometry.index.array;
+    const same = (a, b) => plantSpine.getX(a) === plantSpine.getX(b) &&
+      plantSpine.getY(a) === plantSpine.getY(b) && plantSpine.getZ(a) === plantSpine.getZ(b);
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = indices.subarray(i, i + 3);
+      expect(same(a, b) || same(b, c) || same(c, a)).toBe(true);
+      expect(plantSpine.getW(a)).toBe(plantSpine.getW(b));
+      expect(plantSpine.getW(b)).toBe(plantSpine.getW(c));
+      for (const j of [a, b, c]) expect(Math.abs(plantSpine.getY(j) - position.getY(j))).toBeLessThan(.03);
+    }
+  }
+});
+
+it('keeps visible roots stable across a grid rebuild on a low approach', () => {
+  const meadow = new Meadow(QUALITY.medium);
+  const camera = new PerspectiveCamera(55, 16 / 9, .1, 1000);
+  function frame(z) {
+    camera.position.set(24, 1, z);
+    camera.updateMatrixWorld();
+    meadow.update(camera.position, camera);
+    return meadow.meshes.map(mesh => roots(mesh).filter(([x, z]) =>
+      Math.abs(x - 24) < 2 && z < -32 && z > -48));
+  }
+  const before = frame(-26.999);
+  expect(before.every(list => list.length > 0)).toBe(true);
+  expect(frame(-27.001)).toEqual(before);
 });
