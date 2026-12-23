@@ -337,6 +337,17 @@ export class Obstacles {
       club.push({ type: 'box', name: 'the gazebo', min: [gz.x - 1.6, 2.1, gz.z - 1.6], max: [gz.x + 1.6, 2.7, gz.z + 1.6] });
       club.push({ type: 'box', name: 'the pits table', min: [gz.x - 1, 0, gz.z + 0.2], max: [gz.x + 1, 0.75, gz.z + 1] });
     }
+    this.pits = L.pits;
+    if (this.pits) {
+      for (const { x, z } of this.pits.stations) {
+        club.push({ type: 'box', name: 'the pits table', min: [x - 1.1, 0, z - .55], max: [x + 1.1, .86, z + .55] });
+        club.push({ type: 'cylinder', name: 'the parasol pole', x, z: z + .8, r: .04, y0: 0, y1: 2.5 });
+        club.push({ type: 'cone', name: 'the parasol', solid: true, x, z: z + .8, r: 1.92, y0: 2.18, h: .36 });
+      }
+      const { x, z, r, h } = this.pits.shade;
+      club.push({ type: 'cylinder', name: 'the shade pole', x, z, r: .055, y0: 0, y1: h });
+      club.push({ type: 'cone', name: 'the shade', solid: true, x, z, r: r * .65, y0: 1.8, h: h - 1.8 });
+    }
     // Windsock pole (kept in world coordinates: it swings with the wind).
     // Placed in the editor (world frame), or taken away (false), or the site's own.
     const ws = L.windsock;
@@ -549,7 +560,7 @@ export class Obstacles {
 /** A club-frame shape in world coordinates: boxes become turned slabs. */
 function clubShapeToWorld(s) {
   if (!clubAngle()) return s;
-  if (s.type === 'cylinder') {
+  if (s.type === 'cylinder' || s.type === 'cone') {
     const [x, z] = clubToWorld(s.x, s.z);
     return { ...s, x, z };
   }

@@ -30,6 +30,7 @@ import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CON
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
 import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
+import { fieldCabin, assemblyArea, fieldMarquee } from './fieldPits.js';
 import { clubhouse, shippingContainer, car, gazebo, pyramidTent, gravelTexture, bushes, bushMatrix, siteFence, bushShapes, leafyBushShapes, bushTwigShapes } from './props.js';
 
 const smooth = (e0, e1, x) => {
@@ -1542,13 +1543,14 @@ export class World {
     });
     // Pits and club buildings in the club frame; cars and site fences in the world.
     const clubThings = ob.gazebo ? [gazebo(ob.gazebo)] : [];
-    if (ob.hut) clubThings.push(clubhouse(ob.hut));
+    if (ob.hut) clubThings.push(ob.hut.cabin ? fieldCabin(ob.hut) : clubhouse(ob.hut));
+    if (ob.pits) clubThings.push(assemblyArea(ob.pits));
     if (ob.container) clubThings.push(shippingContainer(ob.container));
     for (const o of clubThings) {
       shadowy(o);
       this.club.add(o);
     }
-    for (const o of ob.tents.map(pyramidTent)) {
+    for (const o of ob.tents.map(t => t.marquee ? fieldMarquee(t) : pyramidTent(t))) {
       shadowy(o);
       o.userData.kind = 'tent';
       this.scene.add(o);
