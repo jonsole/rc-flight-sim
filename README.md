@@ -378,6 +378,11 @@ Medium / High: how detailed the trees are and how far out, screen
 resolution, shadow sharpness) and scenery distance. Both are on the start
 screen too.
 
+Leafy trees and bushes switch to distant pictures according to crown size,
+camera height and zoom. Small hedges switch sooner than mature trees.
+Zooming in restores detail up to the range set by graphics quality.
+The change is visual only. Collisions and wind still use the full scenery.
+
 Barrack Field scenery contains Environment Agency LIDAR data © Environment Agency
 copyright and/or database right, licensed under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/),

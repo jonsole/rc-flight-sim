@@ -226,7 +226,9 @@ export function trunk(seed, detailed = false, tp = {}) {
     const az = (i / limbs) * Math.PI * 2 + rnd() * 0.8;
     const y0 = Math.min(top - 0.01, pick(tp.y0, 0.3, 0.16));
     const up = pick(tp.up, 0.55, 0.45); // 30-55 degrees above level (average)
-    const len = pick(tp.len, 0.17, 0.1);
+    // The crown supplies the long forks. Keep trunk stubs inside that
+    // framework so they do not spear out past the outer leaves.
+    const len = pick(tp.len, 0.17, 0.1) * 0.70;
     const dir = new Vector3(Math.cos(az) * Math.cos(up), Math.sin(up), Math.sin(az) * Math.cos(up));
     const start = new Vector3(lean * (y0 / top), y0, 0);
     const mid = start.clone().addScaledVector(dir, len * 0.5);
@@ -298,7 +300,9 @@ export function leafLighting(shadow = 1) {
       {
         float facing = max(dot(-geometryViewDir, directLight.direction), 0.0);
         float back = max(-dot(geometryNormal, directLight.direction), 0.0);
-        float through = back * (0.08 + 0.38 * pow(facing, 4.0));
+        // Diffuse transmission within a spray, with a warmer rim
+        // looking into the sun. Reuse the shadowed light for both.
+        float through = back * (0.22 + 0.52 * pow(facing, 4.0));
         reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
           * vec3(1.15, 1.04, 0.65) * through;
       }

@@ -1386,7 +1386,7 @@ export class World {
       m.customDepthMaterial = fluffyDepthMaterial(this.quality.leafy.detail);
       pickAsBall(m);
     }
-    lod.update(this.lodAt?.x ?? 0, this.lodAt?.z ?? 0, true);
+    lod.update(this.lodAt?.x ?? 0, this.lodAt?.z ?? 0, true, this.lodAt?.y, this.lodAt?.zoom);
     if (this.seasonDay != null) lod.setSeason(this.seasonDay);
     this.#syncTwigs(lod);
     for (const m of [...lod.meshes, ...lod.shadows]) {
@@ -1485,8 +1485,10 @@ export class World {
       this.woodland.update(camPos);
       this.meadow?.update(camPos, camera);
     }
-    this.lodAt = { x: camPos.x, z: camPos.z };
-    for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);
+    // Focal length relative to a 45° vertical field of view.
+    const zoom = camera?.isPerspectiveCamera ? camera.projectionMatrix.elements[5] * Math.tan(Math.PI / 8) : 1;
+    this.lodAt = { x: camPos.x, z: camPos.z, y: camPos.y, zoom };
+    for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z, false, camPos.y, zoom)) this.#syncTwigs(lod);
   }
 
   #props() {
