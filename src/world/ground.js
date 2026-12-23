@@ -347,12 +347,21 @@ ${mownGlsl()}
         // Soil moisture varies in broad swathes with smaller worn patches.
         // Anchor these to the field so they stay put as the camera moves.
         if (grassy > 0.0) {
-          float grain = gNoise(p / 1.7 + 0.33 * patches);
-          float damp = smoothstep(0.26, 0.69, 0.62 * patches + 0.25 * gNoise(p / 6.3) + 0.13 * grain);
+          // Stretch the shorter patches along the field and bend their edges
+          // with the broad moisture pattern. Reuse the grass grain for breakup.
+          vec2 drift = pc + vec2(6.0, -9.0) * (patches - 0.5);
+          float grain = gNoise(drift * vec2(0.41, 0.92));
+          float swath = gNoise(drift * vec2(0.09, 0.24) + grain * 0.24);
+          float moisture = 0.47 * patches + 0.35 * swath + 0.18 * grain;
+          float damp = smoothstep(0.28, 0.68, moisture);
           vec3 meadow = mix(vec3(1.22, 0.83, 1.22), vec3(0.52, 0.63, 1.25), damp);
           vec3 lawn = mix(vec3(1.03, 0.92, 1.54), vec3(0.51, 0.68, 1.67), damp);
-          float thatch = smoothstep(0.60, 0.88, grain * 0.6 + (1.0 - damp) * 0.4);
-          vec3 turf = mix(meadow, lawn, mown) + vec3(0.35, 0.11, 0.16) * thatch;
+          // Dry straw on exposed ground, richer hollows. The cut strip
+          // keeps more even colour so its mowing pattern stays legible.
+          float thatch = 1.0 - smoothstep(0.25, 0.44, moisture + 0.18 * (grass.g - 0.2));
+          vec3 turf = mix(meadow, lawn, mown);
+          turf *= 1.14 - 0.29 * damp;
+          turf = mix(turf, vec3(2.25, 1.25, 1.45), thatch * (0.88 - 0.48 * mown));
           g *= mix(vec3(1.0), turf, grassy * (1.0 - smoothstep(220.0, 480.0, rField)));
         }
         // Close up: blades (grassFineTexture) at two scales and angles, and

@@ -25,16 +25,30 @@ export function bakeContacts(ob) {
   };
   for (const t of ob.trees) {
     const r = Math.max(.5, crownOf(t).radius * .65);
-    ellipse(t.x, t.z, r, r, .52);
+    // Broad canopy shade with a denser core at the root flare.
+    ellipse(t.x, t.z, r * 1.22, r * 1.22, .39);
+    const root = Math.min(1.6, .55 + r * .23);
+    ellipse(t.x, t.z, root, root, .95);
   }
-  for (const b of ob.bushes) ellipse(b.x, b.z, b.w*.8, b.w*.8, .66);
+  for (const b of ob.bushes) {
+    ellipse(b.x, b.z, b.w, b.w, .52);
+    ellipse(b.x, b.z, b.w * .68, b.w * .68, .86);
+  }
   for (const c of ob.cars) ellipse(c.x, c.z, 1.18, 2.35, 1);
   for (const t of ob.tents) ellipse(t.x, t.z, t.r, t.r, .94);
   ctx.globalAlpha = 1;
-  function footprint(points) {
+  ctx.strokeStyle = '#fff';
+  ctx.lineJoin = 'round';
+  function footprint(points, margin = .46, strength = 1) {
+    ctx.globalAlpha = strength;
     ctx.beginPath();
     for (const [x,z] of points) ctx.lineTo(x,z);
     ctx.closePath();
+    // Carry occlusion just past the wall, even on the sunlit side.
+    if (margin) {
+      ctx.lineWidth = 2 * margin;
+      ctx.stroke();
+    }
     ctx.fill();
   }
   for (const b of ob.buildings) footprint(b.pts);
@@ -43,13 +57,32 @@ export function bakeContacts(ob) {
     const u = (b.l ?? b.w)/2, v = (b.d ?? b.w)/2;
     footprint([[-u,-v],[u,-v],[u,v],[-u,v]].map(([x,z]) => clubToWorld(b.x+x,b.z+z)));
   }
+  // Tables and shelters are in club coordinates and let skylight in below.
+  function furniture(x, z, u, v, strength) {
+    footprint([[-u,-v],[u,-v],[u,v],[-u,v]].map(([dx,dz]) => clubToWorld(x+dx,z+dz)), 0, strength);
+  }
+  if (ob.gazebo) {
+    const { x, z } = ob.gazebo;
+    furniture(x, z, 1.6, 1.6, .34);
+    furniture(x, z + .6, 1.1, .6, .8);
+  }
+  if (ob.table) furniture(ob.table.x, ob.table.z, 1.1, .6, .9);
+  if (ob.pits) {
+    for (const { x, z } of ob.pits.stations) {
+      furniture(x, z, 1.2, .7, .92);
+      ellipse(...clubToWorld(x, z + .8), 1.8, 1.8, .28);
+    }
+    const { x, z, r } = ob.pits.shade;
+    ellipse(...clubToWorld(x, z), r, r, .36);
+  }
   const result = document.createElement('canvas');
   result.width = result.height = size;
   const out = result.getContext('2d');
-  out.filter = 'blur(2px)';
+  out.filter = 'blur(2.8px)';
+  out.globalAlpha = .78;
   out.drawImage(canvas, 0, 0);
-  out.filter = 'blur(0.65px)';
-  out.globalAlpha = .47;
+  out.filter = 'blur(0.7px)';
+  out.globalAlpha = .84;
   out.drawImage(canvas, 0, 0);
   contactMap.value?.dispose();
   contactMap.value = new CanvasTexture(result);
@@ -61,5 +94,5 @@ export const CONTACT_GLSL = `
   vec2 contactUV = vGroundWorld.xz / ${span}.0;
   float contact = texture2D(contactMap, contactUV + 0.5).r;
   contact *= 1.0 - smoothstep(0.42, 0.495, max(abs(contactUV.x), abs(contactUV.y)));
-  outgoingLight *= vec3(1.0) - vec3(0.78, 0.73, 0.63) * contact;
+  outgoingLight *= vec3(1.0) - vec3(0.88, 0.83, 0.72) * contact;
 `;
