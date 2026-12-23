@@ -1,4 +1,6 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { bakeContacts } from './contacts.js';
+import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
@@ -615,8 +617,8 @@ export class World {
       this.lightDir.copy(this.sunDir);
       if (this.lightDir.y < 0.03) this.lightDir.y = 0.03;
       this.lightDir.normalize();
-      this.sun.intensity = 2.8 * daylight;
-      this.sun.color.setRGB(1, 0.95 - warm * 0.3, 0.88 - warm * 0.5);
+      this.sun.intensity = 3.45 * daylight;
+      this.sun.color.setRGB(1, 0.925 - warm * 0.275, 0.795 - warm * 0.415);
     } else {
       this.lightDir.copy(this.moonDir);
       if (this.lightDir.y < 0.05) this.lightDir.y = 0.05;
@@ -626,8 +628,8 @@ export class World {
     }
     // Sky light: blue by day, deep blue at night (never quite black, so the
     // ground and aeroplanes stay readable).
-    this.hemi.intensity = 0.12 + 1.0 * daylight + 0.08 * (1 - night);
-    this.hemi.color.setRGB(0.81 - 0.45 * night, 0.89 - 0.42 * night, 1 - 0.3 * night);
+    this.hemi.intensity = 0.12 + 0.72 * daylight + 0.08 * (1 - night);
+    this.hemi.color.setRGB(0.68 - 0.32 * night, 0.83 - 0.36 * night, 1 - 0.3 * night);
     this.hemi.groundColor.setRGB(0.3 * (1 - night) + 0.03, 0.35 * (1 - night) + 0.04, 0.2 * (1 - night) + 0.06);
     hazeColour(el, this.hazeBase);
     this.scene.fog.color.copy(this.hazeBase);
@@ -754,7 +756,9 @@ export class World {
     const overcast = lc.amount * 0.6 * (1 - smooth(lc.base - 10, lc.top, camPos.y));
     const dim = 1 - Math.max(veil * 0.75, overcast, inCloud * 0.8, Math.min(0.85, falling * 1.2));
     this.sun.intensity = (this.sunBase ?? this.sun.intensity) * dim;
-    this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + 0.15 * grey);
+    // Diffuse light fills shadows as the sky closes over.
+    const fill = Math.max(grey, overcast, cloudUniforms.cloudCover.value ** 3);
+    this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + (.15 + .36 * day) * fill);
   }
 
 
@@ -915,7 +919,7 @@ export class World {
     const tex = grassTexture();
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
-    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))), { sparkle: true });
+    const mat = addSnowCover(addCloudShadows(addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true })))), { sparkle: true });
     const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -938,7 +942,7 @@ export class World {
       g.rotateX(-Math.PI / 2);
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
       const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
-      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)), { sparkle: true })));
+      const rw = new Mesh(g, addLandingShadows(addSnowCover(addTurfRelief(addStripGrass(addCloudShadows(strip)), true), { sparkle: true })));
       // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
       rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
       rw.receiveShadow = true;
@@ -1062,6 +1066,7 @@ export class World {
    * Built once, and again after each edit (rebuildSite).
    */
   #site() {
+    bakeContacts(this.obstacles);
     this.woodland.index(this.obstacles.trees, this.obstacles.bushes);
     this.siteObjects = [];
     this.twigMeshes = [];

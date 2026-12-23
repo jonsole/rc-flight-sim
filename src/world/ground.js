@@ -13,6 +13,7 @@
 // it, unless the site has a coarser map of the country round about too
 // (`farGround`: mountains).
 import { CanvasTexture, SRGBColorSpace, Vector2, Vector3, RepeatWrapping, NoColorSpace } from 'three';
+import { contactMap, CONTACT_GLSL } from './contacts.js';
 import { floorUniforms, METRES } from './canopy.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 import { RUNWAY } from '../sim/terrain.js';
@@ -88,7 +89,7 @@ function mownGlsl() {
         ${parts.join('\n        ')}
         // Long grass: darker, browner, tufty. Cut grass: paler, in its pattern.
         vec3 longGrass = g * vec3(0.86, 0.84, 0.66) * (0.85 + 0.3 * gNoise(p / 2.5));
-        vec3 shortGrass = g * vec3(1.04, 1.06, 0.94) * (0.94 + 0.12 * pattern);
+        vec3 shortGrass = g * vec3(1.04, 1.06, 0.94) * (0.90 + 0.20 * pattern);
         g = mix(longGrass, shortGrass, cut);
         mown = max(cut, 1.0 - smoothstep(0.0, 1.5, dRunway));`;
 }
@@ -213,6 +214,7 @@ export function addGroundDetail(material, opts = {}) {
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
     Object.assign(shader.uniforms, groundUniforms, washUniforms, floorUniforms);
+    shader.uniforms.contactMap = contactMap;
     shader.uniforms.grassFine = { value: grassFineTexture() };
     shader.uniforms.grassFineMean = { value: fineMean.x };
     if (real) {
@@ -232,7 +234,7 @@ export function addGroundDetail(material, opts = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 p = vGroundWorld.xz;
 #ifdef HAS_LAKE
@@ -267,8 +269,8 @@ export function addGroundDetail(material, opts = {}) {
         float mown = ${LOCATION.layout.mown ? '0.0' : '1.0 - smoothstep(18.0, 26.0, min(dRunway, dPits))'};
         // Mowing stripes along the runway, 3.5 m wide.
         float stripe = smoothstep(-0.3, 0.3, sin(pc.y * 0.898));
-        g *= mix(1.0, 1.0 + 0.07 * stripe, mown);
-        g = mix(g, g * vec3(1.02, 1.05, 0.95), mown); // short grass is a fresher green
+        g *= mix(1.0, 0.925 + 0.15 * stripe, mown);
+        g = mix(g, g * vec3(1.01, 0.98, 1.08), mown); // short grass is a fresher green
 #ifdef REAL_GROUND
         // The site's own colour map, with the grass texture's detail and
         // the soft patches on top (by brightness, so roads stay grey).
@@ -426,7 +428,8 @@ ${mownGlsl()}
           g *= 1.0 - vec3(0.44, 0.40, 0.33) * shade * nearWood * grassy;
         }
         diffuseColor.rgb *= g;
-      `);
+      `).replace('#include <opaque_fragment>', `${CONTACT_GLSL}
+        #include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${real ? '|real' : ''}${real?.far ? '|far' : ''}${lakeBed ? '|lakeBed' : ''}`;

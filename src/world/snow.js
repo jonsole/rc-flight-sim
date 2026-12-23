@@ -271,6 +271,9 @@ export function addSnowCover(material, opts = {}) {
           #endif
           vec3 snowCol = snowColour(sp, n);
           #endif
+          // A mountain snow line can be active while the valley is dry.
+          // The upward-facing bonus alone must never whiten a summer tree.
+          s *= smoothstep(0.0, 0.08, snowHere);
           ${sparkle ? 'snowMask = s;' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);

@@ -18,7 +18,7 @@ import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
 import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
-import { Shadows } from './world/shadows.js';
+import { Shadows, useShadowLayers } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
 import { Peers } from './view/peers.js';
 import { addNavLights } from './view/navlights.js';
@@ -119,6 +119,7 @@ const input = new Input();
 const rig = new CameraRig(settings);
 // Scenery shadows (redrawn only when the sun moves; smaller map on phones),
 // and the aeroplane's own shadow, drawn every frame.
+useShadowLayers(renderer, world.sun);
 world.attachShadows(new Shadows(world.sun, { mapSize: quality.shadowMap }));
 const planeShadow = new PlaneShadow(world.scene, ground, { project: true }); // (onto trees and buildings too)
 // Looking into the sun washes the picture out (src/view/glare.js).
