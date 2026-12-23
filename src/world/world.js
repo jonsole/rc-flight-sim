@@ -1,4 +1,5 @@
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { updateGrassWind } from './grassWind.js';
 import { bakeContacts } from './contacts.js';
 import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
@@ -1053,11 +1054,12 @@ export class World {
     }
   }
 
-  /** Leaf sway and wind: time in seconds, wind speed m/s and direction it blows FROM (degrees). */
-  updateTrees(t, windSpeed, windFromDeg) {
+  /** Update the vegetation from the same wind and gust state as the aircraft. */
+  updateTrees(t, wind, dt) {
+    updateGrassWind(wind, dt);
     leafUniforms.uLeafTime.value = t;
-    leafUniforms.uWindSpeed.value = windSpeed;
-    const from = (windFromDeg * Math.PI) / 180;
+    leafUniforms.uWindSpeed.value = wind.speed + wind.gust.length() * 0.5;
+    const from = (wind.directionDeg * Math.PI) / 180;
     leafUniforms.uWindDir.value.set(-Math.sin(from), 0, Math.cos(from));
   }
 

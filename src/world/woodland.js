@@ -9,7 +9,7 @@ import { LOCATION, worldToClub } from '../sim/location.js';
 import { CAR_PARK, TRACK } from './ground.js';
 import { canopy, floorUniforms } from './canopy.js';
 import { addCloudShadows } from './clouds.js';
-import { leafUniforms } from './trees.js';
+import { GRASS_WIND_GLSL, grassWindUniforms } from './grassWind.js';
 import { snowUniforms } from './snow.js';
 import { plantFade } from './plantFade.js';
 import { QUALITY } from './quality.js';
@@ -94,20 +94,21 @@ function batch(kind, capacity, radius) {
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
     shader.uniforms.patchRadius = mat.userData.patchRadius;
-    Object.assign(shader.uniforms, leafUniforms, snowUniforms, floorUniforms);
+    Object.assign(shader.uniforms, grassWindUniforms, snowUniforms, floorUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float patchRadius, uSnow, uSnowLine, litter, uLeafTime, uWindSpeed;
-        uniform vec3 uWindDir;`)
+        uniform float patchRadius, uSnow, uSnowLine, litter;
+        ${GRASS_WIND_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
         float scalePatch = ${kind === 'grass' ? '1.0' : '1.0 - smoothstep(patchRadius - 7.0, patchRadius, distance(cameraPosition, root))'};
         float cover = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
         ${kind === 'leaves' ? 'scalePatch *= litter * (1.0 - smoothstep(0.0, 0.25, cover));' : `
           scalePatch *= 1.0 - smoothstep(0.1, 0.85, cover);
-          float gust = 0.6 + 0.4 * sin(uLeafTime * 3.0 - dot(root.xz, uWindDir.xz) * 1.8);
-          transformed += transpose(mat3(instanceMatrix)) * uWindDir * max(0.0, position.y)
-            * min(uWindSpeed * 0.035, 0.4) * gust;`}
+          vec2 sway = grassBend(root.xz) * 0.64;
+          vec3 local = transpose(mat3(instanceMatrix)) * vec3(sway.x, 0.0, sway.y);
+          transformed += local * max(position.y, 0.0) / length(instanceMatrix[0].xyz);
+          transformed.y *= 1.0 - 0.36 * dot(sway, sway);`}
         transformed *= scalePatch;`);
     if (kind === 'grass') plantFade(shader, 'patchRadius');
   };

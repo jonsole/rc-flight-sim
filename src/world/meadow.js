@@ -9,7 +9,7 @@ import { inField, worldToClub, LOCATION } from '../sim/location.js';
 import { noise3, rng } from '../sim/treeShapes.js';
 import { addCloudShadows } from './clouds.js';
 import { snowUniforms } from './snow.js';
-import { leafUniforms } from './trees.js';
+import { GRASS_WIND_GLSL, grassWindUniforms } from './grassWind.js';
 import { inLake } from '../sim/lake.js';
 import { onTrack } from './woodland.js';
 import { plantFade } from './plantFade.js';
@@ -93,22 +93,23 @@ function batch(kind, radius, capacity) {
   mat.customProgramCacheKey = () => 'meadow-' + radius;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
-    Object.assign(shader.uniforms, leafUniforms, snowUniforms, washUniforms);
+    Object.assign(shader.uniforms, grassWindUniforms, snowUniforms, washUniforms);
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
       '#include <normal_fragment_begin>\nnormal *= faceDirection;');
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float uSnow, uSnowLine, uLeafTime, uWindSpeed;
-        uniform vec3 uWindDir;
+        uniform float uSnow, uSnowLine;
+        ${GRASS_WIND_GLSL}
         ${WASH_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
         float snow = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
-        float gust = 0.65 + 0.35 * sin(uLeafTime * 3.0 - dot(root.xz, uWindDir.xz) * 1.8);
+        vec2 sway = grassBend(root.xz) * ${kind === 'cut' ? '0.38' : '1.0'};
         vec3 wake = grassWash(root);
-        vec3 bend = uWindDir * min(uWindSpeed * 0.045, 0.45) * gust + vec3(wake.x, 0.0, wake.y);
-        transformed += transpose(mat3(instanceMatrix)) * bend * max(transformed.y, 0.0);
-        transformed.y *= 1.0 - 0.7 * wake.z;
+        vec2 bend = sway + wake.xy;
+        vec3 local = transpose(mat3(instanceMatrix)) * vec3(bend.x, 0.0, bend.y);
+        transformed += local * max(transformed.y, 0.0) / length(instanceMatrix[0].xyz);
+        transformed.y *= (1.0 - 0.36 * dot(sway, sway)) * (1.0 - 0.7 * wake.z);
         transformed *= 1.0 - smoothstep(0.03, 0.62, snow);`);
     plantFade(shader, radius.toFixed(1));
   };

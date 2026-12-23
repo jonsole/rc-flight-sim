@@ -1133,7 +1133,7 @@ function frame(now) {
     windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera, settings);
   } else if (windArrows) windArrows.mesh.visible = false;
   world.updateShadows();
-  world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
+  world.updateTrees(now / 1000, wind, paused ? 0 : dt);
   world.updateLod(rig.camera.position, rig.camera); // leafy crowns near the camera (src/world/lod.js)
   updateLandingShadows(aircraft, ground);
   updateGrassWash(aircraft);

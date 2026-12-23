@@ -2,6 +2,8 @@
 // once. Mip filtering averages both the relief and colour at grazing angles.
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three';
 
+import { grassWindUniforms, GRASS_WIND_GLSL } from './grassWind.js';
+
 export function turfMap(size = 256) {
   const heights = new Float32Array(size * size);
   let seed = 761;
@@ -25,11 +27,17 @@ export function turfMap(size = 256) {
   }
   const pixels = new Uint8ClampedArray(size * size * 4);
   const h = (x, y) => heights[((y + size) % size) * size + (x + size) % size];
+  // Combine the slope across a blade and across its surrounding clump.
+  // The wider differences retain shape as mipmaps average away fine detail.
+  const slope = (x, y, dx, dy) => {
+    const delta = r => h(x - dx*r, y - dy*r) - h(x + dx*r, y + dy*r);
+    return 128 + 196 * delta(1) + 87 * delta(4) + 35 * delta(10);
+  };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const k = (y * size + x) * 4;
-      pixels[k] = 128 + 240 * (h(x-1,y) - h(x+1,y));
-      pixels[k+1] = 128 + 240 * (h(x,y-1) - h(x,y+1));
+      pixels[k] = slope(x, y, 1, 0);
+      pixels[k+1] = slope(x, y, 0, 1);
       pixels[k+2] = 128 + 133 * h(x,y);
       pixels[k+3] = 255;
     }
@@ -50,11 +58,12 @@ export function addTurfRelief(material, strip = false) {
   material.customProgramCacheKey = () => key + '|turfRelief' + strip;
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
+    Object.assign(shader.uniforms, grassWindUniforms);
     shader.uniforms.turfRelief = { value: relief ??= turfMap() };
     const world = strip ? 'vCloudWorld' : 'vGroundWorld';
     // Placement in metres, continuous across the edge of a grass runway.
     // Surface normals affect the lighting only. Snow is applied afterwards.
-    shader.fragmentShader = 'uniform sampler2D turfRelief;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = GRASS_WIND_GLSL + 'uniform sampler2D turfRelief;\n' + shader.fragmentShader.replace(
       '#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
       {
         vec2 xy = ${world}.xz;
@@ -71,13 +80,34 @@ export function addTurfRelief(material, strip = false) {
         float dry = smoothstep(0.14, 0.65, turfVariation);
         diffuseColor.rgb *= mix(vec3(1.0), max(vec3(0.36),
           vec3(1.0) + turfVariation * vec3(0.64, 0.47, 0.32) + dry * vec3(0.19, 0.015, -0.14)), amount);
-        vec2 slope = (coarse.rg + vec2(-fine.g, fine.r)) * amount * mix(0.92, 0.52, cut);
+        vec2 slope = (coarse.rg * 0.72 + vec2(-fine.g, fine.r)) * amount * mix(1.16, 0.55, cut);
+        // Tilt the lit tips downwind. Soil colour and roots stay fixed.
+        // Let the texture carry the moving fronts beyond the last 3D tuft.
+        float exposed = 1.0 - smoothstep(0.03, 0.62, max(uSnow,
+          smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, ${world}.y)));
+        float moving = amount * exposed * (1.0 - smoothstep(32.0, 105.0, dist));
+        if (moving > 0.0) {
+          vec2 bend = grassBend(xy);
+          slope += bend * moving * mix(0.56, 0.11, cut);
+        }
+        // A third, oblique layer resolves centimetre-scale blade ridges.
+        // Explicit gradients keep mip selection stable at the fade boundary.
+        mat2 rotate = mat2(0.8, 0.6, -0.6, 0.8);
+        vec2 uv = rotate * xy / 1.65;
+        vec2 du = dFdx(uv), dv = dFdy(uv);
+        float close = amount * exposed * (1.0 - smoothstep(8.0, 28.0, dist));
+        if (close > 0.0) {
+          vec2 ridge = textureGrad(turfRelief, uv, du, dv).rg - 0.502;
+          slope += transpose(rotate) * ridge * close * mix(1.48, 0.76, cut);
+        }
         ${strip ? '' : `
         // Gravel and hardstanding get a finer, neutral relief.
         float grit = (1.0 - grassy) * fade;
         diffuseColor.rgb *= 1.0 + grit * (coarse.b * 0.15 + fine.b * 0.3);
         slope += vec2(-fine.g, fine.r) * grit * 0.32;`}
-        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
+        // Project onto the terrain tangent plane, including sloping sites.
+        vec3 tilt = mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y);
+        normal = normalize(normal + tilt - normal * dot(tilt, normal));
       }`);
   };
   return material;
