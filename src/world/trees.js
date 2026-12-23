@@ -190,7 +190,7 @@ function taperedTube(points, r0, r1, radial = 6, segs = 5, round = false) {
  * many), where they leave it (`y0`), their angle up (`up`, radians) and
  * length (`len`), and thickness (`limbR`).
  */
-export function trunk(seed, detailed = false, tp = {}) {
+export function trunk(seed, detailed = false, tp = {}, { stemOnly = false } = {}) {
   // Detailed (close up): rounder, finer, with more side branches.
   const R = detailed ? 2 : 1;
   const tube = (pts, r0, r1, radial, segs) => taperedTube(pts, r0, detailed ? Math.max(r1 * 0.5, 0.001) : r1, radial * R - (detailed ? 2 : 0), segs * R, detailed);
@@ -220,7 +220,10 @@ export function trunk(seed, detailed = false, tp = {}) {
     const k = 1 + foot * foot * (ridge * 0.65 - 0.08);
     base.setXYZ(i, base.getX(i) * k, base.getY(i), base.getZ(i) * k);
   }
-  const limbs = tp.limbs ? tp.limbs[0] + Math.floor(rnd() * (tp.limbs[1] - tp.limbs[0] + 1)) : 5 + Math.floor(rnd() * 2);
+  // Leafy crowns carry their own connected limbs, even in winter. Only
+  // the classic solid crown needs separate branches on its trunk.
+  const [few, many] = tp.limbs ?? [5, 6];
+  const limbs = stemOnly ? 0 : few + Math.floor(rnd() * (many - few + 1));
   const pick = (range, a, b) => (range ? range[0] + rnd() * (range[1] - range[0]) : a + rnd() * b);
   for (let i = 0; i < limbs; i++) {
     const az = (i / limbs) * Math.PI * 2 + rnd() * 0.8;

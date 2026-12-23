@@ -608,7 +608,8 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
         // at distance, even on Low where there are only four cards.
         p.set(cx, cy, cz);
         if (fork) p.lerp(fork, k < 2 ? 0.53 : 1);
-        const spread = k < 2 ? 0.18 : tip ? 0.50 : depth * 0.62;
+        // A tip without its own fork stays tucked against the parent limb.
+        const spread = k < 2 ? 0.18 : tip ? (fork ? 0.50 : 0.32) : depth * 0.62;
         p.addScaledVector(out.set(ux, uy * 0.72 + 0.09, uz), r * spread / l);
       } else if (tip) p.addScaledVector(out.set(ux, uy, uz), 0.32 * r / l);
       // Redistribute existing cards along the leader and the inside of
@@ -756,6 +757,42 @@ function heading(rnd, up, out, outK) {
   return new Vector3((d.x / h) * Math.cos(up), Math.sin(up), (d.z / h) * Math.cos(up)).normalize();
 }
 
+// Each primary bough may support two nearby leaf clusters in addition
+// to its own. Both wood detail levels use the same forks and endpoints.
+function supportingBough(boughs, end, leader) {
+  let best = null;
+  let limit = leader ? 0.36 : 0.52;
+  for (const b of boughs) {
+    if (b.children >= 2 || b.mid.y > end.y + 0.08) continue;
+    const distance = b.end.distanceTo(end);
+    if (distance < limit && b.mid.distanceTo(end) < 0.85 * end.length()) {
+      best = b;
+      limit = distance;
+    }
+  }
+  return best;
+}
+
+// A sideways sweep common to both distances. Keep the bends in the
+// vertical plane proportional to horizontal reach, even on tall leaders.
+function limbPath(a, b, wood, turn, detail) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const reach = Math.hypot(dx, dz);
+  const sweep = turn * (0.10 + wood.crook * 0.44);
+  const mid = a.clone().lerp(b, 0.5);
+  mid.x -= dz * sweep;
+  mid.z += dx * sweep;
+  mid.y += reach * (wood.bow - 0.055 + 0.07 * turn);
+  if (!detail) return [a, mid, b];
+  const knee = a.clone().lerp(mid, 0.52);
+  const elbow = mid.clone().lerp(b, 0.48);
+  knee.y += 0.08 * reach;
+  elbow.y -= 0.055 * reach;
+  elbow.x -= dz * sweep * 0.4;
+  elbow.z += dx * sweep * 0.4;
+  return [a, knee, mid, elbow, b];
+}
+
 /**
  * A crown's wood: limbs out to each leaf clump, side branches along them and
  * twigs off those, as the species grows them. `close`: detailed (round,
@@ -784,24 +821,35 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
     return tube(pts, r0, r1, bush ? radial : 3, bush ? segs : 2);
   };
   const path = (a, b, n, bow, crookK) => (close ? crooked(rx, a, b, n, bow, crookK) : [a, a.clone().lerp(b, 0.5).add(new Vector3(0, bow * a.distanceTo(b), 0)), b]);
-  // A leader: one stem on up through the crown.
+  // A shorter central stem supports the low forks of spreading trees.
+  const top = W.leader ? hi * 0.78 : W.start[1] + 0.04;
   if (!bush) {
-    // A shorter central stem supports the low forks of spreading trees.
-    const top = W.leader ? hi * 0.78 : W.start[1] + 0.04;
     parts.push(T([new Vector3(0, -0.65, 0), new Vector3(0, top, 0)],
       0.026 * W.thick, (W.leader ? 0.003 : 0.012) * W.thick, 7, 8));
   }
+  const boughs = [];
   for (let i = 0; i < clumps.length - 1; i++) {
     const [cx, cy, cz, r] = clumps[i];
     const end = new Vector3(cx, cy, cz).multiplyScalar(0.85 + rnd() * 0.1);
     let y0 = bush ? from : between(rnd, W.start);
     if (W.leader && !bush) y0 = Math.min(y0, end.y - 0.05); // off the leader, below its clump
     if (end.y < y0 + 0.1 && !W.leader) y0 = end.y - 0.1; // low limbs leave the trunk lower
-    const start = new Vector3(0, y0, 0);
-    const limb = path(start, end, 4, W.bow, W.crook);
-    const lr0 = (bush ? 0.011 : W.leader ? 0.009 : 0.015) * W.thick;
-    parts.push(T(limb, lr0, 0.0042 * Math.sqrt(W.thick), 7, 8));
+    if (!bush) y0 = Math.max(-0.65, Math.min(y0, top));
+    const parent = bush ? null : supportingBough(boughs, end, W.leader);
+    const start = parent ? parent.fork : new Vector3(0, y0, 0);
+    const turn = Math.sin(seed * 1.83 + i * 2.4);
+    const limb = bush ? path(start, end, 4, W.bow, W.crook) : limbPath(start, end, W, turn, close);
     const curve = new CatmullRomCurve3(limb);
+    // The midpoint is a tube ring on both the two- and eight-segment
+    // meshes. A child begins exactly on its parent's centreline.
+    if (parent) parent.children++;
+    else if (!bush) {
+      // Select parents by the common control point, even if the extra
+      // bends slightly change the arc length of the high-detail curve.
+      boughs.push({ end, mid: limb[limb.length >> 1], fork: curve.getPointAt(0.5), children: 0 });
+    }
+    const lr0 = (bush ? 0.011 : parent ? 0.008 : W.leader ? 0.011 : 0.019) * W.thick;
+    parts.push(T(limb, lr0, 0.0042 * Math.sqrt(W.thick), 7, 8));
     if (close) {
       // ... carrying on past the end as a twig, so no limb ends in a stub.
       const dir = curve.getTangentAt(1);
@@ -815,7 +863,10 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
     const nSide = Math.max(bush ? 1 : 2, intBetween(rnd, W.sides));
     for (let k = 0; k < nSide; k++) {
       const fork = forks?.[k];
-      const at = curve.getPointAt(fork ? 0.72 + k * 0.19 : Math.min(0.97, 0.3 + ((k + rnd() * 0.8) / nSide) * 0.65));
+      const t = fork ? 0.5 + k * 0.25 : Math.min(0.97, 0.3 + ((k + rnd() * 0.8) / nSide) * 0.65);
+      // On the coarse mesh, follow the actual straight tube sections.
+      const at = close || bush ? curve.getPointAt(t) : curve.getPointAt(0.5)
+        .lerp(t < 0.5 ? start : end, Math.abs(2 * t - 1));
       const d = fork ? fork.clone().sub(at).normalize() : heading(rnd, between(rnd, W.sideUp), end, 0.8);
       const len = fork ? at.distanceTo(fork) : r * between(rnd, W.sideLen);
       const tip = fork ?? at.clone().addScaledVector(d, len);

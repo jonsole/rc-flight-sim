@@ -1217,7 +1217,7 @@ export class World {
       ? [
         // Near trunks grown as their species grows them (where it forks, its
         // main limbs): a design per trunk pick and species.
-        { trees: near, crowns: [], conifers: [], trunks: TRUNK_SEEDS.flatMap((seed) => SP.map((sp) => trunk(seed, false, WOOD[sp].trunk))),
+        { trees: near, crowns: [], conifers: [], trunks: TRUNK_SEEDS.flatMap((seed) => SP.map((sp) => trunk(seed, false, WOOD[sp].trunk, { stemOnly: true }))),
           trunkIndex: (t) => (t.pick % 3) * SP.length + Math.max(0, SP.indexOf(speciesOf(t).name)) },
         { trees: far, crowns: [], conifers: [], trunks: [simpleTrunk()] },
       ]
@@ -1426,7 +1426,7 @@ export class World {
     if (!this.woodCache.has(key)) {
       const w = WOOD[sp] ?? {};
       let geo;
-      if (kind === 'trunk') geo = trunk(seed, true, w.trunk);
+      if (kind === 'trunk') geo = trunk(seed, true, w.trunk, { stemOnly: true });
       else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER[sp], seed, { close: kind === 'coniferClose' });
       else geo = crownWood(seed, { from, wood: w.crown, bend: SPECIES[sp]?.bend, close: kind === 'close' });
       this.woodCache.set(key, geo);
