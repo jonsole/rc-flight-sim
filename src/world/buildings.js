@@ -21,7 +21,8 @@ const ROOFS = {
 export function buildingsMesh(buildings, site = LOCATION.id) {
   const pos = [];
   const col = [];
-  const bay = [];
+  const bay = [], rise = [];
+  let base;
   const c = new Color();
   let seed = 9;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -29,6 +30,7 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
   const tint = new Color();
   const tri = (a, b, d, colour, layer = S.plain, uv = [0, 1, 1, 1, .5, 0]) => {
     pos.push(...a, ...b, ...d);
+    rise.push(a[1] - base, b[1] - base, d[1] - base);
     tint.set(colour);
     for (let i = 0; i < 3; i++) {
       col.push(tint.r, tint.g, tint.b);
@@ -43,6 +45,7 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
   const wallCol = new Color();
   const roofCol = new Color();
   for (const b of buildings) {
+    base = b.y0;
     if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri)) continue;
     const span = Math.max(b.x1 - b.x0, b.z1 - b.z0);
     const shed = /industrial|warehouse|hangar|barn|shed|garage/.test(b.kind) ||
@@ -82,9 +85,17 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
       quad(at(a), at(cc), r1, r2, roofCol, roof, b.gable.halfL, b.gable.halfW / 2);
       c.copy(roofCol).multiplyScalar(0.85);
       quad(at(d), at(e), r2, r1, c, roof, b.gable.halfL, b.gable.halfW / 2);
-      // Gable ends.
-      tri(at(cc), at(d), r1, wallCol, brick ? S.brick : S.plain);
-      tri(at(e), at(a), r2, wallCol, brick ? S.brick : S.plain);
+      // Match brick courses to the wall below, including the partial
+      // storey up to the ridge. Project the apex onto the middle bay.
+      const gableEnd = (left, right, ridge) => {
+        const width = Math.hypot(right[0] - left[0], right[1] - left[1]);
+        const bays = Math.max(1, Math.round(width / 3.5));
+        const height = (b.ridge - b.eave) * floors / Math.max(0.1, b.eave - b.y0);
+        tri(at(left), at(right), ridge, wallCol, brick ? S.brick : S.plain,
+          [0, 0, bays, 0, bays / 2, -height]);
+      };
+      gableEnd(cc, d, r1);
+      gableEnd(e, a, r2);
     } else {
       const contour = p.map(([x, z]) => new Vector2(x, z));
       for (const [i, j, k] of ShapeUtils.triangulateShape(contour, [])) {
@@ -97,6 +108,7 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   g.setAttribute('bay', new Float32BufferAttribute(bay, 3));
+  g.setAttribute('rise', new Float32BufferAttribute(rise, 1));
   g.computeVertexNormals();
   const m = new Mesh(g, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   addFacades(m.material);

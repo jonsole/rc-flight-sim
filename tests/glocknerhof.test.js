@@ -84,6 +84,12 @@ describe('Hotel Glocknerhof', () => {
     const { fieldCabin, fieldMarquee, assemblyArea } = await import('../src/world/fieldPits.js');
     const { hut, tents, pits } = LOCATION.layout;
     const meshes = [fieldCabin(hut), fieldMarquee(tents[0]), assemblyArea(pits)];
+    const { surface } = await import('../src/world/facades.js');
+    const { position, bay, rise } = meshes[0].geometry.attributes;
+    expect(bay.count).toBe(position.count);
+    expect(rise.count).toBe(position.count);
+    const layers = new Set(bay.array.filter((_, i) => i % 3 === 2));
+    for (const kind of ['log', 'pane', 'shutter', 'tile']) expect(layers.has(surface[kind])).toBe(true);
     for (const m of meshes) {
       expect(m.isMesh).toBe(true);
       expect(m.children).toHaveLength(0);

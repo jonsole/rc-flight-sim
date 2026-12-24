@@ -3,16 +3,26 @@
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 
 const names = ['plain', 'brick', 'house', 'render', 'office', 'loading', 'metal',
-  'tile', 'seam', 'glazing', 'rail', 'arch', 'timber', 'hotel'];
+  'tile', 'seam', 'glazing', 'rail', 'arch', 'timber', 'hotel', 'log', 'pane', 'shutter', 'weather'];
 export const surface = Object.fromEntries(names.map((name, i) => [name, i]));
 
-function paint(ctx, name) {
+function paint(ctx, name, panes) {
+  let seed = 113;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const rect = (x, y, w, h, colour) => {
     ctx.fillStyle = colour;
     ctx.fillRect(x, y, w, h);
   };
   const glass = (x, y, w, h) => {
-    rect(x - 4, y - 4, w + 8, h + 11, '#0005');
+    panes.push({ x, y, w, h });
+    // Water runs off the ends of the sill, leaving a stained fan below.
+    for (const edge of [x, x + w]) {
+      for (let i = 0; i < 10; i++) {
+        rect(edge - 6 + random() * 10, y + h, 1 + random() * 4, 9 + random() * 33, '#53382113');
+      }
+    }
+    rect(x - 5, y - 5, w + 10, h + 14, '#24191480');
+    rect(x - 3, y + h + 4, w + 10, 7, '#271f1d55');
     rect(x - 2, y - 2, w + 4, h + 4, '#fff7e4');
     const sky = ctx.createLinearGradient(0, y, 0, y + h);
     sky.addColorStop(0, '#1c2832');
@@ -26,13 +36,48 @@ function paint(ctx, name) {
     rect(x - 5, y + h + 2, w + 10, 3, '#fffff1');
   };
   rect(0, 0, 128, 128, '#fff');
-  if (name === 'plain') return;
+  if (name === 'plain' || name === 'pane') return;
+  if (name === 'log') {
+    // Horizontal fibres and the darker rings of a knot.
+    for (let i = 0; i < 140; i++) {
+      const y = random() * 128;
+      const x = random() * 128;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 30, y + 9 * random() - 5, x + 12 + random() * 60, y + 3);
+      ctx.strokeStyle = '#47210e42';
+      ctx.lineWidth = 1 + random() * 2;
+      ctx.stroke();
+    }
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.ellipse(38, 55, 3 + i * 2, 5 + i * 4, -.2, 0, Math.PI * 2);
+      ctx.strokeStyle = '#55281164';
+      ctx.stroke();
+    }
+    const bevel = ctx.createLinearGradient(0, 0, 0, 128);
+    bevel.addColorStop(0, '#47200e70');
+    bevel.addColorStop(.18, '#47200e00');
+    bevel.addColorStop(.78, '#47200e00');
+    bevel.addColorStop(1, '#36150680');
+    rect(0, 0, 128, 128, bevel);
+    return;
+  }
+  if (name === 'shutter') {
+    for (let y = 0; y < 128; y += 8) rect(0, y, 128, 3, '#0008');
+    for (const x of [0, 110]) rect(x, 0, 18, 128, '#ababa3');
+    for (const y of [12, 108]) rect(0, y, 128, 8, '#565450');
+    return;
+  }
   if (name === 'tile' || name === 'seam') {
     const tile = name === 'tile';
     for (let y = 0; y < 128; y += tile ? 16 : 128) {
       rect(0, y, 128, tile ? 3 : 1, '#0005');
       for (let x = (y % 32) ? -4 : 0; x < 128; x += tile ? 8 : 16) {
-        rect(x, y, 2, tile ? 16 : 128, '#0003');
+        rect(x, y, tile ? 8 : 16, tile ? 16 : 128, 'rgba(63,40,31,' + random() * (tile ? .22 : .12) + ')');
+        rect(x, y, 2, tile ? 16 : 128, tile ? '#0004' : '#0005');
+        if (tile) rect(x, y + 3, 8, 1, '#fff8d755');
+        else rect(x + 2, y, 1, 128, '#fff7df3b');
         rect(x + 2, y, 2, tile ? 16 : 128, '#0001');
       }
     }
@@ -44,7 +89,7 @@ function paint(ctx, name) {
       rect(0, y, 128, .7, '#ffffdb70');
       for (let x = y % 8 ? -6 : 0; x < 128; x += 12) {
         rect(x, y, 1, 4, '#fffb');
-        if ((x + y) % 5 === 0) rect(x + 1, y + 1, 11, 3, '#0002');
+        rect(x + 1, y + 1, 11, 3, random() < .5 ? '#37190533' : '#ffdca62a');
       }
     }
   }
@@ -54,12 +99,24 @@ function paint(ctx, name) {
   if (name === 'metal' || name === 'loading') {
     rect(0, 0, 128, 128, '#b4bdba');
     for (let x = 0; x < 128; x += 4) rect(x, 0, 2, 128, '#0002');
+    // Fastener lines, rusty lap joints and a painted lower skirt.
+    for (const y of [5, 43, 96]) {
+      rect(0, y, 128, 1, '#1a292a88');
+      for (let x = 2; x < 128; x += 8) {
+        rect(x, y, 2, 2, '#384543');
+        if (random() < .35) rect(x, y+2, 2, random()*22, '#9a4f206b');
+      }
+    }
     rect(0, 101, 128, 27, '#455560');
     glass(6, 19, 116, 19);
     if (name === 'loading') {
       rect(16, 48, 96, 80, '#23343d');
       rect(21, 54, 86, 74, '#567286');
       for (let y = 56; y < 128; y += 4) rect(21, y, 86, 1, '#223849');
+      for (const x of [10, 111]) {
+        rect(x, 96, 7, 32, '#e8b033');
+        for (let y = 96; y < 128; y += 9) rect(x, y, 7, 4, '#242628');
+      }
       glass(27, 73, 74, 10);
     }
   }
@@ -111,8 +168,24 @@ function facadeTiles() {
   const size = 128 * 128 * 4;
   const pixels = new Uint8Array(names.length * size);
   names.forEach((name, i) => {
-    paint(ctx, name);
-    pixels.set(ctx.getImageData(0, 0, 128, 128).data, i * size);
+    if (name === 'weather') {
+      pixels.set(weatherTile(), i * size);
+      return;
+    }
+    const panes = [];
+    paint(ctx, name, panes);
+    const data = ctx.getImageData(0, 0, 128, 128).data;
+    // Alpha is a glass mask, not opacity. Keep the crossbars opaque.
+    for (const { x, y, w, h } of panes) {
+      for (let v = y; v < y + h; v++) {
+        for (let u = x; u < x + w; u++) {
+          if (Math.abs(u + .5 - x - w/2) < 1 || Math.abs(v + .5 - y - h/4 - 1) < 1) continue;
+          data[4 * (v * 128 + u) + 3] = 0;
+        }
+      }
+    }
+    if (name === 'pane') for (let j = 3; j < size; j += 4) data[j] = 0;
+    pixels.set(data, i * size);
   });
   tiles = new DataArrayTexture(pixels, 128, 128, names.length);
   tiles.colorSpace = SRGBColorSpace;
@@ -124,13 +197,92 @@ function facadeTiles() {
   return tiles;
 }
 
+// Tileable dirt, runoff and grit at different scales. Packed into a spare
+// layer of the colour array so they share its mip filtering on approach.
+export function weatherTile() {
+  let seed = 73;
+  const noise = (nx, ny) => {
+    const grid = Float32Array.from({ length: nx * ny }, () => (seed = seed * 16807 % 2147483647) / 2147483647);
+    const at = (x, y) => grid[x % nx + nx * (y % ny)];
+    return (x, y) => {
+      const u = x * nx / 128, v = y * ny / 128;
+      const i = Math.floor(u), j = Math.floor(v), a = u-i, b = v-j;
+      return ((1-a)*at(i,j) + a*at(i+1,j)) * (1-b) + ((1-a)*at(i,j+1) + a*at(i+1,j+1)) * b;
+    };
+  };
+  const stain = noise(5, 5), streak = noise(64, 4), grain = noise(128, 128), patch = noise(19, 19);
+  const encode = n => Math.round(255 * n ** (1 / 2.2));
+  const data = new Uint8Array(128 * 128 * 4);
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      const i = 4 * (y * 128 + x);
+      data[i] = encode(.7 * stain(x,y) + .3 * patch(x,y));
+      data[i+1] = encode(streak(x,y));
+      data[i+2] = encode(grain(x,y));
+      data[i+3] = 255;
+    }
+  }
+  return data;
+}
+
 export function addFacades(material) {
   material.customProgramCacheKey = () => 'building-facades';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeTiles = { value: facadeTiles() };
-    shader.vertexShader = 'attribute vec3 bay; varying vec3 vBay;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBay = bay;');
-    shader.fragmentShader = 'uniform highp sampler2DArray facadeTiles; varying vec3 vBay;\n' +
-      shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= texture(facadeTiles, vBay).rgb;');
+    shader.vertexShader = 'attribute vec3 bay; attribute float rise; varying vec3 vBay, vFabric;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBay = bay;
+        vFabric = vec3(position.x, rise, position.z);`);
+    shader.fragmentShader = 'uniform highp sampler2DArray facadeTiles; varying vec3 vBay, vFabric;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec4 finish = texture(facadeTiles, vBay);
+        float glass = 1.0 - finish.a;
+        float layer = floor(vBay.z + 0.5);
+        bool roof = layer == ${surface.tile}.0 || layer == ${surface.seam}.0;
+        // Break up the repeating room texture across storeys. Keep rain
+        // running vertically on walls and patchy on roof planes.
+        vec2 at = roof ? mat2(0.79, 0.43, -0.43, 0.79) * vFabric.xz
+                       : vec2(vFabric.x + vFabric.z * 0.81, vFabric.y);
+        vec3 wear = texture(facadeTiles, vec3(at / 8.0, ${surface.weather}.0)).rgb;
+        float dirt = smoothstep(0.46, 0.87, wear.r * 0.68 + wear.g * 0.32);
+        vec3 finishCol = diffuseColor.rgb * finish.rgb;
+        finishCol *= 0.88 + 0.24 * wear.b;
+        if (roof) {
+          finishCol *= mix(vec3(1.25, 1.22, 1.20), vec3(0.72, 0.76, 0.71), wear.r);
+          finishCol *= 1.0 - 0.18 * dirt;
+        } else {
+          float damp = 1.0 - smoothstep(0.42, 0.86 + 0.45 * wear.r, vFabric.y);
+          finishCol *= (1.04 - 0.30 * dirt) * mix(vec3(1.0), vec3(0.57, 0.58, 0.57), damp);
+        }
+        // Blinds stay registered to a room, even as the camera moves.
+        // Filter the bottom edge and lose the pattern on distant buildings.
+        float footprint = fwidth(vBay.y);
+        float blind = 0.0;
+        if (layer == ${surface.glazing}.0 || layer == ${surface.office}.0 ||
+            layer == ${surface.house}.0 || layer == ${surface.render}.0) {
+          float room = fract(52.982 * fract(dot(floor(vBay.xy) + 1.0, vec2(0.06711, 0.00584))));
+          float edge = 0.06 + 0.57 * room * room;
+          blind = (1.0 - smoothstep(edge, edge + 0.01 + footprint, fract(vBay.y)))
+                * (1.0 - smoothstep(0.09, 0.3, footprint));
+        }
+        vec3 pane = layer == ${surface.pane}.0 ? vec3(0.035, 0.06, 0.08) : finish.rgb * 0.48;
+        diffuseColor.rgb = mix(finishCol, mix(pane, vec3(0.54, 0.46, 0.34), blind), glass);
+      `).replace('#include <opaque_fragment>', /* glsl */ `
+        #if NUM_DIR_LIGHTS > 0
+          // Approximate reflected sky and trees without a second scene pass.
+          // Shade glass independently of the brick, stucco or timber tint.
+          if (glass > 0.0) {
+            vec3 eye = normalize(vViewPosition);
+            vec3 ray = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
+            float horizon = smoothstep(-0.13, 0.16, ray.y + 0.12 * (wear.r - 0.5));
+            vec3 sky = mix(vec3(0.025, 0.045, 0.04), vec3(0.17, 0.27, 0.36), horizon);
+            float grazing = 1.0 - abs(dot(eye, normal));
+            float daylight = min(1.0, directionalLights[0].color.r * 0.32);
+            outgoingLight += sky * daylight * glass * (0.28 + 0.51 * grazing * grazing)
+              * (1.0 - 0.65 * blind)
+              * (0.70 + 0.54 * wear.r);
+          }
+        #endif
+        #include <opaque_fragment>`);
   };
 }
