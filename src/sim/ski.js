@@ -31,12 +31,11 @@ export function cablePoint(out, line, f, side) {
     a.top + (b.top - a.top)*k - (drag ? 2 : 6)*k*(1-k), a.z + (b.z - a.z)*k - offset*dx);
 }
 
-// Wheeled models would slide or tip over before throttle-up. Place them
-// already flying just off the slope, in separate multiplayer lanes.
+// Separate lanes on the level strip or farther downhill for the explicit air start.
 export function skiStart(lane, high) {
-  const distance = high ? 45 : 16;
+  const distance = high ? 45 : 8;
   const h = -clubAngle();
   const x = distance * Math.cos(h) + lane * 4 * Math.sin(h);
   const z = -distance * Math.sin(h) + lane * 4 * Math.cos(h);
-  return { x, z, y: heightAt(x, z) + (high ? 30 : 7), h };
+  return { x, z, y: heightAt(x, z) + (high ? 30 : 0), h };
 }

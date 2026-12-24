@@ -249,10 +249,17 @@ const GLOCKNERHOF = {
 const REITERALM = {
   id: 'reiteralm',
   name: 'Reiteralm · Austria',
-  summary: 'Launch downhill on the Gasselhöhe World Cup piste above Schladming, facing the Dachstein. The chairlift is on your left. Choose Snow off for summer terrain.',
+  summary: 'Take off between the trees on the Gasselhöhe World Cup piste above Schladming, facing the Dachstein. The chairlift is on your left. Choose Snow off for summer terrain.',
   dataUrl: () => import('../locations/reiteralm.json?url'),
   layout: {
     angle: -76,
+    // Graded start and scattered firs for short-field circuits, added to the mapped piste.
+    flat: { x0: -16, x1: 16, z0: -32, z1: 8, fade: 40 },
+    trees: [
+      { h: 13, r: 1.7, at: [[-14, -5], [16, 0], [-8, -28], [26, -34]] },
+      { h: 10, r: 1.3, at: [[-18, -9], [19, -5], [-12, -25], [23, -30], [20, -17]] },
+      { h: 15, r: 2, at: [[-5, -48], [31, -53]] },
+    ],
     runway: { x: 45, z: 0, length: 100, width: 26, style: 'none' },
     pilotPad: null, field: { x: 15, z: -40, r: 65 },
     hut: null, container: null, gazebo: null, table: null, windsock: null, fence: null, cars: [],

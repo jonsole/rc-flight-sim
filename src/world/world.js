@@ -13,7 +13,7 @@ import {
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { heightAt, gridHeight, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
+import { heightAt, gridHeight, gridCoordinate, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
 import { BuildingDetails } from './buildingDetails.js';
 import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
@@ -907,11 +907,13 @@ export class World {
     const c3 = new Color('#e8e2c0');
     const tmp = new Color();
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const z = p.getZ(i);
-      // PlaneGeometry vertex i is grid point (i % (seg+1), floor(i / (seg+1))).
-      const h = gridHeight(i % (seg + 1), Math.floor(i / (seg + 1)));
-      p.setY(i, h);
+      const ix = i % (seg + 1);
+      const iz = Math.floor(i / (seg + 1));
+      const x = gridCoordinate(ix);
+      const z = gridCoordinate(iz);
+      const h = gridHeight(ix, iz);
+      p.setXYZ(i, x, h, z);
+      geo.attributes.uv.setXY(i, x / size + .5, .5 - z / size);
       const n = Math.sin(x * 0.011) * Math.cos(z * 0.013) * 0.5 + 0.5;
       tmp.copy(c1).lerp(c2, n * 0.8);
       // (Hills paler, except where a site's map has the real colours.)

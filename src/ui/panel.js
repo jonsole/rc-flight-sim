@@ -157,7 +157,7 @@ export class Panel {
           (() => {
             const has = !!this.opts.hasSavedSpot?.();
             const shown = this.settings.startMode === 'saved' && !has ? 'runway' : this.settings.startMode;
-            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch downhill' : 'Above the piste (7 m)') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
+            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch downhill' : 'On the treeline strip') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
           })(),
           el('p', { class: 'hint' }, this.opts.savedSpotText?.() ?? ''),
           ...this.#aiRows(sub),

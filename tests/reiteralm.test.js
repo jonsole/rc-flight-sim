@@ -61,17 +61,60 @@ it('clears the ski slope on an unassisted L-39 launch', () => {
   expect(ac.position.y - terrain.heightAt(ac.position.x, ac.position.z)).toBeGreaterThan(5);
 });
 
-it('starts wheeled aircraft above the snow in every lane', () => {
+const models = import.meta.glob('../src/aircraft/models/*.json', { eager: true, import: 'default' });
+for (const [file, model] of Object.entries(models)) {
+  const { def } = buildEntry(model);
+  if (def.handLaunch) continue;
+  it(`takes off from rest on packed snow with ${file.split('/').pop()}`, () => {
+    terrain.setSnowCover(1);
+    const ac = new Aircraft(def, { ground: terrain.physicsGround, obstacles });
+    const { x, z, h } = ski.skiStart(0, false);
+    ac.resetOnGround(x, z, h);
+    ac.assistMode = 'off';
+    ac.update(1);
+    const p = ac.position;
+    expect(Math.hypot(p.x - x, p.z - z)).toBeLessThan(.05);
+    expect(p.y - terrain.heightAt(x, z)).toBeLessThan(.5);
+    ac.controls.throttle = 1;
+    ac.update(1.4);
+    ac.controls.pitch = .2;
+    ac.update(2.2);
+    expect(ac.crashed).toBe(false);
+    expect(p.z).toBeLessThan(z);
+    expect(p.y - terrain.heightAt(p.x, p.z)).toBeGreaterThan(2);
+  });
+}
+
+it('keeps all lanes level at rest and offers a separate 30 m air start', () => {
   for (const lane of [-1.5, -.5, 0, .5, 1.5]) {
-    for (const high of [false, true]) {
-      const { x, y, z, h } = ski.skiStart(lane, high);
-      expect(y - terrain.heightAt(x, z)).toBeCloseTo(high ? 30 : 7);
-      const ac = new Aircraft(buildEntry(plane).def, { ground: terrain.physicsGround, obstacles });
-      ac.resetInAir(new Vector3(x, y, z), h, 14);
-      ac.controls.throttle = .5;
-      ac.update(3);
-      expect(ac.crashed).toBe(false);
-      expect(ac.position.z).toBeLessThan(z);
-    }
+    const start = ski.skiStart(lane, false);
+    expect(terrain.bareSurfaceAt(start.x, start.z)).toBe(terrain.SURFACES.piste);
+    expect(start.y).toBe(0);
+    const ac = new Aircraft(buildEntry(plane).def, { ground: terrain.physicsGround, obstacles });
+    ac.resetOnGround(start.x, start.z, start.h);
+    ac.update(1);
+    expect(ac.crashed).toBe(false);
+    expect(ac.position.z).toBeCloseTo(start.z, 1);
+    const { x, y, z, h } = ski.skiStart(lane, true);
+    expect(y - terrain.heightAt(x, z)).toBeCloseTo(30);
+    ac.resetInAir(new Vector3(x, y, z), h, 14);
+    ac.controls.throttle = .5;
+    ac.update(3);
+    expect(ac.crashed).toBe(false);
+    expect(ac.position.z).toBeLessThan(z);
   }
+});
+
+it('places conifers on both sides with room for the outer lanes', () => {
+  const { h } = ski.skiStart(0, false);
+  const sides = new Set();
+  for (const t of obstacles.shapes) {
+    if (t.type !== 'cone') continue;
+    const along = t.x * Math.cos(h) - t.z * Math.sin(h);
+    const across = t.x * Math.sin(h) + t.z * Math.cos(h);
+    if (along < 0 || along > 45) continue;
+    expect(Math.abs(across) - t.r).toBeGreaterThan(8);
+    if (Math.abs(across) < 18) sides.add(Math.sign(across));
+  }
+  expect(sides.size).toBe(2);
 });

@@ -167,10 +167,10 @@ export function skiArea(ski, lines) {
     }
     last = { x, y, z };
   }
-  const sign = pisteSign(10, -13);
+  const sign = pisteSign(16, -13);
   root.add(sign);
   for (const side of [-1, 1]) {
-    box(10.12 + side*.9, sign.position.y-1.45, -13.22 + side*.49, .12, 2.8, .12, steel);
+    box(16.12 + side*.9, sign.position.y-1.45, -13.22 + side*.49, .12, 2.8, .12, steel);
   }
   const fixtures = new InstancedMesh(new BoxGeometry(), new MeshLambertMaterial(), pieces.length);
   pieces.forEach(([matrix, color], i) => {

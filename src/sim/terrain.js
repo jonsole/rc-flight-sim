@@ -154,16 +154,33 @@ function shapeHeight(x, z) {
 // cells the size of their grid's.
 const FAR = LOCATION.data?.far;
 export const TERRAIN_SIZE = FAR ? (FAR.n - 1) * FAR.cell : 7000;
-export const TERRAIN_SEGMENTS = FAR ? FAR.n - 1 : 280;
-const CELL = TERRAIN_SIZE / TERRAIN_SEGMENTS;
+const baseSegments = FAR ? FAR.n - 1 : 280;
+const CELL = TERRAIN_SIZE / baseSegments;
+// Resolve the ski strip within the central two 64 m cells on each axis.
+// Keep the original spacing beyond them and use the same axes for drawing and contact.
+const divisions = LOCATION.data?.ski ? 8 : 1;
+export const TERRAIN_SEGMENTS = baseSegments + 2 * (divisions - 1);
+const mid = TERRAIN_SEGMENTS / 2;
+export function gridCoordinate(i) {
+  if (divisions === 1) return i * CELL - HALF;
+  const d = i - mid;
+  return Math.abs(d) <= divisions ? d * CELL / divisions : Math.sign(d) * (Math.abs(d) - divisions + 1) * CELL;
+}
+
+function gridIndex(x) {
+  if (divisions === 1) return (x + HALF) / CELL;
+  const d = x / CELL;
+  return mid + (Math.abs(d) <= 1 ? d * divisions : d + Math.sign(d) * (divisions - 1));
+}
+
 const HALF = TERRAIN_SIZE / 2;
 const N = TERRAIN_SEGMENTS + 1;
 const grid = new Float32Array(N * N);
 for (let iz = 0; iz < N; iz++) {
-  for (let ix = 0; ix < N; ix++) grid[iz * N + ix] = shapeHeight(-HALF + ix * CELL, -HALF + iz * CELL);
+  for (let ix = 0; ix < N; ix++) grid[iz * N + ix] = shapeHeight(gridCoordinate(ix), gridCoordinate(iz));
 }
 
-/** Height of grid vertex (ix, iz); world x = -HALF + ix*CELL, z = -HALF + iz*CELL. */
+/** Height of grid vertex (ix, iz). */
 export function gridHeight(ix, iz) {
   return grid[iz * N + ix];
 }
@@ -178,8 +195,8 @@ export function heightAt(x, z) {
 
 /** The grid's own surface (its triangles), without the lake. */
 export function gridSurfaceAt(x, z) {
-  const fx = (x + HALF) / CELL;
-  const fz = (z + HALF) / CELL;
+  const fx = gridIndex(x);
+  const fz = gridIndex(z);
   if (fx < 0 || fz < 0 || fx >= TERRAIN_SEGMENTS || fz >= TERRAIN_SEGMENTS) return shapeHeight(x, z);
   const ix = Math.floor(fx);
   const iz = Math.floor(fz);
@@ -210,6 +227,7 @@ export const RUNWAY = LOCATION.layout.runway;
 export const PILOT_PAD = LOCATION.layout.pilotPad;
 
 export const SURFACES = {
+  piste: { name: 'groomed piste', roll: 0.04, stiction: 2, drag: 0.9, bump: 0.001 },
   runway: { name: 'mown runway', roll: 0.06, stiction: 2, drag: 1.0, bump: 0.006 },
   pitch: { name: 'cricket pitch', roll: 0.04, stiction: 2, drag: 0.9, bump: 0.002 },
   pad: { name: 'gravel pad', roll: 0.08, stiction: 2, drag: 1.0, bump: 0.003 },
@@ -226,6 +244,7 @@ const CLUB_SIN = Math.sin(clubAngle());
 export function bareSurfaceAt(x, z) {
   const cx = x * CLUB_COS + z * CLUB_SIN;
   const cz = -x * CLUB_SIN + z * CLUB_COS;
+  if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return SURFACES.piste;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
   return inMown(x, z) ? SURFACES.grass : SURFACES.rough;
@@ -246,7 +265,7 @@ export function setSnowCover(cover) {
     name: `${s.name} under snow`,
     // (Not so much more that a parked taildragger can't break away without
     // tipping onto its nose: snow lets go once it's moving.)
-    roll: s.roll + 0.1 * cover,
+    roll: s.roll + (s === SURFACES.piste ? 0.01 : 0.1) * cover,
     stiction: s.stiction * (1 - 0.5 * cover),
     // Foam sliding on snow: about half the friction it has on grass.
     drag: s.drag * (1 - 0.55 * cover),

@@ -1,7 +1,7 @@
 import { WebGLRenderer, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, Vector3, Box3 } from 'three';
 import { skiStart } from './sim/ski.js';
 import { Aircraft } from './sim/aircraft.js';
-import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
+import { physicsGround as ground, setSnowCover, bareSurfaceAt, SURFACES } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
 import { seasonFor } from './world/seasons.js';
 import { stallView } from './view/stallView.js';
@@ -530,8 +530,8 @@ function resetAircraft() {
   }
   if (saved === 'done') {
     // (Started.)
-  } else if (slope && !saved && (settings.startMode === 'air' || !entry.def.handLaunch)) {
-    const { x, y, z, h } = skiStart(lane, settings.startMode === 'air');
+  } else if (slope && !saved && settings.startMode === 'air') {
+    const { x, y, z, h } = skiStart(lane, true);
     aircraft.resetInAir(new Vector3(x, y, z), h, 14);
     input.kb.throttle = 0.5;
   } else if (settings.startMode === 'air') {
@@ -565,6 +565,9 @@ function resetAircraft() {
     // Your saved start position here (on the ground; or, saved with a
     // hand-launch model, on the ground where it was in your hand).
     aircraft.resetOnGround(saved.x, saved.z, saved.h);
+  } else if (slope) {
+    const { x, z, h } = skiStart(lane, false);
+    aircraft.resetOnGround(x, z, h);
   } else if (LOCATION.layout.takeoff) {
     // The site's own take-off spot and direction (side by side in multiplayer).
     const t = LOCATION.layout.takeoff;
@@ -1064,7 +1067,9 @@ function frame(now) {
     // Snow on the ground: drag where the airframe ploughs into it (the same
     // points on the model as its tracks: src/world/snowTracks.js).
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
-    aircraft.snowDepth = snowDepth(world.snow.cover);
+    // The groomed launch strip has only a thin layer of loose snow.
+    const packed = LOCATION.data?.ski && bareSurfaceAt(aircraft.position.x, aircraft.position.z) === SURFACES.piste;
+    aircraft.snowDepth = snowDepth(world.snow.cover) * (packed ? 0.1 : 1);
     aircraft.propEffects = settings.propEffects;
     aircraft.wingOverstress = settings.wingOverstress;
     aircraft.update(dt);
