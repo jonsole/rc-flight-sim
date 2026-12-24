@@ -7,7 +7,7 @@
 
 import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
-import { batteryDrive } from './battery.js';
+import { driveParameters, driveStep } from './drive.js';
 import { wingFlow, buffet } from './wingFlow.js';
 import { coefficients, liftSlope } from './aero.js';
 import { Obstacles } from './obstacles.js';
@@ -17,13 +17,6 @@ const G = 9.81;
 // Far beyond what any of the models can do: only a numerical blow-up gets here.
 const MAX_SPEED = 120; // m/s
 const MAX_SPIN = 60; // rad/s
-// Windmilling prop (see step): turns at this fraction of its pitch speed,
-// from this airspeed (m/s), dragging this fraction of static thrust at the
-// prop's pitch speed.
-const WINDMILL_SLIP = 0.5;
-const WINDMILL_START = 3;
-const WINDMILL_DRAG = 0.12;
-
 // Approximate a micro servo taking 0.09 s through 60 degrees, with
 // +/-15 degrees of horn travel. Linkages set each surface's actual throw.
 const SERVO_RATE = (60 / 0.09) / 15;
@@ -112,6 +105,8 @@ export class Aircraft {
     this.damage = {};
     this.damageLabel = '';
     this.breakEvents = []; // drained by the renderer to spawn debris
+    this.drive = driveParameters(def);
+    this.motorTemp = this.escTemp = 20;
     this.motorPos = vec(def.motor.position);
     // Average the slipstream over a strip at its height. Use the tuned
     // disc area and motor position, without mutating shared definitions.
@@ -268,6 +263,7 @@ export class Aircraft {
     this.impacts.length = 0;
     this._impactAt = {};
     for (const axis of AXES) this.servo[axis] = 0;
+    this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
     this.battery.restFrac = 1;
     this.battery.current = 0;
@@ -370,11 +366,6 @@ export class Aircraft {
     const q = this.orientation;
     _qi.copy(q).invert();
 
-    // --- Motor -----------------------------------------------------------
-    const target = this.crashed || this.propBroken || this.battery.used >= def.battery.capacity ? 0 : this.controls.throttle;
-    const k = Math.min(1, dt / def.motor.spoolTime);
-    this.throttleActual += (target - this.throttleActual) * k;
-
     // --- Air-relative velocity in body frame -----------------------------
     const W = this.env.wind;
     const agl = W ? this.position.y - this.env.ground.heightAt(this.position.x, this.position.z) : 0;
@@ -386,27 +377,8 @@ export class Aircraft {
     this.alpha = Math.atan2(-_v.y, Math.max(0.001, _v.x));
     this.beta = Math.atan2(_v.z, Math.max(0.001, _v.x));
 
-    // Fixed-pitch prop: RPM rises with throttle (a little faster at low
-    // throttle, where the motor is lightly loaded); static thrust goes as RPM²
-    // and falls off linearly to the prop's pitch speed at that RPM. Above it
-    // the prop windmills and adds drag.
-    const rpmFrac = batteryDrive(def.battery, this.battery, this.throttleActual, dt);
-    const powered = Math.max(
-      -0.1 * def.motor.staticThrust * rpmFrac,
-      def.motor.staticThrust * (rpmFrac * rpmFrac - (rpmFrac * vAxial) / def.motor.pitchSpeed),
-    );
-    // Windmilling: with the motor slower than the airflow would turn it, the
-    // air drives the prop round (about half the rpm that would screw it
-    // through the air at its pitch; the motor's cogging holds it still below
-    // ~3 m/s) and the prop drags.
-    const windFrac = this.propBroken ? 0 : (WINDMILL_SLIP * Math.max(0, vAxial - WINDMILL_START)) / def.motor.pitchSpeed;
-    const driven = Math.max(0, windFrac - rpmFrac) / WINDMILL_SLIP;
-    const thrust = powered - WINDMILL_DRAG * def.motor.staticThrust * driven * driven;
-    this.thrust = thrust;
-    // Turned by the motor (what breaks a prop on a strike) ...
-    this.motorRpm = rpmFrac * def.motor.maxRpm;
-    // ... and as it actually turns, windmilling included (drawn and heard).
-    this.rpm = Math.max(rpmFrac, windFrac) * def.motor.maxRpm;
+    driveStep(this, _v, dt);
+    const thrust = this.thrust;
     // Momentum theory: fully developed slipstream velocity increment.
     this.propWash = Math.sqrt(vAxial * vAxial + (2 * Math.max(0, thrust)) / (RHO * def.motor.discArea)) - vAxial;
 
@@ -538,6 +510,9 @@ export class Aircraft {
         cl *= liftSlope(ar / s.ge) / liftSlope(ar);
         cd -= co.cdInduced * (1 - s.ge);
       }
+      // Additional profile loss at high section lift in loaded turns.
+      // Fade with separation as the flat-plate drag takes over.
+      if (s.wing) cd += .035 * Math.max(0, Math.abs(cl) - .75) ** 2 * (1 - s.stalled);
       if (s.damage) {
         // Concentrate the loss of effective lifting area towards the tip.
         const loss = s.damage * Math.min(1, 2 * Math.abs(s.pos.z) / this.wingSpan);
@@ -578,7 +553,13 @@ export class Aircraft {
 
     // Parasite drag (per axis, quadratic).
     const p = def.parasite;
-    _f.x -= 0.5 * RHO * p.x * _v.x * Math.abs(_v.x);
+    // Extra form drag from exposed details and compliant foam at high
+    // dynamic pressure. Estimated onset in Pa for streamlined jets and
+    // exposed props. Independent of battery weight and motor tuning.
+    const onset = def.motor.edf ? 200 : 140;
+    const rise = Math.max(0, .5 * RHO * _v.x ** 2 - onset);
+    const form = 1 + .32 * rise / (rise + 2 * onset);
+    _f.x -= 0.5 * RHO * p.x * form * _v.x * Math.abs(_v.x);
     _f.y -= 0.5 * RHO * p.y * _v.y * Math.abs(_v.y);
     _f.z -= 0.5 * RHO * p.z * _v.z * Math.abs(_v.z);
 

@@ -193,6 +193,11 @@ export class OSD {
     if (info.stall) this.#stall(info.stall, pad, top + fs * (info.showLoads ? 5.2 : 3.9), Math.min(15, fs * .85));
     if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
 
+    if (info.showPower) {
+      const row = 3 + Number(!!info.showLoads) + Number(!!info.stall);
+      this.#power(ac, pad, top + fs * 1.3 * row, Math.min(14, fs * .8));
+    }
+
     // Speed / altitude
     this.#text(`${Math.round(ac.airspeed * 3.6)} km/h`, pad, h / 2, 'left', fs);
     this.#text(`${Math.round(ac.position.y)} m`, w - pad, h / 2, 'right', fs);
@@ -234,6 +239,13 @@ export class OSD {
     this.#alerts(ac, info, true);
   }
 
+  #power(ac, x, y, size) {
+    const amps = ac.battery.current;
+    const over = amps > (ac.def.motor.escAmps ?? Infinity);
+    const line = `${Math.round(ac.rpm)} RPM  ${amps.toFixed(1)}A  MOT ${Math.round(ac.motorTemp)}°  ESC ${Math.round(ac.escTemp)}°`;
+    this.#text(line, x, y, 'left', Math.min(size, (this.w - 2 * x) / (.62 * line.length)), over ? '#ffba55' : '#f4f4f4');
+  }
+
   #stall({ left, right }, x, y, size) {
     this.#text('STALL', x, y, 'left', size);
     const label = value => value == null ? '–' : Math.round(value * 100) + '%';
@@ -257,7 +269,11 @@ export class OSD {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
     }
     const step = fs * 1.35;
-    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads].filter(Boolean).length);
+    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads, info.showPower].filter(Boolean).length);
+    if (info.showPower) {
+      this.#power(ac, x, y, fs);
+      y += step;
+    }
     if (info.stall) {
       this.#stall(info.stall, x, y, fs);
       y += step;

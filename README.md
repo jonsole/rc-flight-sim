@@ -250,11 +250,11 @@ published leaves the live page on the older build.
 
 *Menu → Tuning* shows the flight settings of the model you're flying, with
 its defaults: all-up weight and CG position; static thrust, prop pitch
-speed (top speed), motor torque, down- and right-thrust; the propeller
+speed, motor torque, down- and right-thrust; the propeller
 (diameter, pitch, blades, tapered or square tips: shown on the 3D model too;
 square tips are much louder), the electric motor
 (Kv, winding resistance) and the battery (cells, capacity, internal
-resistance): the full-throttle rpm, current, thrust and top speed are
+resistance): the static full-throttle rpm, current, thrust and pitch speed are
 worked out from them, a bigger pack weighs more, and thrust fades as the
 battery drains; the layout (thrust
 line height and tailplane height relative to the wing, tail arm, tailplane
@@ -280,6 +280,13 @@ and runtime at the same cell count and resistance. The runtime estimate
 uses 80% of the pack. A warning flags estimated current above the stock
 ESC rating. The simulator does not enforce the limit or check voltage
 compatibility, fan RPM limits, heat or battery fit.
+
+**Menu → View → Screen → Motor and ESC telemetry** adds rotor RPM, current
+and estimated motor and ESC temperatures to the HUD. Amber indicates
+current above the model's configured ESC rating, where available.
+The two thermal estimates start at 20 °C on reset and use estimated electrical
+losses and airflow cooling. They do not trigger automatic power reduction.
+Real hardware temperatures and safe battery configurations require testing.
 
 ## Insect-net challenge
 
@@ -481,6 +488,29 @@ streamer or a ball).
 | Chase | A follow camera, handy while learning. |
 
 ## Flight model
+
+The motor model in `src/sim/drive.js` preserves static calibration. As axial
+airspeed rises the estimated shaft load falls, RPM rises and current draw
+drops. EDFs have a separate inlet loss for off-axis flow, coast time and
+windmilling drag. Wing profile drag rises at high lift, alongside existing
+induced drag. Form drag increases at high dynamic pressure. These are
+bounded approximations without measured motor, fan or airframe curves.
+
+Run `npm run --silent bench:flight` to generate JSON for every stock
+aircraft and the 4S 1400 mAh L-39. Compare identical versions of the script
+in still air. All speeds are in m/s.
+
+- The longitudinal solver balances pitch and lift for full-power level
+  speed and excess acceleration at 1.5 times the estimated stall speed.
+  The power-off polar samples every 0.5° for minimum trimmed 1 g speed,
+  best glide ratio and approximate sink speed there.
+- The vertical climb records metres gained in one second at full power
+  from a vertical entry at 1.5 times stall speed. Dive loss is metres to
+  arrest descent with 45% up stick from a 35° power-off dive at twice stall
+  speed. Both use free flight with assists off. A missing result is null.
+- Terminal speed balances drag against weight in a constrained axial
+  power-off dive. RPM and amps use a fresh pack at full throttle with
+  20 m/s axial flow. These checks are for comparing simulator changes.
 
 `src/sim/` is a rigid-body model built from individual lifting surfaces: each
 wing is split into spanwise panels, plus tailplane, fin and fuselage. Every

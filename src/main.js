@@ -260,7 +260,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
@@ -1176,6 +1176,7 @@ function frame(now) {
   else osd.draw(rig.mode, aircraft, {
     stall,
     showLoads: settings.showLoads,
+    showPower: settings.showPower,
     wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,

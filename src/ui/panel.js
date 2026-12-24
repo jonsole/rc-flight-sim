@@ -356,7 +356,7 @@ export class Panel {
             : null;
           return el('p', { class: 'hint' },
             `${cells}S · ${capacity} mAh · ${Math.round(p.batteryGrams)} g pack · ${weight} g all-up. ` +
-            `At full throttle, expect about ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
+            `Static full throttle is estimated at ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
             `${p.thrust.toFixed(1)} N static thrust and ${p.pitchSpeed.toFixed(1)} m/s fan exit speed. ` +
             `About ${p.fullThrottleMinutes.toFixed(1)} min to 80% discharge. `,
             warning, 'Simulation estimates only. Check the real motor, fan and ESC ratings before changing packs.');
@@ -544,6 +544,8 @@ export class Panel {
     return [
       group('Screen',
       this.#check('Show HUD / OSD (H)', 'showHud'),
+      this.#check('Motor and ESC telemetry', 'showPower'),
+      el('p', { class: 'hint' }, 'HUD shows rotor RPM, current and estimated motor and ESC temperatures in °C. Amber indicates current above the configured ESC rating. These estimates cannot establish safe hardware limits.'),
       this.#check('Show stall on wings', 'showStall'),
       el('p', { class: 'hint' }, 'Green means attached flow, yellow approaching stall, orange partial separation and red heavy separation. The HUD shows the most separated section of each wing.'),
       this.#check('Full screen on phones and tablets (when you press Fly)', 'fullscreen'),
