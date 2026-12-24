@@ -1,3 +1,4 @@
+import { skiArea, groomSnow } from './ski.js';
 // The flying field: sky, lighting, terrain, runway, trees and props.
 import { updateGrassWind } from './grassWind.js';
 import { bakeContacts } from './contacts.js';
@@ -365,6 +366,7 @@ const BUSH_SEEDS = [101, 131];
 const SNOW_WOOD = { flatness: 0.12, amount: 0.9 };
 const SNOW_TWIGS = { flatness: 0.12, amount: 0.9, strength: 0.6 };
 const SNOW_LEAVES = { foliage: true, amount: 0.8 };
+const ALPINE_NEEDLES = { foliage: true, amount: .56, strength: .52 };
 const SNOW_NEEDLES = { foliage: true, amount: 1 };
 const SNOW_FAR_TREES = { foliage: true, amount: 0.8, strength: 0.8 };
 
@@ -671,9 +673,9 @@ export class World {
    * facing north: snowLineFor). Call after setTime (snow on the ground
    * lights things from below).
    */
-  setSnow(s, line = Infinity, aspect = 0) {
+  setSnow(s, line = Infinity, aspect = 0, valleyCover = s.cover) {
     this.snow = s;
-    snowUniforms.uSnow.value = s.cover;
+    snowUniforms.uSnow.value = valleyCover;
     snowUniforms.uSnowLine.value = Number.isFinite(line) ? line : 1e5;
     snowUniforms.uSnowAspect.value = aspect;
     // Light reflected up off the snow: the sky light from below turns white.
@@ -922,6 +924,13 @@ export class World {
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
     const mat = addSnowCover(addCloudShadows(addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true })))), { sparkle: true });
+    if (LOCATION.data?.ski) {
+      groomSnow(mat, LOCATION.data.ski);
+      this.liftTime = 0;
+      this.ski = skiArea(LOCATION.data.ski, this.obstacles.lifts);
+      this.scene.add(this.ski);
+      this.builtScenery.push(this.ski);
+    }
     const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -1058,6 +1067,7 @@ export class World {
   /** Update the vegetation from the same wind and gust state as the aircraft. */
   updateTrees(t, wind, dt) {
     updateGrassWind(wind, dt);
+    if (this.ski && dt > 0) this.ski.move(this.liftTime += dt);
     leafUniforms.uLeafTime.value = t;
     leafUniforms.uWindSpeed.value = wind.speed + wind.gust.length() * 0.5;
     const from = (wind.directionDeg * Math.PI) / 180;
@@ -1208,9 +1218,9 @@ export class World {
       if (d > this.viewDistance) continue;
       (d <= nearR ? near : far).push(t);
     }
-    const leafMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), SNOW_LEAVES);
+    const leafMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_LEAVES);
     this.leafMat = leafMat;
-    const cardMat = this.fluffy ? addLodFade(makeFluffy(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), SNOW_LEAVES), { smooth: q.leafy.smooth, detail: q.leafy.detail, softDepth: q.leafy.softDepth }), false) : null;
+    const cardMat = this.fluffy ? addLodFade(makeFluffy(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_LEAVES), { smooth: q.leafy.smooth, detail: q.leafy.detail, softDepth: q.leafy.softDepth }), false) : null;
     this.cardMat = cardMat;
     // Bark: its colour per tree (instance colour, by species).
     const barkMat = addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD);
@@ -1218,7 +1228,7 @@ export class World {
     const broadTrunkMat = this.fluffy ? addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD), false) : barkMat;
     if (this.fluffy) closeUniforms.uCloseR.value = q.leafy.close ?? 0;
     // Conifers are open tiers of boughs: double-sided so their undersides show.
-    const needleMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), SNOW_NEEDLES);
+    const needleMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_NEEDLES);
     needleMat.defines = { CONIFER: '' };
     const conTrunk = coniferTrunk();
     // Leafy: the crowns are drawn by the level-of-detail sorters (leafy near
@@ -1487,7 +1497,7 @@ export class World {
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
-    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), SNOW_FAR_TREES), atlas), true);
+    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_FAR_TREES), atlas), true);
     return this.impMat;
   }
 

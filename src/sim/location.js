@@ -246,7 +246,22 @@ const GLOCKNERHOF = {
   },
 };
 
-export const LOCATIONS = [HOME, WATERBEACH, IMPINGTON, GLOCKNERHOF];
+const REITERALM = {
+  id: 'reiteralm',
+  name: 'Reiteralm · Austria',
+  summary: 'Launch downhill on the Gasselhöhe World Cup piste above Schladming, facing the Dachstein. The chairlift is on your left. Choose Snow off for summer terrain.',
+  dataUrl: () => import('../locations/reiteralm.json?url'),
+  layout: {
+    angle: -76,
+    runway: { x: 45, z: 0, length: 100, width: 26, style: 'none' },
+    pilotPad: null, field: { x: 15, z: -40, r: 65 },
+    hut: null, container: null, gazebo: null, table: null, windsock: null, fence: null, cars: [],
+    haze: .17,
+    snowLine: [[1, 1160, 110], [180, 1350, 140], [335, 1200, 110]],
+  },
+};
+
+export const LOCATIONS = [HOME, WATERBEACH, IMPINGTON, GLOCKNERHOF, REITERALM];
 
 /**
  * The fields to offer in the lists (start screen, menu): all but the hidden

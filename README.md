@@ -358,8 +358,26 @@ lake is unfinished; `?field=home` still opens it:
 | **Club field** | Made up: a mown field in rolling country. Hidden from the lists for now (`?field=home`). |
 | **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. |
 | **Hotel Glocknerhof** | The hotel's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. `?field=glocknerhof`. |
+| **Reiteralm · Austria** | [Gasselhöhe World Cup piste](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm) above Schladming, facing north towards the Dachstein. Hand-launch models point downhill. Wheeled models start in flight 7 m above the slope. The separate 30 m start and saved positions also work. Choose *Weather → Snow → Off* to see the bare hillside. |
 
-Real fields are baked by `tools/bake_location.py` into `src/locations/<id>.json`
+Reiteralm uses a 30.72 km square terrain grid with 64 m cells. It is an
+approximation of the ski area. The five lift routes use mapped endpoints
+with estimated support positions. Towers and cables are collision objects.
+Moving chairs, gondola cabins, piste poles, signs and catch fencing are
+visual details. The snow line keeps the upper slopes white on the default
+seasonal setting. Tree locations within mapped woodland are synthetic.
+
+To rebake, run `python3 tools/bake_reiteralm.py /tmp/reiteralm-data` with
+NumPy, SciPy and Pillow installed. The bake uses [Mapzen elevation
+tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md),
+adapted [basemap.at](https://basemap.at/) aerial colours
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and
+[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+for runs, lift routes, woods and building footprints. The derived map
+data is available in `src/locations/reiteralm.json` under
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+Other real fields are baked by `tools/bake_location.py` into `src/locations/<id>.json`
 (about 2.6 MB), so nothing is fetched at run time and no API key is needed:
 
 ```bash

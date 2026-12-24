@@ -135,7 +135,7 @@ export class Panel {
         el('div', { class: 'fly-col' },
           sub('Flying field'),
           this.#pick('location', Object.fromEntries(listedLocations(LOCATION.id).map((l) => [l.id, l.name]))),
-          el('p', { class: 'hint' }, 'Changing field reloads the simulator.'),
+          el('p', { class: 'hint' }, LOCATION.data?.ski ? LOCATION.summary : 'Changing field reloads the simulator.'),
           sub('Challenge'),
           el('div', { class: 'pair' },
             this.#pick('challenge', Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.title]))),
@@ -157,7 +157,7 @@ export class Panel {
           (() => {
             const has = !!this.opts.hasSavedSpot?.();
             const shown = this.settings.startMode === 'saved' && !has ? 'runway' : this.settings.startMode;
-            return this.#pick('startMode', { runway: 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
+            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch downhill' : 'Above the piste (7 m)') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
           })(),
           el('p', { class: 'hint' }, this.opts.savedSpotText?.() ?? ''),
           ...this.#aiRows(sub),

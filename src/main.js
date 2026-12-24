@@ -1,4 +1,5 @@
 import { WebGLRenderer, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, Vector3, Box3 } from 'three';
+import { skiStart } from './sim/ski.js';
 import { Aircraft } from './sim/aircraft.js';
 import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
@@ -355,7 +356,7 @@ function applyTime() {
   const snowLine = snowLineFor(LOCATION.layout.snowLine, settings, day);
   const ground0 = LOCATION.data?.origin?.height ?? 0;
   const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0, snowLine)) };
-  world.setSnow(snow, snowLine.line - ground0, snowLine.aspect);
+  world.setSnow(snow, snowLine.line - ground0, snowLine.aspect, LOCATION.data?.ski ? weatherSnow.cover : snow.cover);
   setSnowCover(snow.cover);
   // Snowing: the sky is overcast (grey stratocumulus).
   world.setClouds(Math.max(Number(settings.cloudCover), snow.falling > 0 ? 0.75 + 0.25 * snow.falling : 0));
@@ -505,7 +506,9 @@ function resetAircraft() {
   const A = clubAngle();
   const windRad = (settings.windDir * Math.PI) / 180;
   const dir = Math.sin(windRad - A) > 0 ? 1 : -1; // +1: wind from the runway's +x end
-  const heading = (dir > 0 ? 0 : Math.PI) - A;
+  // A ski start always faces downhill, including in a tailwind.
+  const slope = LOCATION.data?.ski;
+  const heading = slope ? -A : (dir > 0 ? 0 : Math.PI) - A;
   // Start a little in from the downwind end (40 m on a long runway).
   const run = Math.min(40, RUNWAY.length / 2 - 3);
   // In multiplayer, each player starts in their own lane so nobody spawns
@@ -516,7 +519,7 @@ function resetAircraft() {
   // Start: Saved position, if there is one here.
   let saved = settings.startMode === 'saved' ? savedSpot() : null;
   if (settings.startMode === 'saved' && !saved && !noSavedSaid) {
-    toast('No saved position here yet: starting on the runway. Press X where you want to start.');
+    toast('No saved position here yet. Press X where you want to start.');
     noSavedSaid = true;
   }
   // (Saved in the air: start in the air there, whatever the aircraft.)
@@ -527,6 +530,10 @@ function resetAircraft() {
   }
   if (saved === 'done') {
     // (Started.)
+  } else if (slope && !saved && (settings.startMode === 'air' || !entry.def.handLaunch)) {
+    const { x, y, z, h } = skiStart(lane, settings.startMode === 'air');
+    aircraft.resetInAir(new Vector3(x, y, z), h, 14);
+    input.kb.throttle = 0.5;
   } else if (settings.startMode === 'air') {
     const [ax, az] = clubToWorld(RUNWAY.x, RUNWAY.z - 10 + lane * 8);
     aircraft.resetInAir(new Vector3(ax, 30 + lane * 4, az), heading, 14);
@@ -552,7 +559,7 @@ function resetAircraft() {
       rig.walk.z = mine.wz;
       hold(ex + mine.wx, ez + mine.wz, mine.h);
     } else {
-      hold(ex, ez, clearHeading(ex, ez, heading));
+      hold(ex, ez, slope ? heading : clearHeading(ex, ez, heading));
     }
   } else if (saved) {
     // Your saved start position here (on the ground; or, saved with a

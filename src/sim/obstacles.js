@@ -4,6 +4,7 @@
 //
 // Shapes:
 //   box       axis-aligned box: { min:[x,y,z], max:[x,y,z] }          solid
+//   cable     segment between lift supports
 //   cylinder  vertical cylinder: { x, z, r, y0, y1 }                  solid
 //   ellipsoid foliage: { cx, cy, cz, rx, ry, rz }                     soft
 //   cone      foliage: { x, z, r (base radius), y0 (base), h }        soft
@@ -13,6 +14,8 @@
 // Placement comes from the site (src/sim/location.js): at a real site the
 // trees and buildings are the baked LIDAR ones.
 
+import { Vector3 } from 'three';
+import { liftLines, cablePoint } from './ski.js';
 import { heightAt } from './terrain.js';
 import { lakeQ, LAKE } from './lake.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
@@ -290,6 +293,21 @@ export class Obstacles {
       if (t.conifer && t.crownW == null) t.crownW = coniferWidth(t);
     });
     this.shapes = [];
+    this.lifts = LOCATION.data?.ski ? liftLines(LOCATION.data.ski) : [];
+    for (const line of this.lifts) {
+      for (const t of line.towers) {
+        this.shapes.push({ type: 'cylinder', name: 'a lift tower', x: t.x, z: t.z, r: .42, y0: t.base - .3, y1: t.top });
+      }
+      const n = (line.towers.length - 1) * 4;
+      for (const side of [-1, 1]) {
+        let a = cablePoint(new Vector3(), line, 0, side);
+        for (let i = 1; i <= n; i++) {
+          const b = cablePoint(new Vector3(), line, i / n, side);
+          this.shapes.push({ type: 'cable', name: 'a lift cable', a, b, r: .055 });
+          a = b;
+        }
+      }
+    }
     for (const t of this.trees) {
       // Trunk (solid): drawn tapering from 0.024 h to under 0.01 h across.
       // (As thick as its species' trunk is drawn: src/world/species.js.)
@@ -474,6 +492,16 @@ export class Obstacles {
         const n = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]][k];
         return { depth: d[k], nx: n[0], ny: n[1], nz: n[2] };
       }
+      case 'cable': {
+        const { a, b } = s;
+        const dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z;
+        const f = ((x-a.x)*dx + (y-a.y)*dy + (z-a.z)*dz) / (dx*dx + dy*dy + dz*dz);
+        const t = Math.min(1, Math.max(0, f));
+        const u = x-a.x-t*dx, v = y-a.y-t*dy, w = z-a.z-t*dz;
+        const d = Math.hypot(u, v, w);
+        if (d >= s.r) return null;
+        return d ? { depth: s.r-d, nx: u/d, ny: v/d, nz: w/d } : { depth: s.r, nx: 0, ny: 1, nz: 0 };
+      }
       case 'cylinder': {
         if (y < s.y0 || y > s.y1) return null;
         const dx = x - s.x;
@@ -584,6 +612,8 @@ function boundOf(s) {
       const c = [0, 1, 2].map((i) => (s.min[i] + s.max[i]) / 2);
       return { x: c[0], y: c[1], z: c[2], r: Math.hypot(s.max[0] - c[0], s.max[1] - c[1], s.max[2] - c[2]) };
     }
+    case 'cable':
+      return { x: (s.a.x+s.b.x)/2, y: (s.a.y+s.b.y)/2, z: (s.a.z+s.b.z)/2, r: s.a.distanceTo(s.b)/2+s.r };
     case 'cylinder':
       return { x: s.x, y: (s.y0 + s.y1) / 2, z: s.z, r: Math.hypot(s.r, (s.y1 - s.y0) / 2) };
     case 'cone':
@@ -606,6 +636,8 @@ function footprint(s) {
   switch (s.type) {
     case 'box':
       return [s.min[0], s.min[2], s.max[0], s.max[2]];
+    case 'cable':
+      return [Math.min(s.a.x,s.b.x)-s.r, Math.min(s.a.z,s.b.z)-s.r, Math.max(s.a.x,s.b.x)+s.r, Math.max(s.a.z,s.b.z)+s.r];
     case 'cylinder':
     case 'cone':
       return [s.x - s.r, s.z - s.r, s.x + s.r, s.z + s.r];
