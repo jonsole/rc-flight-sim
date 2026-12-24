@@ -6,7 +6,7 @@
 // far across its run it is (from the middle, along the run's own bends), so
 // the corduroy and the edges of the snow cat's passes run down the piste
 // whichever way it goes.
-import { CanvasTexture, DataTexture, DataUtils, HalfFloatType, LinearFilter, NoColorSpace, RGFormat } from 'three';
+import { CanvasTexture, DataTexture, DataUtils, HalfFloatType, NoColorSpace, RGFormat } from 'three';
 import { LOCATION, clubToWorld } from '../sim/location.js';
 
 const PASS = 5.2; // m: a snow cat's tiller
@@ -74,7 +74,6 @@ export function slopeSurface(mat, ski, half) {
     data[i * 2 + 1] = DataUtils.toHalfFloat(inside[i]);
   }
   const field = new DataTexture(data, n, n, RGFormat, HalfFloatType);
-  field.minFilter = field.magFilter = LinearFilter;
   field.needsUpdate = true;
   const relief = LOCATION.data.reliefImage ? new CanvasTexture(LOCATION.data.reliefImage) : null;
   if (relief) {
@@ -96,7 +95,18 @@ export function slopeSurface(mat, ski, half) {
       if (!shader.fragmentShader.includes(from)) throw new Error(`slopeSurface: no "${from}" in the ground's shader`);
       shader.fragmentShader = shader.fragmentShader.replace(from, to);
     };
-    shader.fragmentShader = `uniform sampler2D pisteField;\n${relief ? 'uniform sampler2D slopeRelief;\n' : ''}` + shader.fragmentShader;
+    // (Blended here, not by the sampler: that rounds the place to 1/256 of a
+    // texel, 8 mm, which would make the ridges ragged.)
+    const read = /* glsl */ `uniform highp sampler2D pisteField;
+      vec2 pisteAt(vec2 p) {
+        vec2 q = (p + ${num(half)}) / ${num(STEP)} - 0.5;
+        ivec2 i = ivec2(floor(q));
+        vec2 f = q - floor(q);
+        #define PISTE(a, b) texelFetch(pisteField, clamp(i + ivec2(a, b), ivec2(0), ivec2(${n - 1})), 0).rg
+        return mix(mix(PISTE(0, 0), PISTE(1, 0), f.x), mix(PISTE(0, 1), PISTE(1, 1), f.x), f.y);
+      }
+`;
+    shader.fragmentShader = `${read}${relief ? 'uniform sampler2D slopeRelief;\n' : ''}` + shader.fragmentShader;
     // Which way the ground faces, metre by metre (the grid's triangles only
     // give its broad shape), except on the strip, levelled since.
     swap('#include <normal_fragment_begin>', /* glsl */ `#include <normal_fragment_begin>
@@ -131,7 +141,7 @@ export function slopeSurface(mat, ski, half) {
     // Made and pushed-about snow: the pistes stay white below the natural line.
     swap('vec2 sp = vSnowWorld.xz;', /* glsl */ `vec2 sp = vSnowWorld.xz;
           vec2 fuv = sp / ${num(2 * half)} + 0.5;
-          vec2 run2 = texture2D(pisteField, fuv).rg;
+          vec2 run2 = pisteAt(sp);
           float onMap = step(abs(fuv.x - 0.5), 0.499) * step(abs(fuv.y - 0.5), 0.499);
           float edge = run2.y + 1.6 * (snNoise(sp / 5.0) - 0.5) + 0.7 * (snNoise(sp / 1.3 + 5.0) - 0.5);
           float run = smoothstep(-0.35, 0.35, edge) * onMap;`);
@@ -157,9 +167,9 @@ export function slopeSurface(mat, ski, half) {
           }
           // On piste: across the run, u metres from its middle.
           float u = run2.x;
-          vec2 tx = vec2(${num(STEP / (2 * half))}, 0.0);
-          vec2 over = vec2(texture2D(pisteField, fuv + tx).r - texture2D(pisteField, fuv - tx).r,
-                           texture2D(pisteField, fuv + tx.yx).r - texture2D(pisteField, fuv - tx.yx).r) / ${num(2 * STEP)};
+          vec2 tx = vec2(${num(STEP)}, 0.0);
+          vec2 over = vec2(pisteAt(sp + tx).r - pisteAt(sp - tx).r,
+                           pisteAt(sp + tx.yx).r - pisteAt(sp - tx.yx).r) / ${num(2 * STEP)};
           // (Where two runs' passes meet it isn't a distance: no ridges there.)
           float steady = 1.0 - smoothstep(0.12, 0.45, abs(length(over) - 1.0));
           float wu = fwidth(u);
@@ -173,7 +183,7 @@ export function slopeSurface(mat, ski, half) {
           // snow pushed out to the sides.
           float worn = smoothstep(0.52, 0.86, snNoise(vec2(u / 5.0, dot(sp, vec2(-over.y, over.x)) / 26.0))) * smoothstep(0.0, 7.0, run2.y);
           ridge *= 1.0 - 0.75 * worn;
-          vec3 packed = vec3(1.09, 1.11, 1.15) * (1.0 + 0.07 * way - 0.17 * seam - 0.05 * worn + 0.05 * ridge) * (0.97 + 0.03 * n);
+          vec3 packed = vec3(1.09, 1.11, 1.15) * (1.0 + 0.07 * way - 0.17 * seam - 0.05 * worn + 0.09 * ridge) * (0.97 + 0.03 * n);
           vec2 comb = over * (cos(u * 74.0) * 0.36 * (1.0 - smoothstep(0.012, 0.045, wu)) * steady * (1.0 - 0.75 * worn));
           // Bare rock where it's too steep to hold any.
           vec3 snowCol = mix(wild, packed, run);
