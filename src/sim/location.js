@@ -46,7 +46,7 @@ import { flightLineMiddle } from './edits.js';
 //                       on steel poles) }
 //   bushBelts           real sites: lines of tall bushes: { from, to, width, minH, maxH }
 //   tents               big pyramid marquees (world frame): { x, z, r, wall, h, sides, colors }
-//   noTrees             real sites: no trees within r of { x, z } (things the LIDAR
+//   noTrees             real sites: no trees or bushes within r of { x, z } (things the LIDAR
 //                       took for trees, like a tent)
 //   haze                how hazy the air is (1 lowland England; less: clearer)
 //   snowLine            mountain sites: the snow line through the year, [[day, m above
@@ -201,6 +201,8 @@ const GLOCKNERHOF = {
     // All mown, from the road to the maize.
     field: { poly: [[-25, -58], [69, -58], [70, 79], [80, 182], [19, 182]] },
     flat: { x0: -26, x1: 81, z0: -60, z1: 184, fade: 40 },
+    // 8 m cells over the field, the river and the roads near it.
+    cells: [[640, 8], [1008, 16], [7024, 32]],
     // The big green and white pyramid marquee at the south end of the pits
     // (the LIDAR took it for a tree).
     tents: [{ x: -4, z: 30, r: 7.5, wall: 0.18, h: 7.5, sides: 12, colors: ['#f9faf3', '#27aa58'], marquee: true }],

@@ -31,6 +31,8 @@ import { LowCloud } from './mist.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
+import { makeRiver } from './river.js';
+import { drawRoads } from './roads.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
@@ -772,11 +774,11 @@ export class World {
 
 
   /**
-   * The lake's water (every frame): its ripples run with the wind; it
+   * The lake's or river's water (every frame): its ripples run with the wind; it
    * reflects the sky of the moment and glints in the sun.
    */
   updateWater(dt, wind) {
-    if (!this.lake) return;
+    if (!this.lake && !this.river) return;
     const u = waterUniforms;
     u.uWaterTime.value = (u.uWaterTime.value + dt) % 10000;
     // The wind the water feels: the windsock's, with its gusts and swings
@@ -949,6 +951,17 @@ export class World {
       this.scene.add(lake.bed, lake.water);
       this.builtScenery.push(lake.bed, lake.water);
       this.lake = lake;
+    }
+    // A river (src/world/river.js) and the roads (roads.js) of a real site.
+    this.river = makeRiver(tex);
+    if (this.river) {
+      this.scene.add(...Object.values(this.river));
+      this.builtScenery.push(...Object.values(this.river));
+    }
+    if (LOCATION.data?.roads) {
+      const roads = drawRoads(LOCATION.data);
+      this.scene.add(roads);
+      this.builtScenery.push(roads);
     }
   }
 

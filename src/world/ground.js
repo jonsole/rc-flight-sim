@@ -12,6 +12,7 @@
 // grass texture's detail on top; the made-up farmland only carries on beyond
 // it, unless the site has a coarser map of the country round about too
 // (`farGround`: mountains).
+import { riverGround } from './river.js';
 import { CanvasTexture, SRGBColorSpace, Vector2, Vector3, RepeatWrapping, NoColorSpace } from 'three';
 import { contactMap, CONTACT_GLSL } from './contacts.js';
 import { floorUniforms, METRES } from './canopy.js';
@@ -201,12 +202,14 @@ function vec2s(pts) {
 
 /**
  * Add the ground detail to the terrain's MeshStandardMaterial.
- * @param {{ lakeBed?: boolean }} [opts]  the lake's bed and banks (a fine
+ * @param {{ lakeBed?: boolean, riverBed?: boolean }} [opts]  the lake's or the
+ *   river's (src/world/river.js) bed and banks (a fine
  *   mesh: src/world/water.js) rather than the terrain grid, which leaves
  *   them out (src/sim/lake.js)
  */
 export function addGroundDetail(material, opts = {}) {
   const lakeBed = !!opts.lakeBed;
+  const river = riverGround(!!opts.riverBed);
   const prev = material.onBeforeCompile;
   const real = realGround();
   const track = vec2s(TRACK);
@@ -230,11 +233,12 @@ export function addGroundDetail(material, opts = {}) {
       }
     }
     if (lakeBed) shader.defines = { ...shader.defines, LAKE_BED: '' };
+    Object.assign(shader.uniforms, river?.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 p = vGroundWorld.xz;
 #ifdef HAS_LAKE
@@ -248,6 +252,7 @@ export function addGroundDetail(material, opts = {}) {
         if (lakeK <= -0.002) discard;
   #endif
 #endif
+        ${river?.cutOut ?? ''}
         // Grass texture at two scales and angles, blended by a slow noise,
         // so no repeat pattern shows.
         vec2 uvA = vMapUv;
@@ -416,6 +421,7 @@ ${mownGlsl()}
           g = mix(g, silt, 1.0 - smoothstep(-0.25, -0.02, wy));
         }
 #endif
+        ${river?.bankColour ?? ''}
         // Traffic around the strip scuffs the turf. Break the edges up
         // at blade scale nearby and soften them before they can shimmer.
         if (mown > 0.0 && grassy > 0.0 && dRunway < 12.0) {
@@ -441,7 +447,7 @@ ${mownGlsl()}
         #include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${real ? '|real' : ''}${real?.far ? '|far' : ''}${lakeBed ? '|lakeBed' : ''}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${real ? '|real' : ''}${real?.far ? '|far' : ''}${lakeBed ? '|lakeBed' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
   material.needsUpdate = true;
   return material;
 }

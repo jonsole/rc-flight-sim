@@ -8,6 +8,7 @@
 // about, on a bigger terrain grid.
 import { LOCATION, inMown, clubAngle } from './location.js';
 import { lakeCarve } from './lake.js';
+import { inRiver, roadAt, withRiver } from './routes.js';
 
 const FIELD_RADIUS = 260;
 const BLEND = 200;
@@ -181,7 +182,7 @@ export function gridCoordinate(i) {
 }
 
 /** The grid line (and fraction of a cell) at x. */
-function gridIndex(x) {
+export function gridIndex(x) {
   if (!bands) return (x + TERRAIN_SIZE / 2) / CELL;
   const d = Math.abs(x);
   const b = starts.find((q) => d <= q.to) ?? starts[starts.length - 1];
@@ -201,14 +202,14 @@ export function gridHeight(ix, iz) {
 }
 
 /**
- * Ground height (m): the grid's triangles, and the lake carved into them
- * (src/sim/lake.js: exact, finer than the grid).
+ * Ground height (m): the grid's triangles, and the lake (src/sim/lake.js) or
+ * river (src/sim/routes.js) carved into them: exact, finer than the grid.
  */
 export function heightAt(x, z) {
-  return gridSurfaceAt(x, z) + lakeCarve(x, z);
+  return withRiver(x, z, gridSurfaceAt(x, z) + lakeCarve(x, z));
 }
 
-/** The grid's own surface (its triangles), without the lake. */
+/** The grid's own surface (its triangles), without the lake or river. */
 export function gridSurfaceAt(x, z) {
   const fx = gridIndex(x);
   const fz = gridIndex(z);
@@ -246,6 +247,9 @@ export const SURFACES = {
   runway: { name: 'mown runway', roll: 0.06, stiction: 2, drag: 1.0, bump: 0.006 },
   pitch: { name: 'cricket pitch', roll: 0.04, stiction: 2, drag: 0.9, bump: 0.002 },
   pad: { name: 'gravel pad', roll: 0.08, stiction: 2, drag: 1.0, bump: 0.003 },
+  road: { name: 'road', roll: 0.025, stiction: 2, drag: 0.8, bump: 0.001 },
+  track: { name: 'gravel track', roll: 0.08, stiction: 2, drag: 1.0, bump: 0.008 },
+  river: { name: 'river bed', roll: 0.3, stiction: 2, drag: 1.5, bump: 0.02 },
   grass: { name: 'field grass', roll: 0.16, stiction: 2, drag: 1.3, bump: 0.02 },
   rough: { name: 'rough grass', roll: 0.22, stiction: 2, drag: 1.5, bump: 0.035 },
 };
@@ -263,6 +267,10 @@ export function bareSurfaceAt(x, z) {
   if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return snowySurfaces ? SURFACES.piste : SURFACES.runway;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
+  const road = roadAt(x, z);
+  if (road === 'asphalt' || road === 'worn') return SURFACES.road;
+  if (road === 'gravel') return SURFACES.track;
+  if (inRiver(x, z, 1)) return SURFACES.river;
   return inMown(x, z) ? SURFACES.grass : SURFACES.rough;
 }
 

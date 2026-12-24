@@ -196,12 +196,14 @@ function makeBushes() {
   });
   if (LOCATION.data) {
     const p = LOCATION.data.bushes;
+    const clear = LOCATION.layout.noTrees ?? []; // (nor bushes)
     for (let i = 0; i < p.length; i += 3) {
       const x = p[i] + (rand() - 0.5) * 1.5;
       const z = p[i + 1] + (rand() - 0.5) * 1.5;
       const h = p[i + 2];
       const w = Math.min(1.5 + rand() * 0.8, 0.7 + h * 0.7); // low scrub is narrower too
       if (inMown(x, z)) continue; // the club keeps its mown grass clear
+      if (clear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + w)) continue;
       add(x, z, h, w);
     }
     // Belts of tall bushes from the site layout: two staggered rows, 2.5 m apart.

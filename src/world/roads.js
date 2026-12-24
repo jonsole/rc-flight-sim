@@ -1,0 +1,283 @@
+// A real site's roads, tracks and railway (LOCATION.data.roads and .rail,
+// baked by tools/bake_routes.py), drawn as surfaces of their own: asphalt
+// with its wheel tracks, repairs and paint, gravel with grass down the
+// middle, ruts across meadows, ballast with sleepers and rails.
+//
+// Each is a ribbon along its middle, cut along the lines of the terrain's
+// triangles, so it lies exactly on the ground drawn (and rolled on) at any
+// distance. All in one mesh, the lesser roads first, so that a main road
+// runs unbroken across the ones that join it.
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
+import { TERRAIN_SEGMENTS, gridCoordinate, gridIndex, heightAt } from '../sim/terrain.js';
+import { addCloudShadows } from './clouds.js';
+import { addSnowCover } from './snow.js';
+import { addLandingShadows } from './landing.js';
+import { Solids } from './solids.js';
+
+const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5 };
+const VERGE = 0.7; // m drawn beyond the road's edge: its ragged shoulder
+
+/** Cut a convex polygon of [x, z, u, s] by a·x + b·z <= c. */
+function cut(poly, a, b, c) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const dp = a * p[0] + b * p[1] - c;
+    const dq = a * q[0] + b * q[1] - c;
+    if (dp <= 0) out.push(p);
+    if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) {
+      const t = dp / (dp - dq);
+      out.push(p.map((v, k) => v + (q[k] - v) * t));
+    }
+  }
+  return out;
+}
+
+/** A polygon cut into pieces that each lie on one triangle of the terrain. */
+export function onTerrain(poly, emit) {
+  let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, z] of poly) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  const [i0, i1, j0, j1] = [x0, x1, z0, z1].map((v) => Math.min(TERRAIN_SEGMENTS - 1, Math.max(0, Math.floor(gridIndex(v)))));
+  for (let i = i0; i <= i1; i++) {
+    const [xa, xb] = [gridCoordinate(i), gridCoordinate(i + 1)];
+    let column = poly;
+    if (i > i0) column = cut(column, -1, 0, -xa);
+    if (i < i1) column = cut(column, 1, 0, xb);
+    if (column.length < 3) continue;
+    for (let j = j0; j <= j1; j++) {
+      const [za, zb] = [gridCoordinate(j), gridCoordinate(j + 1)];
+      let cell = column;
+      if (j > j0) cell = cut(cell, 0, -1, -za);
+      if (j < j1) cell = cut(cell, 0, 1, zb);
+      if (cell.length < 3) continue;
+      // The cell's diagonal: from (xa, zb) to (xb, za).
+      const [a, b] = [1 / (xb - xa), 1 / (zb - za)];
+      const c = xa * a + za * b + 1;
+      for (const half of [cut(cell, a, b, c), cut(cell, -a, -b, -c)]) if (half.length >= 3) emit(half);
+    }
+  }
+}
+
+/** The points of a line that it needs: straight stretches in one piece (up to 24 m). */
+function straightened(pts) {
+  const out = [[pts[0], pts[1]]];
+  let from = 0;
+  for (let i = 2; i < pts.length - 2; i += 2) {
+    const [ax, az] = out[out.length - 1];
+    const ahead = Math.atan2(pts[i + 3] - pts[i + 1], pts[i + 2] - pts[i]);
+    const back = Math.atan2(pts[i + 1] - az, pts[i] - ax);
+    const turn = Math.abs(Math.atan2(Math.sin(ahead - back), Math.cos(ahead - back)));
+    if (turn < 0.012 && i - from < 12) continue;
+    out.push([pts[i], pts[i + 1]]);
+    from = i;
+  }
+  out.push([pts[pts.length - 2], pts[pts.length - 1]]);
+  return out;
+}
+
+function ribbons(lines) {
+  const pos = [];
+  const nor = [];
+  const road = [];
+  const normal = new Vector3();
+  const put = ([x, z, u, s], w, kind) => {
+    pos.push(x, heightAt(x, z), z);
+    // (The broad slope, as the terrain's smoothed shading has it.)
+    normal.set(heightAt(x - 6, z) - heightAt(x + 6, z), 12, heightAt(x, z - 6) - heightAt(x, z + 6)).normalize();
+    nor.push(normal.x, normal.y, normal.z);
+    road.push(u, s, w / 2, kind);
+  };
+  for (const { pts, w, kind, marks = 0 } of lines) {
+    const p = straightened(pts);
+    const half = w / 2 + VERGE;
+    const sides = p.map(([x, z], i) => {
+      const [ax, az] = p[Math.max(0, i - 1)];
+      const [bx, bz] = p[Math.min(p.length - 1, i + 1)];
+      const l = Math.hypot(bx - ax, bz - az) || 1;
+      const [nx, nz] = [(bz - az) / l, -(bx - ax) / l];
+      return [[x + nx * half, z + nz * half], [x - nx * half, z - nz * half]];
+    });
+    let s = 0;
+    for (let i = 1; i < p.length; i++) {
+      const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      const quad = [[...sides[i - 1][0], half, s], [...sides[i - 1][1], -half, s], [...sides[i][1], -half, s + l], [...sides[i][0], half, s + l]];
+      s += l;
+      // (Paint in the kind's fraction: .25 a centre line, .5 edge lines too.)
+      onTerrain(quad, (poly) => {
+        for (let k = 1; k < poly.length - 1; k++) {
+          // Facing up, whichever way round it came.
+          const [a, b, c] = [poly[0], poly[k], poly[k + 1]];
+          const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
+          for (const v of up ? [a, b, c] : [a, c, b]) put(v, w, KIND[kind] + marks * 0.25);
+        }
+      });
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('road', new Float32BufferAttribute(road, 4));
+  return g;
+}
+
+const SURFACE = /* glsl */ `
+  {
+    float u = vRoad.x;
+    float s = vRoad.y;
+    float hw = vRoad.z;
+    float kind = floor(vRoad.w + 0.01);
+    float paint = vRoad.w - kind;
+    float a = abs(u);
+    vec2 p = vRoadAt;
+    float px = max(length(vec2(dFdx(u), dFdy(u))), 1e-4); // m a pixel, across
+    float py = max(length(vec2(dFdx(s), dFdy(s))), 1e-4); // and along
+    float close = 1.0 - smoothstep(0.02, 0.12, max(px, py));
+    float n1 = rdNoise(p / 0.45), n2 = rdNoise(p / 2.7 + 7.0), n3 = rdNoise(p / 13.0 + 3.0);
+    float grit = rdHash(floor(p * 90.0)) * close + 0.5 * (1.0 - close);
+    float stones = rdNoise(p / 0.035) * close + 0.5 * (1.0 - close);
+    // Ragged edges, sharp close up and a pixel wide far off.
+    float rag = 0.16 * (n1 - 0.5) + 0.12 * (n2 - 0.5);
+    float soft = max(0.04, px);
+    vec3 col;
+    float alpha;
+    vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.72 + 0.3 * stones + 0.18 * n2 + 0.12 * grit);
+    vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones);
+    if (kind > 4.5) {
+      // Railway: ballast, sleepers and two rails.
+      col = vec3(0.23, 0.205, 0.185) * (0.6 + 0.55 * stones + 0.25 * n2);
+      float sl = 1.0 - smoothstep(0.12 - py, 0.12 + py, abs(fract(s / 0.6) - 0.5) * 0.6);
+      sl = mix(0.4, sl, 1.0 - smoothstep(0.03, 0.16, py));
+      col = mix(col, vec3(0.36, 0.35, 0.33) * (0.85 + 0.2 * n1), sl * (1.0 - smoothstep(1.28, 1.28 + soft, a)));
+      float rail = abs(a - 0.7525);
+      float e = max(px, 0.008);
+      col = mix(col, vec3(0.13, 0.075, 0.05), (1.0 - smoothstep(0.075 - e, 0.075 + e, rail)) * min(1.0, 0.075 / e));
+      col = mix(col, vec3(0.55, 0.56, 0.57), (1.0 - smoothstep(0.034 - e, 0.034 + e, rail)) * min(1.0, 0.034 / e));
+      alpha = 1.0 - smoothstep(hw - 0.35 - soft, hw + 0.25 + soft, a + 2.0 * rag);
+    } else if (kind > 2.5) {
+      // Asphalt: polished where the wheels run, patched, cracked and stained.
+      bool main = kind > 3.5;
+      float lane = paint > 0.1 ? abs(a - hw * 0.5) : a; // (one lane: both ways down the middle)
+      float wheel = 1.0 - smoothstep(0.18, 0.55, abs(lane - 0.78));
+      col = main ? vec3(0.098, 0.098, 0.1) : vec3(0.225, 0.215, 0.195);
+      col *= 0.82 + 0.16 * n3 + 0.12 * n2 + 0.2 * (grit - 0.5) + 0.1 * n1;
+      col *= 1.0 - (main ? 0.13 : 0.08) * wheel;
+      // Repairs: long darker strips, here and there.
+      float patchy = step(0.8, rdHash(vec2(floor(s / 9.0), step(0.0, u)))) * step(0.3, fract(s / 9.0)) * step(a, hw - 0.4);
+      col *= 1.0 - 0.24 * patchy;
+      // Cracks: thin, wandering, tarred over.
+      float crack = abs(rdNoise(vec2(u * 1.3, s / 2.6)) - 0.5) + 0.12 * abs(n1 - 0.5);
+      col *= 1.0 - 0.4 * close * (1.0 - smoothstep(0.004, 0.018, crack)) * smoothstep(0.45, 0.7, n3);
+      if (!main) col = mix(col, gravel, 0.55 * smoothstep(hw - 0.7, hw - 0.1, a + rag * 2.0));
+      // Paint: a broken centre line; on the main road, edge lines too.
+      if (paint > 0.1) {
+        float w = 0.06;
+        float dash = smoothstep(0.0, max(0.02, py), abs(fract(s / 9.0) - 0.5) * 9.0 - 2.7);
+        dash = mix(dash, 0.4, smoothstep(2.0, 6.0, py));
+        float line = (1.0 - smoothstep(w - px * 0.5, w + px * 0.5, a)) * min(1.0, 2.0 * w / px) * dash;
+        if (paint > 0.4) line = max(line, (1.0 - smoothstep(w - px * 0.5, w + px * 0.5, abs(a - hw + 0.28))) * min(1.0, 2.0 * w / px));
+        col = mix(col, vec3(0.62, 0.62, 0.6), line * (0.72 + 0.28 * n1));
+      }
+      // A gravel shoulder, thinning out into the grass.
+      float edge = smoothstep(hw - soft, hw + soft, a + 0.35 * rag);
+      col = mix(col, mix(gravel, earth, 0.45), edge);
+      alpha = 1.0 - edge * smoothstep(0.05, 0.55, a - hw + 1.6 * rag + 0.1);
+    } else if (kind > 1.5) {
+      // A gravel track: two bare wheel tracks, grass between them.
+      float wheel = 1.0 - smoothstep(0.3, 0.62, abs(a - 0.78) + rag);
+      col = mix(gravel, earth, 0.35 * n3 + 0.15) * (1.0 + 0.12 * wheel);
+      float grown = (1.0 - smoothstep(0.1, 0.42, a + rag)) * smoothstep(0.25, 0.6, n2 * 0.6 + n3 * 0.5);
+      alpha = (1.0 - smoothstep(hw - 0.3 - soft, hw + 0.25 + soft, a + 1.8 * rag)) * (1.0 - 0.85 * grown);
+    } else if (kind > 0.5) {
+      // Ruts worn across a meadow.
+      float wheel = 1.0 - smoothstep(0.16, 0.42 + soft, abs(a - 0.78) + 1.2 * rag);
+      col = earth;
+      alpha = wheel * (0.45 + 0.5 * smoothstep(0.3, 0.7, n2));
+    } else {
+      col = mix(earth, gravel, 0.4);
+      alpha = (1.0 - smoothstep(hw - 0.3 - soft, hw + 0.1 + soft, a + 1.5 * rag)) * (0.6 + 0.4 * n2);
+    }
+    diffuseColor.rgb = col;
+    diffuseColor.a = alpha;
+  }`;
+
+function roadMaterial() {
+  const mat = new MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vRoadAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = road; vRoadAt = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+        varying vec4 vRoad; varying vec2 vRoadAt;
+        float rdHash(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+        float rdNoise(vec2 p) {
+          vec2 i = floor(p), f = p - i;
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(rdHash(i), rdHash(i + vec2(1.0, 0.0)), f.x), mix(rdHash(i + vec2(0.0, 1.0)), rdHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`)
+      .replace('#include <map_fragment>', SURFACE);
+  };
+  mat.customProgramCacheKey = () => 'roads';
+  // (Traffic and ploughs keep them clearer than the fields.)
+  return addLandingShadows(addSnowCover(addCloudShadows(mat), { amount: 0.72 }));
+}
+
+/** The railway's masts and its contact wire. */
+function overhead(rails) {
+  const s = new Solids();
+  const grey = '#7d8488';
+  for (const pts of rails) {
+    let left = 25;
+    let last = null;
+    for (let i = 2; i < pts.length; i += 2) {
+      const [ax, az, bx, bz] = pts.slice(i - 2, i + 2);
+      const l = Math.hypot(bx - ax, bz - az);
+      if (Math.max(Math.abs(ax), Math.abs(az)) > 1050) { last = null; continue; }
+      for (; left < l; left += 58) {
+        const x = ax + ((bx - ax) * left) / l;
+        const z = az + ((bz - az) * left) / l;
+        const [nx, nz] = [(bz - az) / l, -(bx - ax) / l];
+        const y = heightAt(x, z);
+        const at = (o, h) => [x + nx * o, y + h, z + nz * o];
+        s.bar([at(3.1, 0)[0], heightAt(at(3.1, 0)[0], at(3.1, 0)[2]) - 0.3, at(3.1, 0)[2]], at(3.1, 7.4), 0.15, grey, 8, 0.1);
+        s.bar(at(3.1, 7), at(0, 6.9), 0.035, grey, 5).bar(at(3.1, 5.7), at(0, 6.9), 0.03, grey, 5).bar(at(3.1, 5.8), at(-0.2, 5.55), 0.03, grey, 5);
+        const next = [at(0, 6.9), at(0, 5.5)];
+        // The carrying wire sags between masts; the contact wire doesn't.
+        if (last) {
+          s.bar(last[1], next[1], 0.012, '#3b3230', 3);
+          for (let k = 1, a = last[0]; k <= 6; k++) {
+            const f = k / 6;
+            const b = last[0].map((v, j) => v + (next[0][j] - v) * f - (j === 1 ? 4 * 0.9 * f * (1 - f) : 0));
+            s.bar(a, b, 0.012, '#3b3230', 3);
+            a = b;
+          }
+        }
+        last = next;
+      }
+      left -= l;
+    }
+  }
+  const m = new Mesh(s.geometry(), addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), { flatness: 0.8 }));
+  m.castShadow = true;
+  return m;
+}
+
+/** Everything, from the site's data. */
+export function drawRoads({ roads, rail = [] }) {
+  const root = new Group();
+  const mesh = new Mesh(ribbons([...roads, ...rail.map((pts) => ({ pts, w: 5, kind: 'rail' }))]), roadMaterial());
+  mesh.receiveShadow = true;
+  mesh.renderOrder = 0.5; // over the ground, under the water
+  mesh.userData.kind = 'roads';
+  root.add(mesh);
+  if (rail.length) root.add(overhead(rail));
+  return root;
+}
