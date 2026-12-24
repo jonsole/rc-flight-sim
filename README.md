@@ -492,8 +492,20 @@ Each wing panel uses its own Reynolds number (local airspeed times chord
 divided by air viscosity) to adjust stall onset and maximum lift. The EDFs
 have separate estimates of washout, root and tip stall angles, transition
 width, lift loss and recovery in `src/aircraft/edf.js`. These are simulation
-estimates, without measured airfoil polars. The older models retain their
-existing section profiles with a smaller low-Reynolds correction.
+estimates, without measured airfoil polars. Propeller models use a smaller low-Reynolds correction. Their individual
+stall characteristics are also estimates.
+
+- The S.E.5a has staggered stall onset. Separation on one wing reduces
+  dynamic pressure on the corresponding panel of the other wing.
+- EasyStar washout and the AeroScout’s outboard stall margin favour
+  root-first separation. Their existing recovery thresholds still apply.
+- The three Buschtrottels use the fraction of each panel covered by a
+  leading-edge slat, with a small estimated benefit from ShockCub tip plates.
+- The Mini F-22 adds vortex lift and drag that fade with local separation.
+- The Kestrel includes a slow alternating lift fluctuation at high angles
+  of attack to approximate wing rock, plus revised fuselage side force.
+  It and the S.E.5a estimate wing slipstream coverage from propeller size
+  and location.
 
 Separation builds and clears over distance travelled in chord lengths.
 On the jets a separated panel needs a lower angle to reattach. Partial

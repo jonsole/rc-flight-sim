@@ -113,6 +113,14 @@ export class Aircraft {
     this.damageLabel = '';
     this.breakEvents = []; // drained by the renderer to spawn debris
     this.motorPos = vec(def.motor.position);
+    // Average the slipstream over a strip at its height. Use the tuned
+    // disc area and motor position, without mutating shared definitions.
+    for (const s of this.surfaces) {
+      if (!s.washSpan) continue;
+      const reach = Math.sqrt(Math.max(0, def.motor.discArea / Math.PI - (s.pos.y - this.motorPos.y) ** 2));
+      const inner = Math.abs(s.pos.z) - s.washSpan / 2;
+      s.propwash *= Math.max(0, Math.min(1, (reach - inner) / s.washSpan));
+    }
     this.propEffects = false;
     this.wingOverstress = false;
     this.loads = new FlightLoads();
@@ -429,6 +437,9 @@ export class Aircraft {
     let activeArea = 0;
     for (const s of this.surfaces) {
       if (!s.wing || this.broken.has(s.part)) continue;
+      // Read both wings before evaluating either so panel order cannot
+      // change the biplane wake. The aft wing sees the stronger deficit.
+      if (s.interference) s.wakeLoss = s.interference * this.surfaces[s.partnerIndex].stalled;
       _cp.copy(s.pos).applyQuaternion(q).add(this.position);
       const h = Math.max(0.01, _cp.y - this.env.ground.heightAt(_cp.x, _cp.z));
       const x = (16 * h) / this.wingSpan;
@@ -511,6 +522,7 @@ export class Aircraft {
       const speed = Math.sqrt(speed2);
       const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
       const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
+      s.alpha = alpha;
       s.buffet = s.wing ? buffet(s, this.time, this.wingSpan) : 0;
       let cl = co.cl * (1 + s.buffet);
       // Control deflection adds a little profile drag; an aileron deflected
@@ -532,14 +544,14 @@ export class Aircraft {
         cl *= 1 - 0.35 * loss;
         cd += 0.06 * loss;
       }
-      s.alpha = alpha;
       s.cl = cl;
       s.stalled = co.stalled;
       // A surface in the wing's wake (s.wake) loses dynamic pressure as the
       // wing stalls and sheds separated, slow air over it. Separation starts
       // at the trailing edge, just ahead of it, so it is fully blanketed
       // early in the stall (a quarter of the way).
-      const qa = 0.5 * RHO * speed2 * s.area * (s.wake ? 1 - s.wake * Math.min(1, 2 * this.wingStall) : 1);
+      const deficit = s.wake ? s.wake * Math.min(1, 2 * this.wingStall) : (s.wakeLoss ?? 0);
+      const qa = 0.5 * RHO * speed2 * s.area * (1 - deficit);
       _lift.crossVectors(s.span, _up).normalize();
       const invSpeed = 1 / speed;
       _tmp.copy(_lift).multiplyScalar(cl * qa).addScaledVector(_up, -cd * qa * invSpeed);

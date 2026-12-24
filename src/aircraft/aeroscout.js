@@ -140,15 +140,18 @@ export function buildAeroScout(o) {
       const zMid = (z0 + z1) / 2;
       const chord = L.chordAt(zMid);
       const qcX = L.leAt(zMid) - chord * 0.25;
+      // Leave the ailerons in attached flow longer than the centre.
       const tip = i === stations.length - 2;
+      const margin = (1.9 * (zMid / HALF) ** 2 - .5) * deg;
+      const bias = tip && side < 0 ? (o.tipStallBias ?? 1.5 * deg) : 0;
       wing.push({
         name: `wing-${side > 0 ? 'R' : 'L'}${i}`,
         pos: [qcX, L.wingY + 0.012 + Math.tan(L.dihedral) * zMid, side * zMid],
         chord: [Math.cos(L.incidence), Math.sin(L.incidence), 0],
         span: [0, side * Math.sin(o.aeroDihedral), Math.cos(o.aeroDihedral)],
         area: (z1 - z0) * chord,
-        // The left tip stalls a touch first, so a held stall drops a wing gently.
-        foil: tip && side < 0 ? { ...foil, alphaStall: foil.alphaStall - (o.tipStallBias ?? 1.5 * deg) } : foil,
+        // Retain the small left/right difference at the tips.
+        foil: { ...foil, alphaStall: foil.alphaStall + margin - bias },
         wing: true,
         chordLen: chord,
         controls: zMid > L.ailFrom ? [{ input: 'roll', gain: -side, max: o.throws.aileron, tau: 0.45 }] : [],

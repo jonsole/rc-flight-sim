@@ -171,7 +171,20 @@ export function buildBuschtrottel(style) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < segments; i++) {
       const zMid = L.rootZ + segSpan * (i + 0.5);
+      // The slot ends inboard of the tip. Blend its benefit by the
+      // covered fraction of this strip, allowing some spanwise mixing.
+      const start = L.rootZ + i * segSpan;
+      const coverage = L.slats ? Math.max(0, Math.min(start + segSpan, L.slats.to) - Math.max(start, L.slats.from)) / segSpan : 0;
       const tip = i === segments - 1;
+      // Small estimated margin for the ShockCub tip plates.
+      const tipPlates = style.id === 'buschtrottel-shockcub';
+      const slat = L.slats ? {
+        alphaStall: kfm2.alphaStall + (3 * (coverage - .85) + (tip && tipPlates ? .65 : 0)) * deg,
+        stallDrop: .6 + .5 * (1 - coverage),
+        stallWidth: .025 + .01 * coverage,
+      } : {};
+      const section = { ...kfm2, ...slat };
+      if (tip && side < 0) section.alphaStall -= 2 * deg;
       wing.push({
         name: `wing-${side > 0 ? 'R' : 'L'}${i}`,
         pos: [qcX, yQc + Math.tan(L.dihedral) * zMid, side * zMid],
@@ -180,7 +193,7 @@ export function buildBuschtrottel(style) {
         area: segSpan * CHORD,
         // No two wings are quite the same: the left tip stalls a little first,
         // so a held stall drops a wing instead of mushing straight ahead.
-        foil: tip && side < 0 ? { ...kfm2, alphaStall: kfm2.alphaStall - 2 * deg } : kfm2,
+        foil: section,
         wing: true,
         chordLen: CHORD,
         controls: zMid >= L.ailFrom ? [{ input: 'roll', gain: -side, max: style.throws.aileron, tau: 0.45 }] : [],

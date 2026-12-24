@@ -111,20 +111,24 @@ export function buildEasyStar(o) {
   foil.ar = AR;
   // Dihedral the aerodynamics see: the panels' own, scaled (o.dihedralScale)
   // to tune the roll the rudder makes.
+  // Quadratic washout, centred by area to keep the gliding trim.
+  const twist = p => ((p.z0 + p.z1) / L.span) ** 2;
+  const meanTwist = panels.reduce((sum, p) => sum + 2 * p.area * twist(p), 0) / wingArea;
   const dScale = o.dihedralScale ?? 1;
   const wing = [];
   for (const side of [-1, 1]) {
     for (const p of panels) {
       const zMid = (p.z0 + p.z1) / 2;
+      const incidence = L.incidence + 1.5 * deg * (meanTwist - twist(p));
       const dih = p.dih * dScale;
       const tip = p.i === panels.length - 1;
       wing.push({
         name: `wing-${side > 0 ? 'R' : 'L'}${p.i}`,
         pos: [p.le - p.chord * 0.25, p.y + 0.012, side * zMid],
-        chord: [Math.cos(L.incidence), Math.sin(L.incidence), 0],
+        chord: [Math.cos(incidence), Math.sin(incidence), 0],
         span: [0, side * Math.sin(dih), Math.cos(dih)],
         area: p.area,
-        // The left tip stalls a touch first: a held stall drops a wing gently.
+        // Keep the original left tip bias within the washed-out pair.
         foil: tip && side < 0 ? { ...foil, alphaStall: foil.alphaStall - (o.tipStallBias ?? 1 * deg) } : foil,
         wing: true,
         chordLen: p.chord,

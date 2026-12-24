@@ -75,9 +75,12 @@ export function coefficients(alpha, p, separation, shift = 0) {
   }
   // Lingering separation cannot augment lift on the way out of a stall.
   if (p.recoveryAngle && Math.abs(clPost) > Math.abs(clLin)) clPost = clLin;
-  const cl = (1 - sigma) * clLin + sigma * clPost;
+  // Swept delta: normal force from leading-edge suction rolling up
+  // into a vortex. Project into lift and drag, fading with breakdown.
+  const vortex = p.vortexGain && c > 0 ? p.vortexGain * s * Math.abs(s) * (1 - sigma) ** 2 : 0;
+  const cl = (1 - sigma) * clLin + sigma * clPost + vortex * c;
   const cdInduced = (clLin * clLin) / (Math.PI * p.e * p.ar);
-  const cd = (1 - sigma) * (p.cd0 + cdInduced) + sigma * cdPlate;
+  const cd = (1 - sigma) * (p.cd0 + cdInduced) + sigma * cdPlate + vortex * s;
   // cdInduced: the induced-drag part of cd (ground effect scales it).
   return { cl, cd, stalled: sigma, cdInduced: (1 - sigma) * cdInduced };
 }

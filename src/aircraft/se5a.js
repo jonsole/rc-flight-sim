@@ -108,7 +108,8 @@ export function buildSE5a(o) {
     const half = SPAN / 2;
     const segSpan = (half - rootZ) / segments;
     const qcX = leX - CHORD * 0.25;
-    const foil = airfoil(WING_AR);
+    // Estimate an earlier break on the forward upper wing.
+    const upper = name === 'upper';
     for (const side of [-1, 1]) {
       for (let i = 0; i < segments; i++) {
         const zMid = rootZ + segSpan * (i + 0.5);
@@ -122,12 +123,19 @@ export function buildSE5a(o) {
           span: [0, side * Math.sin(DIHEDRAL + (name === 'upper' ? upperBonus : 0)), Math.cos(DIHEDRAL + (name === 'upper' ? upperBonus : 0))],
           // Rounded tips: the tip segment has a little less area.
           area: segSpan * CHORD * (i === segments - 1 ? 0.9 : 1),
-          foil,
+          foil: airfoil(WING_AR, {
+            alphaStall: o.foil.alphaStall + ((upper ? -.6 : .4) + 2 * (zMid / half) ** 2) * deg,
+            stallDrop: upper ? 1.7 : 1.3,
+          }),
+          // Corresponding strip of the other plane, in def.surfaces order.
+          partnerIndex: (upper ? 2 * segments : 0) + (side > 0 ? segments : 0) + i,
+          interference: upper ? .04 : .11,
           wing: true,
           chordLen: CHORD,
           // right stick -> right aileron up (less lift) -> roll right
           controls: zMid >= aileronFrom ? [{ input: 'roll', gain: -side, max: 18 * deg, tau: 0.42 }] : [],
-          propwash: i === 0 && name === 'lower' ? 0.4 : 0,
+          washSpan: segSpan,
+          propwash: .8,
         });
       }
     }

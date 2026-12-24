@@ -44,8 +44,17 @@ export function wingFlow(s, alpha, speed, dt) {
 // frequency motion plus a spanwise travelling disturbance. No camera kick.
 export function buffet(s, time, span) {
   const x = (s.stalled - .04) / .86;
-  if (x <= 0 || x >= 1) return 0;
+  if (x <= 0 || (x >= 1 && !s.foil.rock)) return 0;
   const phase = 2 * s.pos.z / span;
+  let rock = 0;
+  // Slow alternating vortex shedding in a harrier. Bound it to forward
+  // high-alpha flow so it does not drive a hover or a deep flat spin.
+  if (s.foil.rock && s.stalled > .8) {
+    const band = Math.max(0, 1 - Math.abs(Math.abs(s.alpha) / DEG - 38) / 20);
+    const strength = Math.min(1, (s.stalled - .8) * 10);
+    rock = s.foil.rock * band * strength * Math.sign(phase) * Math.sin(19 * time);
+  }
+  if (x >= 1) return rock;
   const wave = .62 * Math.sin(73 * time) + .38 * Math.sin(119 * time + 3 * phase);
-  return .045 * 4 * x * (1 - x) * wave;
+  return rock + .045 * 4 * x * (1 - x) * wave;
 }

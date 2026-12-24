@@ -165,6 +165,8 @@ export function buildF22(style) {
   const wing = [];
   for (const side of [-1, 1]) {
     strips.forEach((s, i) => {
+      const section = side < 0 ? plateEarly : plate;
+      const station = 2 * s.z / SPAN;
       wing.push({
         name: `wing-${side > 0 ? 'R' : 'L'}${i}`,
         pos: [s.ac, wingY, side * s.z],
@@ -173,7 +175,13 @@ export function buildF22(style) {
         area: s.area,
         // No foam-board model is built perfectly true: one wing stalls a
         // little earlier, so at the stall it falls off to that side.
-        foil: side < 0 ? plateEarly : plate,
+        foil: {
+          ...section,
+          // Stronger coherent vortex inboard, breaking down earlier at
+          // the outer stations as local separation spreads.
+          vortexGain: .9 - .45 * station,
+          alphaStall: section.alphaStall + (.6 - 1.4 * station) * deg,
+        },
         wing: true,
         chordLen: s.chord,
         controls: [],

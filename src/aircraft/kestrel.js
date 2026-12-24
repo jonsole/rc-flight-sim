@@ -32,7 +32,13 @@ export function buildKestrel(o) {
       s.area = chord * 0.41 / 3;
       s.foil = { cla: liftSlope(def.wingAspectRatio), alpha0: 0, alphaStall: 16 * rad,
         stallWidth: 0.032, cd0: 0.022, ar: def.wingAspectRatio, e: 0.84 };
-      s.propwash = z < 0.15 ? 0.55 : 0;
+      // Inner ailerons in the prop stream retain roll authority in a
+      // hover. Outer panels buffet independently in high-alpha flight.
+      const t = z / .45;
+      s.foil.alphaStall += (.45 - .95 * t) * rad;
+      s.foil.rock = .055 * t;
+      s.washSpan = .41 / 3;
+      s.propwash = 1;
     } else if (s.name.startsWith('stab')) {
       s.pos = [-0.39, geometry.tailY, Math.sign(s.pos[2]) * 0.1];
       s.area = 0.029;
@@ -45,7 +51,9 @@ export function buildKestrel(o) {
       s.pos = [-0.435, 0.065, 0];
       s.controls[0].max = o.throws.rudder;
     } else if (s.name === 'fuselage-side') {
+      // Side force from the deep fuselage supports knife-edge flight.
       s.area = 0.078;
+      s.foil = { ...s.foil, cla: liftSlope(.35), stallWidth: .05, stallDrop: .9 };
     }
   }
   for (const c of def.contacts) {
