@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { heightAt, gridHeight, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
+import { BuildingDetails } from './buildingDetails.js';
 import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
@@ -1108,11 +1109,13 @@ export class World {
         this.scene.add(m);
       }
     }
+    this.buildingDetails = null;
     if (ob.buildings.length) {
-      const houses = buildingsMesh(ob.buildings);
+      this.buildingDetails = new BuildingDetails(this.quality);
+      const houses = buildingsMesh(ob.buildings, LOCATION.id, this.buildingDetails);
       addSnowCover(addCloudShadows(houses.material));
       houses.userData.kind = 'building';
-      this.scene.add(houses);
+      this.scene.add(houses, this.buildingDetails.mesh);
     }
     for (const f of ob.fences) {
       const o = siteFence(f);
@@ -1134,6 +1137,7 @@ export class World {
 
   /** Redraw the site's trees, buildings and fences after the obstacles were reloaded with edits. */
   rebuildSite() {
+    this.buildingDetails?.dispose();
     for (const o of this.siteObjects) {
       this.scene.remove(o);
       this.builtScenery.splice(this.builtScenery.indexOf(o), 1);
@@ -1495,6 +1499,7 @@ export class World {
     }
     // Focal length relative to a 45° vertical field of view.
     const zoom = camera?.isPerspectiveCamera ? camera.projectionMatrix.elements[5] * Math.tan(Math.PI / 8) : 1;
+    if (!this.googleMode) this.buildingDetails?.update(camPos, zoom);
     this.lodAt = { x: camPos.x, z: camPos.z, y: camPos.y, zoom };
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z, false, camPos.y, zoom)) this.#syncTwigs(lod);
   }

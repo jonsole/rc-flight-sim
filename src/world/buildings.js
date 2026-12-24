@@ -6,6 +6,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, Shap
 
 import { LOCATION } from '../sim/location.js';
 import { addFacades, surface as S } from './facades.js';
+import { buildingTrim } from './buildingDetails.js';
 import { drawHotel } from './glocknerhof.js';
 
 const WALLS = {
@@ -18,7 +19,7 @@ const ROOFS = {
 };
 
 /** @param {ReturnType<import('../sim/buildings.js').prepareBuilding>[]} buildings */
-export function buildingsMesh(buildings, site = LOCATION.id) {
+export function buildingsMesh(buildings, site = LOCATION.id, details) {
   const pos = [];
   const col = [];
   const bay = [], rise = [];
@@ -46,7 +47,7 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
   const roofCol = new Color();
   for (const b of buildings) {
     base = b.y0;
-    if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri)) continue;
+    if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri, details)) continue;
     const span = Math.max(b.x1 - b.x0, b.z1 - b.z0);
     const shed = /industrial|warehouse|hangar|barn|shed|garage/.test(b.kind) ||
       (/commercial|yes/.test(b.kind) && span > 22 && b.ridge - b.y0 < 11);
@@ -58,6 +59,7 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
     const p = b.pts;
     const brick = house && site !== 'glocknerhof' && rnd() < .68;
     const floors = shed ? 1 : Math.max(1, Math.round((top - b.y0) / (house ? 3 : 3.6)));
+    details?.add(b, put => buildingTrim(b, house, shed, floors, put));
     const facade = shed ? S.metal : brick ? S.house : house ? S.render : S.office;
     const roof = b.gable ? S.tile : S.seam;
     // Narrow returns and service walls don't get a compressed row of windows.
@@ -81,10 +83,18 @@ export function buildingsMesh(buildings, site = LOCATION.id) {
       const r1 = mid(cc, d);
       const r2 = mid(e, a);
       const at = (u) => [u[0], b.eave, u[1]];
-      // Roof slopes, overhanging nothing (keeps it simple and exact).
-      quad(at(a), at(cc), r1, r2, roofCol, roof, b.gable.halfL, b.gable.halfW / 2);
+      // Carry the two existing planes past the walls. Extend along the
+      // actual rake so skew footprints still meet at the same ridge.
+      const over = (u, ridge, other) => {
+        const pitch = .32 / Math.max(.5, b.gable.halfW);
+        const end = .26 / Math.max(1, 2*b.gable.halfL);
+        return ridge.map((n, i) => n + (u[i]-n)*(1+pitch) + (n-other[i])*end);
+      };
+      const peak = (r, other) => r.map((n, i) => n + (n-other[i])*.26/Math.max(1, 2*b.gable.halfL));
+      const left = peak(r2, r1), right = peak(r1, r2);
+      quad(over(at(a),r2,r1), over(at(cc),r1,r2), right, left, roofCol, roof, b.gable.halfL, b.gable.halfW / 2);
       c.copy(roofCol).multiplyScalar(0.85);
-      quad(at(d), at(e), r2, r1, c, roof, b.gable.halfL, b.gable.halfW / 2);
+      quad(over(at(d),r1,r2), over(at(e),r2,r1), left, right, c, roof, b.gable.halfL, b.gable.halfW / 2);
       // Match brick courses to the wall below, including the partial
       // storey up to the ridge. Project the apex onto the middle bay.
       const gableEnd = (left, right, ridge) => {
