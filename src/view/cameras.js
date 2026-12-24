@@ -109,6 +109,7 @@ export class CameraRig {
       cam.near = aircraft.held || dist < 2.5 ? 0.08 : 0.5;
     } else if (this.mode === 'fpv') {
       const mount = _m.fromArray(s.fpvMount === 'wing' ? this.views.pod : this.views.cockpit);
+      mount.x += aircraft.def?.bodyOffset ?? 0;
       _v.copy(mount).applyQuaternion(aircraft.orientation).add(aircraft.position);
       // Engine vibration
       const vib = aircraft.throttleActual * 0.0012 * (s.fpvShake ? 1 : 0);

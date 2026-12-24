@@ -264,6 +264,25 @@ your browser per model (↺ puts one back, *Reset all* the lot). *Export*
 saves them to a file (send it in to have them built into the model) and
 *Import* loads one.
 
+**View → Screen → Control surface airspeed** shows effective airspeed
+in m/s for ailerons (AIL) or elevons (EVN) from left to right, elevator
+(EL) and rudder (RU) where fitted. Each reading comes from the average
+dynamic pressure across that control, weighted by panel area. Rotation,
+local wind, propwash and wake losses can all change the reading. Wing
+downwash also changes the tail's angle of attack. EDF exhaust is assumed
+to clear the controls.
+
+**LOAD** shows the most heavily loaded servo as a percentage of its
+estimated holding torque. High loads slow movement and can push a surface
+back towards neutral. **Tuning → Controls** adjusts servo torque and
+unloaded travel time. Servo specifications and hinge moments are estimates.
+
+**Tuning → Battery → Battery shift** moves the pack forward (+) or aft (−)
+in millimetres. The balance display previews the resulting CG relative to
+the wing root leading edge. The simulation estimates pack mass from cell
+count and capacity and assumes the unshifted pack sits at the base CG
+set under **Weight**. Check the actual balance on a real model.
+
 All five Arrows 50 mm jets offer a **4S 1400 mAh** preset alongside the
 default **3S 1300 mAh** pack. Selecting a pack changes only cell count and
 capacity for that aircraft. Other tuning stays in place. The 4S option

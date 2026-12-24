@@ -13,7 +13,7 @@ import { googleSessions } from '../world/googleTiles.js';
 import { MODES, LEVELS, MINUTES, loadBest, bestKey } from '../game/challenges.js';
 import { netTunables, loadNetTuning, saveNetTuning } from '../sim/net.js';
 import { AircraftPreview } from './preview.js';
-import { tunablesFor, loadTuning, saveTuning, tunedDef, powerSummary } from '../sim/tuning.js';
+import { tunablesFor, loadTuning, saveTuning, tunedDef, powerSummary, balance } from '../sim/tuning.js';
 import { AI_AIRCRAFT } from '../ml/aiFlyers.js';
 
 const CH_LABEL = { roll: 'Aileron (roll)', pitch: 'Elevator (pitch)', yaw: 'Rudder (yaw)', throttle: 'Throttle' };
@@ -273,6 +273,24 @@ export class Panel {
       save();
     };
     const tuned = tunedDef(entry.def, values);
+    const cgText = el('strong');
+    const cgNote = el('small');
+    const cgTrack = el('div', { class: 'cg-track', 'aria-hidden': 'true' });
+    const cgDisplay = el('div', { class: 'cg-display' },
+      cgText, cgTrack,
+      el('div', { class: 'cg-edges' }, el('span', {}, 'Leading edge'), el('span', {}, 'Trailing edge')),
+      cgNote);
+    const previewCG = offset => {
+      const { base, cg, chord } = balance(tuned, offset);
+      const pct = x => Math.max(0, Math.min(100, 100 * x / chord)) + '%';
+      cgTrack.style.setProperty('--base', pct(base));
+      cgTrack.style.setProperty('--cg', pct(cg));
+      cgText.textContent = `CG ${cg.toFixed(1)} mm behind leading edge · ${Math.round(100 * cg / chord)}% chord`;
+      const delta = Math.abs(cg - base);
+      cgNote.textContent = `Base ${base.toFixed(1)} mm · ` + (delta < .05 ? 'No battery shift' :
+        `${delta.toFixed(1)} mm ${cg < base ? 'forward' : 'aft'} of base`);
+    };
+    previewCG();
 
     // (A row for one setting, kept in `vals` and saved by `save`: the model's
     // tuning, or the insect net's.)
@@ -296,9 +314,10 @@ export class Panel {
           el('div', { class: 'tune-ctl' }, sel));
       }
       const input = el('input', {
-        type: 'range', min: t.min, max: t.max, step: t.step, value: v,
+        type: 'range', 'aria-label': t.label, min: t.min, max: t.max, step: t.step, value: v,
         oninput: (e) => {
           show.textContent = fmt(t, e.target.value);
+          if (t.key === 'batteryOffset') previewCG(Number(e.target.value));
           if (note) note.textContent = t.note(tuned, Number(e.target.value));
         },
         onchange: (e) => setValue(t, Number(e.target.value), vals, save),
@@ -402,7 +421,7 @@ export class Panel {
       const n = g.items.filter((t) => values[t.key] != null).length;
       const det = el('details', { class: 'tune-group', open: !!open[g.name] },
         el('summary', {}, g.name, n ? el('span', { class: 'tune-count' }, `${n} changed`) : null),
-        g.name === 'Battery' ? batteryPicker() : null,
+        g.name === 'Battery' ? [batteryPicker(), cgDisplay] : null,
         ...g.items.map((t) => row(t)), // (not map(row): its index and array would be taken as where to save)
         after[g.name]?.());
       det.addEventListener('toggle', () => {
@@ -546,6 +565,8 @@ export class Panel {
       this.#check('Show HUD / OSD (H)', 'showHud'),
       this.#check('Motor and ESC telemetry', 'showPower'),
       el('p', { class: 'hint' }, 'HUD shows rotor RPM, current and estimated motor and ESC temperatures in °C. Amber indicates current above the configured ESC rating. These estimates cannot establish safe hardware limits.'),
+      this.#check('Control surface airspeed', 'showControlFlow'),
+      el('p', { class: 'hint' }, 'Effective airflow in m/s at each control and the highest servo load. Paired aileron or elevon speeds are left / right.'),
       this.#check('Show stall on wings', 'showStall'),
       el('p', { class: 'hint' }, 'Green means attached flow, yellow approaching stall, orange partial separation and red heavy separation. The HUD shows the most separated section of each wing.'),
       this.#check('Full screen on phones and tablets (when you press Fly)', 'fullscreen'),

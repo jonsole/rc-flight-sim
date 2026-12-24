@@ -8,6 +8,7 @@
 import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
 import { driveParameters, driveStep } from './drive.js';
+import { servoSpec, linkServos, moveServos, loadedTravel } from './servos.js';
 import { wingFlow, buffet } from './wingFlow.js';
 import { coefficients, liftSlope } from './aero.js';
 import { Obstacles } from './obstacles.js';
@@ -17,9 +18,6 @@ const G = 9.81;
 // Far beyond what any of the models can do: only a numerical blow-up gets here.
 const MAX_SPEED = 120; // m/s
 const MAX_SPIN = 60; // rad/s
-// Approximate a micro servo taking 0.09 s through 60 degrees, with
-// +/-15 degrees of horn travel. Linkages set each surface's actual throw.
-const SERVO_RATE = (60 / 0.09) / 15;
 const AXES = ['roll', 'pitch', 'yaw'];
 // Extra profile drag per rad² of aileron deflection, [trailing edge down, up].
 const AILERON_DRAG = [0.08, 0.015];
@@ -89,7 +87,7 @@ export class Aircraft {
       // Orthonormalise chord against span.
       chord.addScaledVector(span, -chord.dot(span)).normalize();
       const normal = new Vector3().crossVectors(span, chord).normalize();
-      return { ...s, pos: vec(s.pos), chord, span, normal, alpha: 0, cl: 0, load: 0, stalled: 0, sep: null, deflection: 0 };
+      return { ...s, pos: vec(s.pos), chord, span, normal, flow: new Vector3(), alpha: 0, cl: 0, load: 0, stalled: 0, sep: null, deflection: 0 };
     });
     // Wingspan for ground effect: given by the definition, else estimated from
     // the outermost wing panel.
@@ -144,6 +142,10 @@ export class Aircraft {
     /** Control positions actually sent to the servos (after flight assist). */
     this.command = { roll: 0, pitch: 0, yaw: 0 };
     this.servo = { roll: 0, pitch: 0, yaw: 0 };
+    const spec = servoSpec(def);
+    this.servoRate = 4000 / spec.ms; // ±15° horn motion, time specified per 60°
+    this.servoLoad = { roll: 0, pitch: 0, yaw: 0 };
+    this.links = linkServos(this.surfaces, spec);
     /** 'off' | 'as3x' (rate damping) | 'safe' (self-levelling with angle limits) */
     this.assistMode = def.assist ? 'as3x' : 'off';
     this.throttleActual = 0;
@@ -262,7 +264,7 @@ export class Aircraft {
     this.breakEvents.length = 0;
     this.impacts.length = 0;
     this._impactAt = {};
-    for (const axis of AXES) this.servo[axis] = 0;
+    for (const axis of AXES) this.servo[axis] = this.servoLoad[axis] = 0;
     this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
     this.battery.restFrac = 1;
@@ -272,6 +274,8 @@ export class Aircraft {
     this.rollingPower = 0;
     this.held = null;
     for (const s of this.surfaces) {
+      s.pressure = 0;
+      s.flow.set(0, 0, 0);
       s.damage = 0;
       s.sep = null;
       s.stalled = s.buffet = s.reynolds = 0;
@@ -432,11 +436,8 @@ export class Aircraft {
     let leftMoment = 0, rightMoment = 0;
     const command = this.#assist(this.command);
     const c = this.servo;
-    const travel = SERVO_RATE * dt;
-    for (const axis of AXES) {
-      const target = Math.max(-1, Math.min(1, command[axis]));
-      c[axis] += Math.max(-travel, Math.min(travel, target - c[axis]));
-    }
+    // Sample once per panel so a shared linkage feels the whole control
+    // surface, including asymmetric gusts, on this same physics step.
     for (const s of this.surfaces) {
       s.load = 0;
       if (s.part && this.broken.has(s.part)) continue; // broken off
@@ -457,13 +458,16 @@ export class Aircraft {
         if (this.propEffects && !def.motor.edf && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
       }
       // Remove spanwise flow
-      _up.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
-      const speed2 = _up.lengthSq();
-      if (speed2 < 1e-6) {
-        s.sep = null;
-        s.stalled = s.buffet = s.reynolds = 0;
-        continue;
-      }
+      s.flow.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
+      s.speed2 = s.flow.lengthSq();
+      const deficit = s.wake ? s.wake * Math.min(1, 2 * this.wingStall) : (s.wakeLoss ?? 0);
+      s.pressure = .5 * RHO * s.speed2 * (1 - deficit);
+    }
+    moveServos(this, command, dt);
+    for (const s of this.surfaces) {
+      if (s.part && this.broken.has(s.part)) continue;
+      const speed2 = s.speed2;
+      _up.copy(s.flow);
       let alpha = Math.atan2(-_up.dot(s.normal), _up.dot(s.chord));
       if (s.downwash) alpha -= downwash;
       let defl = 0;
@@ -485,12 +489,22 @@ export class Aircraft {
         defl *= travelLeft;
         dAlpha *= travelLeft;
       }
+      if (s.link) {
+        const ratio = loadedTravel(s, defl, this.servoLoad);
+        dAlpha *= ratio;
+        defl *= ratio;
+      }
+      s.deflection = defl;
+      if (speed2 < 1e-6) {
+        s.sep = null;
+        s.stalled = s.buffet = s.reynolds = 0;
+        continue;
+      }
       // A separated trailing edge redirects less air. Keep the physical
       // deflection for drag and the visual hinge. Use the preceding step
       // to avoid a feedback loop within this force evaluation.
       if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
       alpha += dAlpha;
-      s.deflection = defl;
       const speed = Math.sqrt(speed2);
       const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
       const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
@@ -521,12 +535,7 @@ export class Aircraft {
       }
       s.cl = cl;
       s.stalled = co.stalled;
-      // A surface in the wing's wake (s.wake) loses dynamic pressure as the
-      // wing stalls and sheds separated, slow air over it. Separation starts
-      // at the trailing edge, just ahead of it, so it is fully blanketed
-      // early in the stall (a quarter of the way).
-      const deficit = s.wake ? s.wake * Math.min(1, 2 * this.wingStall) : (s.wakeLoss ?? 0);
-      const qa = 0.5 * RHO * speed2 * s.area * (1 - deficit);
+      const qa = s.pressure * s.area;
       _lift.crossVectors(s.span, _up).normalize();
       const invSpeed = 1 / speed;
       _tmp.copy(_lift).multiplyScalar(cl * qa).addScaledVector(_up, -cd * qa * invSpeed);

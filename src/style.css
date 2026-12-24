@@ -214,6 +214,14 @@ body.touch #splash .keys-only { display: none; }
 .row.tuned .lbl { color: #ffd38a; }
 .row .lbl small { color: #8a93a0; font-weight: normal; }
 .tune-reset { padding: 2px 8px; margin-left: 6px; }
+.cg-display { margin: 0 12px 10px; padding: 12px; background: #11191f; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cg-display strong { color: #81e0ce; }
+.cg-display small, .cg-edges { color: #b7c4cd; font-size: 12px; }
+.cg-edges { display: flex; justify-content: space-between; margin: 6px 0; }
+.cg-track { position: relative; margin: 15px 0 9px; height: 6px; border-radius: 4px; background: repeating-linear-gradient(90deg,#71838e 0 1px,#364754 1px 10%); }
+.cg-track::before, .cg-track::after { content: ""; position: absolute; top: 50%; transform: translate(-50%, -50%); }
+.cg-track::before { left: var(--base); height: 18px; width: 2px; background: #ffbf62; }
+.cg-track::after { left: var(--cg); width: 10px; height: 10px; border: 2px solid #11191f; border-radius: 50%; background: #81e0ce; }
 .tune-reset:disabled { opacity: 0.3; cursor: default; }
 /* Tuning tab: collapsible groups, rows with - / + steps */
 .tune-group { border: 1px solid #343b42; border-radius: 8px; margin: 8px 0; background: #1d2226; }

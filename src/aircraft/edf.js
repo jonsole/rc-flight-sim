@@ -91,7 +91,7 @@ export function buildEDF(o) {
   const def = {
     name: o.name, mass, inertia: [0.036 * span ** 2, 0.071 * l ** 2, 0.045 * l ** 2].map(v => v * mass),
     parasite: { x: o.dragArea, y: 0.05 * l ** 2, z: 0.082 * l ** 2 },
-    surfaces, wingArea: area, wingSpan: span, wingAspectRatio: ar, downwashGain: 0.48,
+    surfaces, rootLE: le, rootChord: root, wingArea: area, wingSpan: span, wingAspectRatio: ar, downwashGain: 0.48,
     // Approximate fan thrust with the existing RPM and axial speed curve.
     // Stators straighten the exhaust. No slipstream on the control surfaces.
     motor: {

@@ -1088,6 +1088,7 @@ function frame(now) {
 
   model.root.position.copy(aircraft.position);
   model.root.quaternion.copy(aircraft.orientation);
+  if (aircraft.def.bodyOffset) model.root.translateX(aircraft.def.bodyOffset);
   model.update(aircraft, paused ? 0 : dt);
   updateFlex(aircraft, paused ? 0 : dt);
   navLights.update(world.night, now / 1000, rig.camera, window.innerHeight, aircraft.broken);
@@ -1177,6 +1178,7 @@ function frame(now) {
     stall,
     showLoads: settings.showLoads,
     showPower: settings.showPower,
+    showControlFlow: settings.showControlFlow,
     wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,

@@ -13,6 +13,28 @@ function batteryWarning(ac) {
   return used >= 0.8 ? 'LAND SOON' : '';
 }
 
+export function controlFlowText(ac) {
+  const labels = [];
+  const pair = ['–', '–'];
+  let wing;
+  for (const { panels, link } of ac.links) {
+    let area = 0, sum = 0;
+    for (const s of panels) {
+      if (ac.broken.has(s.part)) continue;
+      area += s.area;
+      sum += s.pressure * s.area;
+    }
+    const speed = area ? Math.round(Math.sqrt(2 * sum / (1.225 * area))) : '–';
+    if (link.axes.includes('roll')) {
+      wing = link.axes.includes('pitch') ? 'EVN' : 'AIL';
+      pair[panels[0].pos.z > 0 ? 1 : 0] = speed;
+    } else labels.push((link.axes[0] === 'pitch' ? 'EL ' : 'RU ') + speed);
+  }
+  if (wing) labels.unshift(wing + ' ' + pair.join('/'));
+  const load = Math.max(ac.servoLoad.roll, ac.servoLoad.pitch, ac.servoLoad.yaw);
+  return labels.join('  ') + ` m/s  LOAD ${Math.round(100 * load)}%`;
+}
+
 export class OSD {
   constructor(canvas) {
     this.canvas = canvas;
@@ -198,6 +220,11 @@ export class OSD {
       this.#power(ac, pad, top + fs * 1.3 * row, Math.min(14, fs * .8));
     }
 
+    if (info.showControlFlow) {
+      const row = 3 + Number(!!info.showLoads) + Number(!!info.stall) + Number(!!info.showPower);
+      this.#controlFlow(ac, pad, top + fs * 1.3 * row, Math.min(14, fs * .8));
+    }
+
     // Speed / altitude
     this.#text(`${Math.round(ac.airspeed * 3.6)} km/h`, pad, h / 2, 'left', fs);
     this.#text(`${Math.round(ac.position.y)} m`, w - pad, h / 2, 'right', fs);
@@ -239,6 +266,11 @@ export class OSD {
     this.#alerts(ac, info, true);
   }
 
+  #controlFlow(ac, x, y, size) {
+    const line = controlFlowText(ac);
+    this.#text(line, x, y, 'left', Math.min(size, (this.w - 2 * x) / (.62 * line.length)));
+  }
+
   #power(ac, x, y, size) {
     const amps = ac.battery.current;
     const over = amps > (ac.def.motor.escAmps ?? Infinity);
@@ -269,7 +301,11 @@ export class OSD {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
     }
     const step = fs * 1.35;
-    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads, info.showPower].filter(Boolean).length);
+    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads, info.showPower, info.showControlFlow].filter(Boolean).length);
+    if (info.showControlFlow) {
+      this.#controlFlow(ac, x, y, fs);
+      y += step;
+    }
     if (info.showPower) {
       this.#power(ac, x, y, fs);
       y += step;
