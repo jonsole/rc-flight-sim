@@ -3,6 +3,7 @@ import { Aircraft } from './sim/aircraft.js';
 import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
 import { seasonFor } from './world/seasons.js';
+import { stallView } from './view/stallView.js';
 import { WindArrows } from './view/windArrows.js';
 import { Wind } from './sim/wind.js';
 import { World, RUNWAY } from './world/world.js';
@@ -113,6 +114,7 @@ const world = new World(obstacles, { quality, grassDistance: settings.grassDista
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
 let windArrows;
+let stallOverlay;
 [wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
 wind.setTrees(obstacles.trees, obstacles.shapes);
 const input = new Input();
@@ -211,6 +213,8 @@ world.scene.add(snowTracks.mesh);
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
+  stallOverlay?.dispose();
+  stallOverlay = null;
   smoke.clear();
   debris.clear();
   if (model) {
@@ -1124,6 +1128,13 @@ function frame(now) {
     else mp.sendHit(hit.peer.id, hit.theirPart, hit.relSpeed);
   }
   challenges.update(dt, { aircraft, entry, camera: rig.camera, paused: paused || editor.active, peers, mp, shadow: { renderer, lightDir: world.lightDir, strength: shadowDark } });
+  const showStall = settings.showStall && !editor.active && !watched;
+  if (stallOverlay && (!showStall || stallOverlay.aircraft !== aircraft)) {
+    stallOverlay.dispose();
+    stallOverlay = null;
+  }
+  if (showStall && !stallOverlay) stallOverlay = stallView(model, aircraft);
+  const stall = stallOverlay?.update();
   const showWind = settings.windArrows && !editor.active;
   if (showWind) {
     if (!windArrows) {
@@ -1163,6 +1174,7 @@ function frame(now) {
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
+    stall,
     showLoads: settings.showLoads,
     wind: showWind ? windArrows.local : null,
     home: eye,

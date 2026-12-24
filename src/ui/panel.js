@@ -544,6 +544,8 @@ export class Panel {
     return [
       group('Screen',
       this.#check('Show HUD / OSD (H)', 'showHud'),
+      this.#check('Show stall on wings', 'showStall'),
+      el('p', { class: 'hint' }, 'Green means attached flow, yellow approaching stall, orange partial separation and red heavy separation. The HUD shows the most separated section of each wing.'),
       this.#check('Full screen on phones and tablets (when you press Fly)', 'fullscreen'),
       ...(canFullscreen()
         ? [el('div', { class: 'row' }, el('button', { onclick: () => { toggleFullscreen(); this.opts.onClose(); } }, isFullscreen() ? 'Leave full screen (F)' : 'Full screen (F)'))]

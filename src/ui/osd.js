@@ -1,5 +1,7 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
+import { stallBand, STALL_COLOURS } from '../view/stallView.js';
+
 function signed(v) {
   return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
 }
@@ -188,6 +190,7 @@ export class OSD {
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
     this.#text(`RSSI ${info.rssi}`, w - pad, top + fs * 1.3, 'right', fs * 0.85);
 
+    if (info.stall) this.#stall(info.stall, pad, top + fs * (info.showLoads ? 5.2 : 3.9), Math.min(15, fs * .85));
     if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
 
     // Speed / altitude
@@ -231,6 +234,13 @@ export class OSD {
     this.#alerts(ac, info, true);
   }
 
+  #stall({ left, right }, x, y, size) {
+    this.#text('STALL', x, y, 'left', size);
+    const label = value => value == null ? '–' : Math.round(value * 100) + '%';
+    this.#text('L ' + label(left), x + size * 4, y, 'left', size, left == null ? undefined : STALL_COLOURS[stallBand(left)]);
+    this.#text('R ' + label(right), x + size * 8.5, y, 'left', size, right == null ? undefined : STALL_COLOURS[stallBand(right)]);
+  }
+
   #los(ac, info) {
     const { h } = this;
     const fs = 14;
@@ -245,13 +255,16 @@ export class OSD {
     ];
     if (info.wind) {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
-      if (!info.touch) y -= fs * 1.35;
+    }
+    const step = fs * 1.35;
+    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads].filter(Boolean).length);
+    if (info.stall) {
+      this.#stall(info.stall, x, y, fs);
+      y += step;
     }
     if (info.showLoads) {
-      if (info.touch) {
-        this.#loads(ac.loads, x, y, fs);
-        y += fs * 1.35;
-      } else this.#loads(ac.loads, x, y - fs * 1.35, fs);
+      this.#loads(ac.loads, x, y, fs);
+      y += step;
     }
     for (const l of lines) {
       this.#text(l, x, y, 'left', fs);

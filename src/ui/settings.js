@@ -58,6 +58,7 @@ export const DEFAULT_SETTINGS = {
   // Misc
   volume: 0.6,
   showHud: true,
+  showStall: false,
   smoke: false,
   propEffects: false,
   wingOverstress: true,
