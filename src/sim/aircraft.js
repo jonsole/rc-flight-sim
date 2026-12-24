@@ -8,7 +8,8 @@
 import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
 import { batteryDrive } from './battery.js';
-import { coefficients, liftSlope, stallBlend } from './aero.js';
+import { wingFlow, buffet } from './wingFlow.js';
+import { coefficients, liftSlope } from './aero.js';
 import { Obstacles } from './obstacles.js';
 
 const RHO = 1.225;
@@ -27,10 +28,6 @@ const WINDMILL_DRAG = 0.12;
 // +/-15 degrees of horn travel. Linkages set each surface's actual throw.
 const SERVO_RATE = (60 / 0.09) / 15;
 const AXES = ['roll', 'pitch', 'yaw'];
-// Stall hysteresis (see step): chord lengths of travel for the flow to
-// separate and to reattach.
-const SEPARATE_CHORDS = 2;
-const REATTACH_CHORDS = 10;
 // Extra profile drag per rad² of aileron deflection, [trailing edge down, up].
 const AILERON_DRAG = [0.08, 0.015];
 
@@ -273,6 +270,7 @@ export class Aircraft {
     for (const s of this.surfaces) {
       s.damage = 0;
       s.sep = null;
+      s.stalled = s.buffet = s.reynolds = 0;
       s.load = 0;
       s.deflection = 0;
     }
@@ -478,7 +476,11 @@ export class Aircraft {
       // Remove spanwise flow
       _up.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
       const speed2 = _up.lengthSq();
-      if (speed2 < 1e-6) continue;
+      if (speed2 < 1e-6) {
+        s.sep = null;
+        s.stalled = s.buffet = s.reynolds = 0;
+        continue;
+      }
       let alpha = Math.atan2(-_up.dot(s.normal), _up.dot(s.chord));
       if (s.downwash) alpha -= downwash;
       let defl = 0;
@@ -500,37 +502,17 @@ export class Aircraft {
         defl *= travelLeft;
         dAlpha *= travelLeft;
       }
+      // A separated trailing edge redirects less air. Keep the physical
+      // deflection for drag and the visual hinge. Use the preceding step
+      // to avoid a feedback loop within this force evaluation.
+      if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
       alpha += dAlpha;
       s.deflection = defl;
-      // Stall hysteresis (a foil with stallHysteresis, radians): separation
-      // sets in within a couple of chord lengths of travel once past the
-      // stall angle, but the flow only reattaches once the angle of attack is
-      // that much below it, and then takes several chord lengths to do so.
-      // So letting the stick go doesn't unstall the wing at once: the nose
-      // has to drop first. Other wings have a shorter delay with no lock-in.
-      const sepOn = stallBlend(alpha, s.foil);
-      const hyst = s.foil.stallHysteresis;
-      if (s.sep == null || (!hyst && !s.wing)) s.sep = sepOn;
-      else if (!hyst) {
-        // Convective lag in chord lengths. Bound the delay to one degree
-        // so a sudden reversal cannot carry attached lift into backwards flight.
-        const chords = dt * Math.sqrt(speed2) / (s.chordLen || 0.15);
-        const entering = sepOn > s.sep;
-        s.sep += (sepOn - s.sep) * -Math.expm1(-chords / (entering ? 0.5 : 1));
-        const limit = stallBlend(alpha, s.foil, (entering ? 1 : -1) * Math.PI / 180);
-        s.sep = entering ? Math.max(limit, s.sep) : Math.min(limit, s.sep);
-      } else {
-        const lenTime = (s.chordLen ?? 0.15) / Math.sqrt(speed2);
-        if (sepOn >= s.sep) s.sep += (sepOn - s.sep) * Math.min(1, dt / (SEPARATE_CHORDS * lenTime));
-        else if (stallBlend(alpha, s.foil, -hyst) < 0.5) {
-          // Below the reattachment angle: back to the steady value.
-          s.sep += (sepOn - s.sep) * Math.min(1, dt / (REATTACH_CHORDS * lenTime));
-        }
-      }
-      // Without explicit hysteresis only part of the flow lags the steady polar.
-      const separation = s.wing && !hyst ? sepOn + 0.25 * (s.sep - sepOn) : s.sep;
-      const co = coefficients(alpha, s.foil, separation);
-      let cl = co.cl;
+      const speed = Math.sqrt(speed2);
+      const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
+      const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
+      s.buffet = s.wing ? buffet(s, this.time, this.wingSpan) : 0;
+      let cl = co.cl * (1 + s.buffet);
       // Control deflection adds a little profile drag; an aileron deflected
       // down (into the wing's pressure side) much more than one deflected up,
       // which is where most of a model's adverse yaw comes from.
@@ -559,7 +541,7 @@ export class Aircraft {
       // early in the stall (a quarter of the way).
       const qa = 0.5 * RHO * speed2 * s.area * (s.wake ? 1 - s.wake * Math.min(1, 2 * this.wingStall) : 1);
       _lift.crossVectors(s.span, _up).normalize();
-      const invSpeed = 1 / Math.sqrt(speed2);
+      const invSpeed = 1 / speed;
       _tmp.copy(_lift).multiplyScalar(cl * qa).addScaledVector(_up, -cd * qa * invSpeed);
       _f.add(_tmp);
       // As a surface stalls its centre of pressure moves aft, from the quarter

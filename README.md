@@ -488,6 +488,21 @@ panel sees its own local airflow (body rotation, prop wash and wing downwash),
 with lift and drag curves that stall and become flat-plate past the stall
 (optionally with hysteresis: a stalled wing stays stalled until the nose has
 dropped a few degrees below the stall angle, as on the AeroScout).
+Each wing panel uses its own Reynolds number (local airspeed times chord
+divided by air viscosity) to adjust stall onset and maximum lift. The EDFs
+have separate estimates of washout, root and tip stall angles, transition
+width, lift loss and recovery in `src/aircraft/edf.js`. These are simulation
+estimates, without measured airfoil polars. The older models retain their
+existing section profiles with a smaller low-Reynolds correction.
+
+Separation builds and clears over distance travelled in chord lengths.
+On the jets a separated panel needs a lower angle to reattach. Partial
+separation adds small, repeatable lift fluctuations and reduces aileron
+effectiveness as separation grows. **View → Screen → Show stall on wings**
+colours each section by separation. The HUD gives the highest percentage
+on each side. This percentage measures the model's blend between attached
+and separated flow, not the fraction of wing area stalled.
+
 Stability, damping, adverse yaw, dihedral effect, wing drop at the stall and
 the tail-dragger ground handling come out of that rather than being scripted.
 Also modelled: ground surfaces (mown runway, field grass, rough ground and the

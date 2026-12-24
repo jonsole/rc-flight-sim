@@ -5,11 +5,26 @@ function foil(ar, stall, cd0) {
   return { ar, cla: liftSlope(ar), alpha0: 0, alphaStall: stall * rad, stallWidth: 0.035, cd0, e: 0.82 };
 }
 
+// Estimated model-scale section polars at Re = 150,000. Angles in degrees
+// relative to zero lift. Root/tip mark the knee, not the peak of the
+// blended curve. Smaller width gives a sharper break. Drop is per radian.
+//                              root   tip   twist  width  drop  recovery
+const STALL = {
+  'arrows-l39-50':             [15.1, 15.6, 1.25, 1.35, 2.1, 2.6],
+  'arrows-hawk-50':            [15.7, 14.9,  .2 , 1.25, 2.4, 3.0],
+  'arrows-t33-50':             [15.3, 15.8, 1.6,  1.55, 1.8, 2.3],
+  'arrows-avanti-50':          [15.6, 15.5, 1.2,  1.45, 2.0, 2.5],
+  'arrows-viper-50':           [15.5, 15.9, 1.45, 1.6,  1.9, 2.4],
+  'eflite-habu-ss-50':         [15.8, 16.3, 1.8,  1.8,  1.5, 2.0],
+  'fms-futura-64':             [15.4, 15.2, 1.1,  1.4,  2.2, 2.7],
+};
+
 // Trapezoidal sport jets. Dimensions in metres relative to the loaded CG.
 // A strip's quarter chord moves aft with sweep. Place the mean aerodynamic
 // centre just ahead of the CG so the tail contributes to pitch stability.
 export function buildEDF(o) {
   const { span, length: l, mass, root, tip, sweepBack, dihedral, fan } = o;
+  const [inner, outer, twist, width, drop, recovery] = STALL[o.id] ?? STALL['arrows-l39-50'];
   const area = span * (root + tip) / 2;
   const ar = span ** 2 / area;
   const meanStation = (root + 2 * tip) / (3 * (root + tip));
@@ -46,13 +61,18 @@ export function buildEDF(o) {
     for (let i = 0; i < 6; i++) {
       const t = (i + 0.5) / 6;
       const z = span / 2 * t;
+      // Centre twist on the area-weighted station to preserve mean incidence.
+      const incidence = o.incidence + twist * rad * (meanStation - t);
       const chord = root + (tip - root) * t;
       surfaces.push({
         name: 'wing-' + tag + i, wing: true, chordLen: chord, area: chord * span / 12,
         pos: [le - sweepBack * t - chord / 4, y + z * Math.tan(dihedral), side * z],
         span: [-side * sweep * 2 / span, side * Math.tan(dihedral), 1],
-        chord: [Math.cos(o.incidence), Math.sin(o.incidence), 0],
-        foil: foil(ar, 16.5, 0.015),
+        chord: [Math.cos(incidence), Math.sin(incidence), 0],
+        foil: {
+          ...foil(ar, inner + (outer - inner) * t, 0.015),
+          stallWidth: width * rad, stallDrop: drop, recoveryAngle: recovery * rad,
+        },
         controls: i < 3 ? [] : [{ input: 'roll', gain: -side, max: o.throws.roll, tau: 0.48 }],
       });
     }
