@@ -9,6 +9,7 @@ import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
 import { driveParameters, driveStep } from './drive.js';
 import { servoSpec, linkServos, moveServos, loadedTravel } from './servos.js';
+import { prepareAirframe, flexWings, tailLoss, bodyForces } from './airframe.js';
 import { wingFlow, buffet } from './wingFlow.js';
 import { coefficients, liftSlope } from './aero.js';
 import { Obstacles } from './obstacles.js';
@@ -99,6 +100,7 @@ export class Aircraft {
     for (const s of this.surfaces) {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
     }
+    prepareAirframe(this);
     this.broken = new Set();
     this.damage = {};
     this.damageLabel = '';
@@ -258,6 +260,8 @@ export class Aircraft {
     }
     this.wingCL = this.wingStall = 0;
     this.loads.reset();
+    this.flex.fill(0);
+    flexWings(this, 0, 0, 0);
     this.broken.clear();
     this.damage = {};
     this.damageLabel = '';
@@ -274,6 +278,7 @@ export class Aircraft {
     this.rollingPower = 0;
     this.held = null;
     for (const s of this.surfaces) {
+      s.blanket = s.wakeLoss = 0;
       s.pressure = 0;
       s.flow.set(0, 0, 0);
       s.damage = 0;
@@ -412,7 +417,9 @@ export class Aircraft {
     let phiSum = 0;
     let activeArea = 0;
     for (const s of this.surfaces) {
-      if (!s.wing || this.broken.has(s.part)) continue;
+      if (!s.wing) continue;
+      s.detached = this.broken.has(s.part);
+      if (s.detached) continue;
       // Read both wings before evaluating either so panel order cannot
       // change the biplane wake. The aft wing sees the stronger deficit.
       if (s.interference) s.wakeLoss = s.interference * this.surfaces[s.partnerIndex].stalled;
@@ -453,6 +460,7 @@ export class Aircraft {
         _sw.sub(_windCG).applyQuaternion(_qi);
         _u.sub(_sw);
       }
+      if (s.sources && !s.wake) s.wakeLoss = tailLoss(s, _u, downwash, (s.propwash || 0) * this.propWash, dt);
       if (s.propwash) {
         _u.x += this.propWash * s.propwash;
         if (this.propEffects && !def.motor.edf && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
@@ -469,6 +477,7 @@ export class Aircraft {
       const speed2 = s.speed2;
       _up.copy(s.flow);
       let alpha = Math.atan2(-_up.dot(s.normal), _up.dot(s.chord));
+      if (s.wing) alpha += s.twist;
       if (s.downwash) alpha -= downwash;
       let defl = 0;
       let dAlpha = 0;
@@ -557,6 +566,7 @@ export class Aircraft {
         wingStall += co.stalled * s.area;
       }
     }
+    flexWings(this, leftMoment, rightMoment, dt);
     this.wingCL = wingArea > 0 ? wingLift / wingArea : 0;
     this.wingStall = wingArea > 0 ? wingStall / wingArea : 0;
 
@@ -569,8 +579,7 @@ export class Aircraft {
     const rise = Math.max(0, .5 * RHO * _v.x ** 2 - onset);
     const form = 1 + .32 * rise / (rise + 2 * onset);
     _f.x -= 0.5 * RHO * p.x * form * _v.x * Math.abs(_v.x);
-    _f.y -= 0.5 * RHO * p.y * _v.y * Math.abs(_v.y);
-    _f.z -= 0.5 * RHO * p.z * _v.z * Math.abs(_v.z);
+    bodyForces(this, _v, _f, _m, RHO);
 
     // Small extra rotational damping for unmodelled structure.
     _m.addScaledVector(this.omega, -0.004);

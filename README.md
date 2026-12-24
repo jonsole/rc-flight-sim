@@ -515,6 +515,23 @@ windmilling drag. Wing profile drag rises at high lift, alongside existing
 induced drag. Form drag increases at high dynamic pressure. These are
 bounded approximations without measured motor, fan or airframe curves.
 
+[Flight test comparison](https://jonsole.github.io/rc-flight-sim/dev/flight-tests.html)
+contains the airframe update results against ffcbf00. Run
+`node tools/envelope.js` with the same script on each revision to reproduce
+the manoeuvres. It uses manual controls in still air, with failure disabled
+to isolate handling. A rotating stall requires simultaneous descent,
+rotation and wing separation. Recovery means attached flow and low angular
+rates for 0.2 seconds above the reference speed. It can end in a dive.
+
+`src/sim/airframe.js` projects separated wing strips onto tail surfaces
+with a delay for wake development and clearance. The F-22 retains its
+existing close-coupled elevon model. Signed root moments drive independent
+wing bending and twist, with less correction near cruise. Transverse drag
+acts fore and aft to capture rotational damping. EDFs also get an estimated
+forebody normal force. Wake widths, stiffness and body coefficients are
+estimates. The held tests allow time for these effects to settle, while
+the short static trim samples below mostly measure the undeformed airframe.
+
 Run `npm run --silent bench:flight` to generate JSON for every stock
 aircraft and the 4S 1400 mAh L-39. Compare identical versions of the script
 in still air. All speeds are in m/s.

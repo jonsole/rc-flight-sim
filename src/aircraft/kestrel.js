@@ -11,6 +11,7 @@ export function buildKestrel(o) {
   });
   const geometry = { nose: 0.235, wingY: -0.012, tailY: 0.01, wheelRadius: 0.032 };
   def.inertia = [0.009, 0.019, 0.012];
+  def.tipTwist = .035; // Estimated stiffer aerobatic wing, radians at full bend.
   def.parasite = { x: 0.008, y: 0.03, z: 0.045 };
   def.motor.downThrust = 2.5 * rad;
   def.motor.torqueFactor = 0.0016;

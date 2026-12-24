@@ -89,7 +89,7 @@ export function buildEDF(o) {
     controls: o.rudder === false ? [] : [{ input: 'yaw', gain: -1, max: o.throws.yaw, tau: 0.55 }],
   });
   const def = {
-    name: o.name, mass, inertia: [0.036 * span ** 2, 0.071 * l ** 2, 0.045 * l ** 2].map(v => v * mass),
+    name: o.name, bodyLength: l, mass, inertia: [0.036 * span ** 2, 0.071 * l ** 2, 0.045 * l ** 2].map(v => v * mass),
     parasite: { x: o.dragArea, y: 0.05 * l ** 2, z: 0.082 * l ** 2 },
     surfaces, rootLE: le, rootChord: root, wingArea: area, wingSpan: span, wingAspectRatio: ar, downwashGain: 0.48,
     // Approximate fan thrust with the existing RPM and axial speed curve.
