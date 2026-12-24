@@ -516,7 +516,16 @@ induced drag. Form drag increases at high dynamic pressure. These are
 bounded approximations without measured motor, fan or airframe curves.
 
 [Flight test comparison](https://jonsole.github.io/rc-flight-sim/dev/flight-tests.html)
-contains the airframe update results against ffcbf00. Run
+includes the Arrows wing revision against 7e6612d and the earlier airframe
+update against ffcbf00. Run `node tools/arrows-slow.js` to repeat the
+Arrows 3S and 4S tests. It sweeps 6–21° incidence in 0.125° steps and
+balances pitch, thrust and vertical force. The lowest accepted speed must
+hold altitude within 0.1 m for three seconds in free flight and finish
+within 0.25 m/s of the initial airspeed. The separate wing-only test
+sums panel lift at 10 m/s and 12° angle of attack with the fan off.
+Lift limits are simulator estimates informed by pilot feedback.
+
+For the earlier airframe tests, run
 `node tools/envelope.js` with the same script on each revision to reproduce
 the manoeuvres. It uses manual controls in still air, with failure disabled
 to isolate handling. A rotating stall requires simultaneous descent,

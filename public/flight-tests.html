@@ -4,8 +4,18 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;padding:32px 18px 64px;max-width:990px;background:#101c29;color:#f1f7fd;font:16px/1.5 system-ui}h1,h2,p{margin:0 0 12px}h1{line-height:1.1;font-size:clamp(32px,5vw,50px);letter-spacing:-.04em}h2{margin-top:30px;font-size:20px}p,summary{color:#bfd0df;max-width:80ch}small,a,th:last-child,td:last-child{color:#65e0cf}small{letter-spacing:.1em;font-weight:bold}select,button{padding:10px 12px;background:#23394c;color:white;font:inherit;border:1px solid #53708c;border-radius:7px;max-width:100%;cursor:pointer}button{font-size:14px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:9px;border-bottom:1px solid #314356}td:first-child,th:first-child{text-align:left}th{background:#203245}td:nth-child(2){color:#b0c4d9}.warn{color:#fbc582}summary{cursor:pointer}details{margin-top:24px}#chart{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:20px}.bar{background:#273b4f;margin-top:6px;border-radius:2px}.bar div{height:7px;background:#adbed0}.bar:last-child div{background:#65e0cf}label{display:block;color:#b0c4d9;font-size:14px;margin:22px 0 6px}.scroll{overflow-x:auto}#runs{min-width:620px}#runs td:nth-child(2){color:inherit}@media(max-width:600px){body{padding:16px 12px}td,th{font-size:13px;padding:8px 4px}#chart{grid-template-columns:1fr}small{font-size:11px}}
 </style>
-<header><small>RC SIM &nbsp; / &nbsp; FLIGHT TESTS</small><button id="save">All results ↓ CSV</button></header>
-<h1>Beyond level flight</h1>
+<header><small>RC SIM &nbsp; / &nbsp; FLIGHT TESTS</small><button id="save">Airframe data ↓ CSV</button></header>
+<h1>Arrows 50 mm EDFs</h1>
+<p>Slowest level airspeed found in the trim sweep, in km/h. Each pair shows the previous model (7e6612d) → revised wing lift. The last column compares wing lift alone at 36 km/h and 12° angle of attack on 4S, motor off.</p>
+<table><thead><tr><th>Jet</th><th>3S 1300</th><th>4S 1400</th><th>Lift</th></tr></thead><tbody>
+<tr><td>L-39</td><td>33.7 → 38.7</td><td>35.3 → 40.5</td><td>−22%</td></tr>
+<tr><td>Avanti</td><td>32.2 → 35.8</td><td>33.8 → 37.5</td><td>−15%</td></tr>
+<tr><td>Hawk</td><td>32.9 → 36.5</td><td>34.5 → 38.3</td><td>−16%</td></tr>
+<tr><td>T-33</td><td>29.2 → 32.4</td><td>30.6 → 33.8</td><td>−17%</td></tr>
+<tr><td>Viper</td><td>28.6 → 31.7</td><td>30.0 → 33.3</td><td>−17%</td></tr>
+</tbody></table>
+<p>In still air, each setup had to hold altitude within 10 cm for three seconds and finish within 0.25 m/s of its starting speed. These estimates are specific to the simulator. Actual stall and approach speeds may differ.</p>
+<h2>Earlier airframe tests · before the Arrows revision</h2>
 <p>15 aircraft, 16 setups. The grey bars show the previous model (ffcbf00). Teal shows the update with wing flex, tail wake and fuselage forces. Each pair shares a scale starting at zero.</p>
 <label for="model">Aircraft and battery</label><select id="model"></select>
 <div id="chart"></div>

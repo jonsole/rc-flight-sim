@@ -10,13 +10,24 @@ function foil(ar, stall, cd0) {
 // blended curve. Smaller width gives a sharper break. Drop is per radian.
 //                              root   tip   twist  width  drop  recovery
 const STALL = {
-  'arrows-l39-50':             [15.1, 15.6, 1.25, 1.35, 2.1, 2.6],
+  'arrows-l39-50':             [14.1, 14.6, 1.25, 1.35, 2.1, 2.6],
   'arrows-hawk-50':            [15.7, 14.9,  .2 , 1.25, 2.4, 3.0],
   'arrows-t33-50':             [15.3, 15.8, 1.6,  1.55, 1.8, 2.3],
   'arrows-avanti-50':          [15.6, 15.5, 1.2,  1.45, 2.0, 2.5],
   'arrows-viper-50':           [15.5, 15.9, 1.45, 1.6,  1.9, 2.4],
   'eflite-habu-ss-50':         [15.8, 16.3, 1.8,  1.8,  1.5, 2.0],
   'fms-futura-64':             [15.4, 15.2, 1.1,  1.4,  2.2, 2.7],
+};
+
+// Estimated section lift asymptotes for the Arrows foam wings. These
+// soften the high-incidence lift curve before the separation blend.
+// The L-39 has less high-alpha lift based on pilot feedback.
+const LIFT_LIMIT = {
+  'arrows-l39-50': .81,
+  'arrows-hawk-50': .96,
+  'arrows-t33-50': .99,
+  'arrows-avanti-50': .96,
+  'arrows-viper-50': .98,
 };
 
 // Trapezoidal sport jets. Dimensions in metres relative to the loaded CG.
@@ -71,7 +82,7 @@ export function buildEDF(o) {
         chord: [Math.cos(incidence), Math.sin(incidence), 0],
         foil: {
           ...foil(ar, inner + (outer - inner) * t, 0.015),
-          stallWidth: width * rad, stallDrop: drop, recoveryAngle: recovery * rad,
+          liftLimit: LIFT_LIMIT[o.id], stallWidth: width * rad, stallDrop: drop, recoveryAngle: recovery * rad,
         },
         controls: i < 3 ? [] : [{ input: 'roll', gain: -side, max: o.throws.roll, tau: 0.48 }],
       });
