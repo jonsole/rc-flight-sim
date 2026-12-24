@@ -70,7 +70,9 @@ function realTerrain() {
       cnt++;
     }
   }
-  return { ...t, cm, edge: sum / cnt / 100, half: ((t.n - 1) * t.cell) / 2 };
+  // (Mountains run past ±327 m: their heights are kept a little coarser.)
+  const unit = t.perMetre ?? 100;
+  return { ...t, cm, unit, edge: sum / cnt / unit, half: ((t.n - 1) * t.cell) / 2 };
 }
 
 function sampleReal(x, z) {
@@ -84,7 +86,7 @@ function sampleReal(x, z) {
   const k = iz * t.n + ix;
   const a = t.cm[k] + (t.cm[k + 1] - t.cm[k]) * u;
   const b = t.cm[k + t.n] + (t.cm[k + t.n + 1] - t.cm[k + t.n]) * u;
-  return (a + (b - a) * v) / 100;
+  return (a + (b - a) * v) / t.unit;
 }
 
 // The country round about (real sites with `far`): heights in decimetres
@@ -154,23 +156,36 @@ function shapeHeight(x, z) {
 // cells the size of their grid's.
 const FAR = LOCATION.data?.far;
 export const TERRAIN_SIZE = FAR ? (FAR.n - 1) * FAR.cell : 7000;
-const baseSegments = FAR ? FAR.n - 1 : 280;
-const CELL = TERRAIN_SIZE / baseSegments;
-// Resolve the ski strip within the central two 64 m cells on each axis.
-// Keep the original spacing beyond them and use the same axes for drawing and contact.
-const divisions = LOCATION.data?.ski ? 8 : 1;
-export const TERRAIN_SEGMENTS = baseSegments + 2 * (divisions - 1);
-const mid = TERRAIN_SEGMENTS / 2;
+const CELL = FAR ? FAR.cell : 25;
+// A site can have finer cells near the middle and coarser ones far off:
+// layout.cells, [[out to, cell], ...] in metres. The same lines run right
+// across the terrain, so neighbouring bands always meet without a crack.
+// (Without: the same cell throughout.)
+const bands = LOCATION.layout.cells ?? null;
+const lines = [0]; // from the middle out
+const starts = []; // each band: its inner edge, cell and first line
+{
+  let from = 0;
+  for (const [to, cell] of bands ?? []) {
+    starts.push({ from, to, cell, line: lines.length - 1 });
+    for (let x = from + cell; x <= to; x += cell) lines.push(x);
+    from = to;
+  }
+}
+const mid = lines.length - 1;
+export const TERRAIN_SEGMENTS = bands ? 2 * mid : TERRAIN_SIZE / CELL;
+/** Where grid line i runs (m, on either axis). */
 export function gridCoordinate(i) {
-  if (divisions === 1) return i * CELL - HALF;
-  const d = i - mid;
-  return Math.abs(d) <= divisions ? d * CELL / divisions : Math.sign(d) * (Math.abs(d) - divisions + 1) * CELL;
+  if (!bands) return i * CELL - TERRAIN_SIZE / 2;
+  return i < mid ? -lines[mid - i] : lines[i - mid];
 }
 
+/** The grid line (and fraction of a cell) at x. */
 function gridIndex(x) {
-  if (divisions === 1) return (x + HALF) / CELL;
-  const d = x / CELL;
-  return mid + (Math.abs(d) <= 1 ? d * divisions : d + Math.sign(d) * (divisions - 1));
+  if (!bands) return (x + TERRAIN_SIZE / 2) / CELL;
+  const d = Math.abs(x);
+  const b = starts.find((q) => d <= q.to) ?? starts[starts.length - 1];
+  return mid + Math.sign(x) * (b.line + (d - b.from) / b.cell);
 }
 
 const HALF = TERRAIN_SIZE / 2;
@@ -244,7 +259,8 @@ const CLUB_SIN = Math.sin(clubAngle());
 export function bareSurfaceAt(x, z) {
   const cx = x * CLUB_COS + z * CLUB_SIN;
   const cz = -x * CLUB_SIN + z * CLUB_COS;
-  if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return SURFACES.piste;
+  // (The groomed strip, while there's snow to groom: meadow in the summer.)
+  if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return snowySurfaces ? SURFACES.piste : SURFACES.runway;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
   return inMown(x, z) ? SURFACES.grass : SURFACES.rough;

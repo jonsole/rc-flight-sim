@@ -249,22 +249,33 @@ const GLOCKNERHOF = {
 const REITERALM = {
   id: 'reiteralm',
   name: 'Reiteralm · Austria',
-  summary: 'Take off between the trees on the Gasselhöhe World Cup piste above Schladming, facing the Dachstein. The chairlift is on your left. Choose Snow off for summer terrain.',
+  summary: 'The top of the Silver Jet gondola on the Reiteralm above Schladming: take off down the meadow below the station, facing the Dachstein, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
   dataUrl: () => import('../locations/reiteralm.json?url'),
   layout: {
-    angle: -76,
-    // Graded start and scattered firs for short-field circuits, added to the mapped piste.
-    flat: { x0: -16, x1: 16, z0: -32, z1: 8, fade: 40 },
-    trees: [
-      { h: 13, r: 1.7, at: [[-14, -5], [16, 0], [-8, -28], [26, -34]] },
-      { h: 10, r: 1.3, at: [[-18, -9], [19, -5], [-12, -25], [23, -30], [20, -17]] },
-      { h: 15, r: 2, at: [[-5, -48], [31, -53]] },
-    ],
+    // Down the meadow, a little east of north, between the gondola and the trees.
+    angle: -82,
+    // The strip, levelled out of the slope (a snow cat's work): 24 m below
+    // the station, with the meadow falling away beyond it.
+    flat: { x0: -14, x1: 18, z0: -34, z1: 9, fade: 34 },
+    // 8 m cells where you fly, 16 and 32 m over the pistes, coarser far off.
+    cells: [[512, 8], [1024, 16], [1600, 32], [7168, 64], [15360, 128]],
     runway: { x: 45, z: 0, length: 100, width: 26, style: 'none' },
-    pilotPad: null, field: { x: 15, z: -40, r: 65 },
-    hut: null, container: null, gazebo: null, table: null, windsock: null, fence: null, cars: [],
+    pilotPad: null, field: { x: 12, z: -40, r: 62 },
+    hut: null, container: null, gazebo: null, table: null, fence: null, cars: [],
+    windsock: { x: -8, z: -19, height: 5 },
+    // A mountain wood: spruce, with larches (gold in October, bare in winter).
+    coniferMix: [['spruce', 91], ['larch', 9]],
     haze: .17,
-    snowLine: [[1, 1160, 110], [180, 1350, 140], [335, 1200, 110]],
+    // The snow line through the year (as at the Glocknerhof), north side of
+    // the Niedere Tauern: the field (1360 m) is white from about late
+    // November to the middle of April, the valley (750 m) in midwinter.
+    snowLine: [
+      [1, 620, 110], [32, 560, 120], [60, 700, 200], [80, 960, 300], [105, 1360, 330], [135, 1850, 400],
+      [160, 2250, 400], [185, 2650, 350], [205, 3200, 300], [270, 3200, 200], [290, 2200, 200],
+      [312, 1700, 160], [325, 1380, 140], [336, 1130, 120], [352, 760, 110],
+    ],
+    // Snow made on the pistes: they stay white this much lower down.
+    snowMade: 110,
   },
 };
 

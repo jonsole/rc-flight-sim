@@ -1,4 +1,5 @@
-import { skiArea, groomSnow } from './ski.js';
+import { skiArea } from './ski.js';
+import { slopeSurface } from './pisteSnow.js';
 // The flying field: sky, lighting, terrain, runway, trees and props.
 import { updateGrassWind } from './grassWind.js';
 import { bakeContacts } from './contacts.js';
@@ -367,6 +368,8 @@ const SNOW_WOOD = { flatness: 0.12, amount: 0.9 };
 const SNOW_TWIGS = { flatness: 0.12, amount: 0.9, strength: 0.6 };
 const SNOW_LEAVES = { foliage: true, amount: 0.8 };
 const ALPINE_NEEDLES = { foliage: true, amount: .56, strength: .52 };
+// (Their pictures far off: the same, once the clumps have run together.)
+const ALPINE_FAR_TREES = { foliage: true, amount: .36, strength: .34 };
 const SNOW_NEEDLES = { foliage: true, amount: 1 };
 const SNOW_FAR_TREES = { foliage: true, amount: 0.8, strength: 0.8 };
 
@@ -675,6 +678,7 @@ export class World {
    */
   setSnow(s, line = Infinity, aspect = 0, valleyCover = s.cover) {
     this.snow = s;
+    this.ski?.setSnow(s.cover);
     snowUniforms.uSnow.value = valleyCover;
     snowUniforms.uSnowLine.value = Number.isFinite(line) ? line : 1e5;
     snowUniforms.uSnowAspect.value = aspect;
@@ -927,7 +931,7 @@ export class World {
     // Matte (no plastic sheen).
     const mat = addSnowCover(addCloudShadows(addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true })))), { sparkle: true });
     if (LOCATION.data?.ski) {
-      groomSnow(mat, LOCATION.data.ski);
+      slopeSurface(mat, LOCATION.data.ski, LOCATION.data.size / 2);
       this.liftTime = 0;
       this.ski = skiArea(LOCATION.data.ski, this.obstacles.lifts);
       this.scene.add(this.ski);
@@ -1069,7 +1073,7 @@ export class World {
   /** Update the vegetation from the same wind and gust state as the aircraft. */
   updateTrees(t, wind, dt) {
     updateGrassWind(wind, dt);
-    if (this.ski && dt > 0) this.ski.move(this.liftTime += dt);
+    if (this.ski && dt > 0) this.ski.move(this.liftTime += dt, this.lodAt);
     leafUniforms.uLeafTime.value = t;
     leafUniforms.uWindSpeed.value = wind.speed + wind.gust.length() * 0.5;
     const from = (wind.directionDeg * Math.PI) / 180;
@@ -1499,7 +1503,7 @@ export class World {
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
-    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_FAR_TREES), atlas), true);
+    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_FAR_TREES : SNOW_FAR_TREES), atlas), true);
     return this.impMat;
   }
 

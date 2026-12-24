@@ -358,22 +358,27 @@ lake is unfinished; `?field=home` still opens it:
 | **Club field** | Made up: a mown field in rolling country. Hidden from the lists for now (`?field=home`). |
 | **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. |
 | **Hotel Glocknerhof** | The hotel's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. `?field=glocknerhof`. |
-| **Reiteralm · Austria** | [Gasselhöhe World Cup piste](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm) above Schladming, facing north towards the Dachstein. Hand-launch models point downhill. Wheeled models start at rest on a graded strip between groups of firs for STOL flying. The separate 30 m start and saved positions also work. Choose *Weather → Snow → Off* to see the bare hillside. |
+| **Reiteralm · Austria** | [The slopes at the top of the Silver Jet](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm), the main gondola of the Reiteralm ski area above Schladming, at 1362 m, facing north over the Enns valley to the Dachstein. The strip lies just below the top station with the gondola passing on your left; hand-launch models point downhill. The seasons are real: groomed pistes, skiers and running lifts from about late November to mid-April, a mown alpine meadow in the summer (*Weather → Snow → Off* for bare ground whatever the date). The separate 30 m start and saved positions also work. |
 
-Reiteralm uses a 30.72 km square terrain grid with 64 m cells, refined to 8 m along the launch axes. The strip and its flanking firs are fictional. It is an
-approximation of the ski area. The five lift routes use mapped endpoints
-with estimated support positions. Towers and cables are collision objects.
-Moving chairs, gondola cabins, piste poles, signs and catch fencing are
-visual details. The snow line keeps the upper slopes white on the default
-seasonal setting. Tree locations within mapped woodland are synthetic.
+Reiteralm covers 30.72 × 30.72 km, with the terrain grid 8 m near the field and
+coarser further out. Within 1.6 km everything is from the Austrian survey's
+(BEV) 1 m laser scan: the ground, its fine shape in the light, 15,000 trees at
+their measured heights, and the buildings' heights. The lifts, with their
+towers, the pistes and the building outlines are where OpenStreetMap has them;
+the strip itself is levelled into the slope and fictional. Towers, stations and
+cables are collision objects. Cabins, chairs, skiers, piste poles, snow lances,
+signs and netting are visual details. The grooming follows each piste
+(`src/world/pisteSnow.js`), and the lifts are drawn by `src/world/lifts.js`.
 
 To rebake, run `python3 tools/bake_reiteralm.py /tmp/reiteralm-data` with
-NumPy, SciPy and Pillow installed. The bake uses [Mapzen elevation
-tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md),
-adapted [basemap.at](https://basemap.at/) aerial colours
+NumPy, SciPy, Pillow, pyproj, tifffile and imagecodecs installed (about ten
+minutes). The bake uses the BEV's [terrain and surface models](https://data.bev.gv.at/)
+(CC BY 4.0), [Mapzen elevation
+tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) for the
+mountains beyond, adapted [basemap.at](https://basemap.at/) aerial colours
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and
 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
-for runs, lift routes, woods and building footprints. The derived map
+for runs, lifts and building footprints. The derived map
 data is available in `src/locations/reiteralm.json` under
 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 

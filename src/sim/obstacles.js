@@ -296,15 +296,28 @@ export class Obstacles {
     this.lifts = LOCATION.data?.ski ? liftLines(LOCATION.data.ski) : [];
     for (const line of this.lifts) {
       for (const t of line.towers) {
-        this.shapes.push({ type: 'cylinder', name: 'a lift tower', x: t.x, z: t.z, r: .42, y0: t.base - .3, y1: t.top });
+        if (!t.end) {
+          this.shapes.push({ type: 'cylinder', name: 'a lift tower', x: t.x, z: t.z, r: line.drag ? .2 : .48, y0: t.base - .3, y1: t.top });
+        } else if (line.drag) {
+          this.shapes.push({ type: 'cylinder', name: 'a lift station', x: t.x, z: t.z, r: 1.1, y0: t.base - .3, y1: t.top + .5 });
+        } else {
+          // The terminal: its long roof, a row of round-ended pieces.
+          for (const o of [-5.5, -2, 2, 5.5]) {
+            this.shapes.push({ type: 'cylinder', name: 'a lift station', x: t.x + o * line.dx, z: t.z + o * line.dz, r: 3.6, y0: t.top - .6, y1: t.top + 2 });
+          }
+        }
       }
-      const n = (line.towers.length - 1) * 4;
       for (const side of [-1, 1]) {
-        let a = cablePoint(new Vector3(), line, 0, side);
-        for (let i = 1; i <= n; i++) {
-          const b = cablePoint(new Vector3(), line, i / n, side);
-          this.shapes.push({ type: 'cable', name: 'a lift cable', a, b, r: .055 });
-          a = b;
+        for (let k = 1; k < line.towers.length; k++) {
+          const { s: s0 } = line.towers[k - 1];
+          const { s: s1 } = line.towers[k];
+          const n = Math.max(1, Math.ceil((s1 - s0) / 25));
+          let a = cablePoint(new Vector3(), line, s0, side);
+          for (let i = 1; i <= n; i++) {
+            const b = cablePoint(new Vector3(), line, s0 + ((s1 - s0) * i) / n, side);
+            this.shapes.push({ type: 'cable', name: 'a lift cable', a, b, r: .055 });
+            a = b;
+          }
         }
       }
     }

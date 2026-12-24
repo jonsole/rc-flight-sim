@@ -355,7 +355,7 @@ function applyTime() {
   const weatherSnow = snowFor(settings, day, hours);
   const snowLine = snowLineFor(LOCATION.layout.snowLine, settings, day);
   const ground0 = LOCATION.data?.origin?.height ?? 0;
-  const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0, snowLine)) };
+  const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0 + (LOCATION.layout.snowMade ?? 0), snowLine)) };
   world.setSnow(snow, snowLine.line - ground0, snowLine.aspect, LOCATION.data?.ski ? weatherSnow.cover : snow.cover);
   setSnowCover(snow.cover);
   // Snowing: the sky is overcast (grey stratocumulus).
