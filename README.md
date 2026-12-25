@@ -355,8 +355,9 @@ lake is unfinished; `?field=home` still opens it:
 
 | Field | Notes |
 | --- | --- |
-| **Club field** | Made up: a mown field in rolling country. Hidden from the lists for now (`?field=home`). |
-| **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. |
+| **Club field** | Made up: a mown field in rolling country, with a lake (reeds, a wooden jetty). Hidden from the lists for now (`?field=home`). |
+| **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. The ground's colours come from a June 2026 satellite picture sharpened by the laser scan, and go on for 7 km each way. Roads, footways, the railway, fen drains, ponds, the lake, power lines, the sewage works' tanks and the barracks' steel water tower stand where they really are, and are solid. |
+| **Impington** | The sports field at Impington Village College, Cambridgeshire, made the same way: with the guided busway, pitch markings, tennis courts, pylons, Cawcutts Lake and Impington Mill. `?field=impington`. |
 | **Hotel Glocknerhof** | The hotel's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. The roads, farm tracks and railway are surfaces of their own (asphalt with its paint and repairs, gravel, ballast and rails, masts and wires), following OpenStreetMap, and the Drau flows past south of the field in its own channel: glacier water with ripples carried on the current, reflections, foam and boulders along the banks. `?field=glocknerhof`. |
 | **Reiteralm · Austria** | [The slopes at the top of the Silver Jet](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm), the main gondola of the Reiteralm ski area above Schladming, at 1362 m, facing north over the Enns valley to the Dachstein. The strip lies just below the top station with the gondola passing on your left; hand-launch models point downhill. The seasons are real: groomed pistes, skiers and running lifts from about late November to mid-April, a mown alpine meadow in the summer (*Weather → Snow → Off* for bare ground whatever the date). The separate 30 m start and saved positions also work. |
 
@@ -394,6 +395,17 @@ To add a field in England, add it to `SITES` in the script (the OSGB
 easting/northing where the pilot stands) and its layout (runway and its
 heading, mown areas, pilot box, fences, trees grown since the survey) to
 `src/sim/location.js`.
+
+Then add the real colours, roads, water, power lines and landmarks (once, to a
+freshly baked file; it also needs `rasterio`):
+
+```bash
+python3 tools/bake_england.py waterbeach --cache /tmp/waterbeach-data
+```
+
+There are no open aerial photos of these fields, so it makes one: colours from
+a clear Sentinel-2 picture (10 m a pixel), sharpened to 1 m by the brightness of
+the Environment Agency's laser scan and by what OpenStreetMap says is there.
 
 Austrian fields (`source: 'bev'`, `tools/bev.py`) take the pilot's
 latitude and longitude instead, and read the BEV's ALS DTM and DSM (CC BY 4.0)
@@ -439,9 +451,11 @@ camera height and zoom. Small hedges switch sooner than mature trees.
 Zooming in restores detail up to the range set by graphics quality.
 The change is visual only. Collisions and wind still use the full scenery.
 
-Barrack Field scenery contains Environment Agency LIDAR data © Environment Agency
+Barrack Field and Impington scenery contains Environment Agency LIDAR data (heights and intensity) © Environment Agency
 copyright and/or database right, licensed under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/),
+modified Copernicus Sentinel data 2026, heights from [Terrain
+Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 
 ### Surveying a field with a phone

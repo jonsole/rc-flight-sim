@@ -9,8 +9,9 @@ import { heightAt } from './terrain.js';
 export const MILL = { brick: 7.2, smock: 12.1, cap: 14.9, r0: 3.5, r1: 2.75, r2: 2.05, hub: 12.6, sail: 8.6 };
 /**
  * Waterbeach Barracks' water tower: a flat-roofed steel tank on an open
- * girder frame, 22-23 m by the laser scan. Its outline is from the
- * map; `legs` are the columns, across (x) and along (z).
+ * girder frame. Its outline is from the map. Its height is from the laser
+ * scan's tree finder, which took it for a 22 m tree; how deep the tank is and
+ * where its columns (`legs`, across (x) and along (z)) stand are estimates.
  */
 export const TOWER = { w: 15, d: 17, height: 23, tank: 17.6, legs: [[-6.4, -2.1, 2.1, 6.4], [-7.4, -2.5, 2.5, 7.4]], turn: -0.095 };
 /** A point on the tower, turned as it stands. */

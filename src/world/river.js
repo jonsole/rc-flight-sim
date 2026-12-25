@@ -357,7 +357,7 @@ function waterMaterial(still) {
           #ifdef STILL
           // The shore: reeds and wet mud, in clumps, thinning into the grass.
           float ragged = rvNoise(vRiverWorld.xz / 2.6).x * 1.5 + rvNoise(vRiverWorld.xz / 0.7).x * 0.7;
-          float reed = 1.0 - smoothstep(0.0, 0.35 + pf, vSt.z - 0.75 - ragged);
+          float reed = (1.0 - smoothstep(0.0, 0.35 + pf, vSt.z - 0.75 - ragged)) * (1.0 - smoothstep(2.2, 2.8, vSt.z));
           vec3 reeds = white * mix(vec3(0.1, 0.12, 0.035), vec3(0.24, 0.22, 0.1), rvNoise(vRiverWorld.xz / 1.7 + 9.0).x) * (0.6 + 0.8 * rvNoise(vRiverWorld.xz * vec2(5.0, 1.6)).x) * 1.35;
           colour = mix(colour, reeds, reed);
           a = mix(a, 1.0, reed) * smoothstep(0.0, 0.5 + pf, vSt.z - 0.45 * ragged);

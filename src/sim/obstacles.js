@@ -18,6 +18,7 @@ import { Vector3 } from 'three';
 import { liftLines, cablePoint } from './ski.js';
 import { powerLines } from './power.js';
 import { landmarks, landmarkShapes } from './landmarks.js';
+import { JETTY, jettyAt, jettyPosts } from './jetty.js';
 import { heightAt } from './terrain.js';
 import { lakeQ, LAKE } from './lake.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
@@ -333,6 +334,12 @@ export class Obstacles {
     }
     this.landmarks = landmarks();
     this.shapes.push(...landmarkShapes(this.landmarks));
+    if (JETTY) {
+      const name = 'the jetty';
+      for (const { x, z, y0, y1 } of jettyPosts()) this.shapes.push({ type: 'cylinder', name, x, z, r: 0.08, y0, y1 });
+      const P = (a, o) => { const [x, z] = jettyAt(a, o); return new Vector3(x, JETTY.y - 0.09, z); };
+      for (const o of [-0.65, -0.33, 0, 0.33, 0.65]) this.shapes.push({ type: 'cable', name, a: P(0, o), b: P(JETTY.length, o), r: 0.09 });
+    }
     // Overhead lines: pylons or poles, and their wires.
     this.power = powerLines();
     for (const { kind, spec, posts, wires } of this.power) {

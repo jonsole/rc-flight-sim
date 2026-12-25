@@ -32,6 +32,7 @@ import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
 import { makeLakes, makeRiver } from './river.js';
+import { makeReeds } from './reeds.js';
 import { drawRoads } from './roads.js';
 import { drawGoals, drawPower } from './power.js';
 import { drawLandmarks } from './landmarks.js';
@@ -964,6 +965,7 @@ export class World {
     const d = LOCATION.data;
     const more = [
       this.ponds,
+      makeReeds(),
       d?.roads && drawRoads(d),
       d?.goals?.length && drawGoals(d.goals, heightAt),
       this.obstacles.power.length && drawPower(this.obstacles.power),
