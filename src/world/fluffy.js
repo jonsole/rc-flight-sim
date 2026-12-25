@@ -1021,10 +1021,11 @@ export const LEAF_FRAGMENT = /* glsl */ `
     // Shaded up the crown (vCardUp).
     diffuseColor.rgb *= mix(0.86, 1.06, vCardUp);
     diffuseColor.a *= tx.a;
-    if (tx.g / cov <= vLeafDrop * 1.02) discard;
-    // (Near the camera: thinning away, leaf by leaf, by the leaf's own fall
-    // time as a scatter, so it fades rather than pops.)
-    if (vNearFade < 0.999 && fract(tx.g / cov * 7.31 + tx.b / cov * 3.7) >= vNearFade) discard;
+    // Leaves gone: fallen by now, and near the camera thinned away the same way,
+    // a whole leaf at a time by its own fall time, so a card fades rather than
+    // pops. (The fall time as it is: scrambled, with a multiple of it or the
+    // tint, its smooth steps from leaf to leaf come out as contour lines.)
+    if (tx.g / cov <= mix(1.0, vLeafDrop, vNearFade) * 1.02) discard;
   }
 `;
 
