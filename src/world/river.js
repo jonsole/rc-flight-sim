@@ -7,9 +7,10 @@
 // by the banks (each piece of the pattern travels a few metres, then a new
 // one fades in: two at a time). Glacier melt: milky grey-green, clear only
 // in the last few decimetres at the edge.
-import { BufferGeometry, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
+import { BufferGeometry, ShapeUtils, Vector2, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
 import { BANK, RIVER, RIVER_REACH, carved, riverAt } from '../sim/routes.js';
 import { heightAt } from '../sim/terrain.js';
+import { LOCATION } from '../sim/location.js';
 import { addGroundDetail } from './ground.js';
 import { addCloudShadows } from './clouds.js';
 import { addSnowCover } from './snow.js';
@@ -148,6 +149,60 @@ function boulders() {
   return root;
 }
 
+/**
+ * Lakes and ponds (LOCATION.data.lakes, their beds carved into the baked
+ * terrain): each a flat sheet a little wider than its outline, so that the
+ * ground coming up out of it makes the shore.
+ */
+export function makeLakes() {
+  const lakes = LOCATION.data?.lakes;
+  if (!lakes?.length) return null;
+  const pos = [];
+  const index = [];
+  const rim = [];
+  for (const { level, pts } of lakes) {
+    const p = [];
+    for (let i = 0; i < pts.length; i += 2) p.push(new Vector2(pts[i], pts[i + 1]));
+    if (p.at(-1).distanceTo(p[0]) < 0.2) p.pop();
+    const turn = ShapeUtils.isClockWise(p) ? 1 : -1;
+    // Outlines so far out from the mapped one, the outer one with its shore
+    // drawn ragged (rim: m in from its edge).
+    const line = (out) => p.map((q, i) => {
+      const a = p[(i + p.length - 1) % p.length];
+      const b = p[(i + 1) % p.length];
+      const [dx, dz] = [b.x - a.x, b.y - a.y];
+      const l = Math.hypot(dx, dz) || 1;
+      return new Vector2(q.x - (turn * dz * out) / l, q.y + (turn * dx * out) / l);
+    });
+    const [wide, inner] = [line(2.5), line(-0.5)];
+    const n = p.length;
+    const base = pos.length / 3;
+    for (const q of wide) { pos.push(q.x, level, q.y); rim.push(0); }
+    for (const q of inner) { pos.push(q.x, level, q.y); rim.push(3); }
+    const all = [...wide, ...inner];
+    const face = (a, b, c) => {
+      const up = (all[b].y - all[a].y) * (all[c].x - all[a].x) - (all[b].x - all[a].x) * (all[c].y - all[a].y) > 0;
+      index.push(base + a, base + (up ? b : c), base + (up ? c : b));
+    };
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      face(i, j, n + i);
+      face(j, n + j, n + i);
+    }
+    for (const [a, b, c] of ShapeUtils.triangulateShape(inner, [])) face(n + a, n + b, n + c);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('rim', new Float32BufferAttribute(rim, 1));
+  g.setIndex(index);
+  const mesh = new Mesh(g, waterMaterial(true));
+  mesh.renderOrder = 1;
+  mesh.receiveShadow = true;
+  mesh.userData.kind = 'water';
+  return mesh;
+}
+
 function water() {
   const pos = [];
   const st = [];
@@ -171,12 +226,31 @@ function water() {
   g.setAttribute('riverSt', new Float32BufferAttribute(st, 4));
   g.setAttribute('riverFlow', new Float32BufferAttribute(flow, 2));
   g.setIndex(index);
-  const mat = new MeshLambertMaterial({ color: new Color(0.2, 0.3, 0.25), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const mesh = new Mesh(g, waterMaterial(false));
+  mesh.renderOrder = 1; // after the ground, the roads and its bed
+  mesh.receiveShadow = true;
+  mesh.userData.kind = 'water';
+  return mesh;
+}
+
+/** Running water (the river), or `still` (lakes and ponds: dark, ruffled only by the wind). */
+function waterMaterial(still) {
+  const mat = new MeshLambertMaterial({
+    color: still ? new Color(0.052, 0.066, 0.042) : new Color(0.2, 0.3, 0.25), transparent: true, depthWrite: false,
+    polygonOffset: !still, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  if (still) mat.defines = { STILL: '' };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, waterUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 riverSt; attribute vec2 riverFlow; varying vec4 vSt; varying vec2 vFlow; varying vec3 vRiverWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSt = riverSt; vFlow = riverFlow; vRiverWorld = position;');
+      .replace('#include <common>', '#include <common>\n#ifdef STILL\nattribute float rim;\n#else\nattribute vec4 riverSt; attribute vec2 riverFlow;\n#endif\nvarying vec4 vSt; varying vec2 vFlow; varying vec3 vRiverWorld;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRiverWorld = position;
+        #ifdef STILL
+        vSt = vec4(position.x, position.z, rim, 1.0); vFlow = vec2(1.0, 0.0);
+        #else
+        vSt = riverSt; vFlow = riverFlow;
+        #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         varying vec4 vSt; varying vec2 vFlow; varying vec3 vRiverWorld;
@@ -219,6 +293,9 @@ function water() {
           float pf = max(fw.x, fw.y);
           // The current (m/s): slack by the banks.
           float speed = 2.1 * (0.22 + 0.78 * smoothstep(-0.5, 8.0, inside));
+          #ifdef STILL
+          inside = 8.0; depth = 2.0; speed = 0.25;
+          #endif
           // Livelier over shallow stretches, smooth between.
           float riffle = smoothstep(0.35, 0.75, rvNoise(vec2(vSt.x / 46.0, vSt.y / 24.0)).x);
           const float LIFE = 5.0;
@@ -238,6 +315,11 @@ function water() {
           wave /= sqrt(total);
           streak /= total;
           float rough = 0.8 + 0.9 * riffle;
+          #ifdef STILL
+          // (Gusts ruffle patches of it; between them it's glassy.)
+          rough = (0.06 + 0.5 * min(length(uWaterWind) / 9.0, 1.0)) * (0.35 + 0.9 * riffle);
+          riffle = 0.0;
+          #endif
           vec2 sl = wave.yz * rough;
           // Wind on top of it, a little.
           sl += (rvNoise((vRiverWorld.xz - uWaterWind * uWaterTime * 0.12) / 0.33).yz * 0.05) * min(length(uWaterWind) / 8.0, 1.0) * (1.0 - smoothstep(0.05, 0.2, pf));
@@ -272,17 +354,21 @@ function water() {
           vec3 white = outgoingLight / max(diffuseColor.rgb, 0.01) * 0.72;
           colour = mix(colour, white, foam);
           a = max(a, foam);
+          #ifdef STILL
+          // The shore: reeds and wet mud, in clumps, thinning into the grass.
+          float ragged = rvNoise(vRiverWorld.xz / 2.6).x * 1.5 + rvNoise(vRiverWorld.xz / 0.7).x * 0.7;
+          float reed = 1.0 - smoothstep(0.0, 0.35 + pf, vSt.z - 0.75 - ragged);
+          vec3 reeds = white * mix(vec3(0.1, 0.12, 0.035), vec3(0.24, 0.22, 0.1), rvNoise(vRiverWorld.xz / 1.7 + 9.0).x) * (0.6 + 0.8 * rvNoise(vRiverWorld.xz * vec2(5.0, 1.6)).x) * 1.35;
+          colour = mix(colour, reeds, reed);
+          a = mix(a, 1.0, reed) * smoothstep(0.0, 0.5 + pf, vSt.z - 0.45 * ragged);
+          #endif
           outgoingLight = colour / max(a, 0.001);
           diffuseColor.a = a;
         }
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'riverWater';
-  const mesh = new Mesh(g, addCloudShadows(mat));
-  mesh.renderOrder = 1; // after the ground, the roads and its bed
-  mesh.receiveShadow = true;
-  mesh.userData.kind = 'water';
-  return mesh;
+  mat.customProgramCacheKey = () => (still ? 'stillWater' : 'riverWater');
+  return addCloudShadows(mat);
 }
 
 // How far from the water's edge each point is (m, negative in it), over the

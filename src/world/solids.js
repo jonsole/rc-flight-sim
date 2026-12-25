@@ -56,6 +56,20 @@ export class Solids {
     return this;
   }
 
+  /** Flat faces between two rings of points (the lower first, going round x to z), each its own shade. */
+  prism(low, high, colour) {
+    const n = low.length;
+    const v = [];
+    for (let i = 0; i < n; i++) {
+      const [a, b, c, d] = [low[i], low[(i + 1) % n], high[(i + 1) % n], high[i]];
+      v.push(...a, ...d, ...b, ...d, ...c, ...b);
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(v, 3));
+    g.computeVertexNormals();
+    return this.add(g, _m.identity(), colour);
+  }
+
   ball(x, y, z, r, colour, scale = [1, 1, 1], detail = 8) {
     _m.compose(_p.set(x, y, z), _q.identity(), _s.set(...scale));
     return this.add(new SphereGeometry(r, detail, Math.max(4, detail - 2)), _m, colour);

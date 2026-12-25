@@ -102,6 +102,7 @@ const WATERBEACH = {
     // except about 32 m round the pitch, and a mown rectangle south of it.
     field: { x0: -64.3, x1: 93.7, z0: -117.2, z1: 92.8 },
     flat: { x0: -64.3, x1: 93.7, z0: -117.2, z1: 92.8, fade: 40 },
+    cells: [[512, 8], [1024, 16], [7040, 64]],
     mown: [
       { oval: [20, -10], rx: 14.2 + 32, rz: 1.5 + 32, p: 1.7, club: true },
       { x0: -16.7, x1: 62.7, z0: 40.9, z1: 85.5 },
@@ -162,6 +163,7 @@ const IMPINGTON = {
     // You start in the middle of the main playing field; take off east or
     // west into wind from just in front of you, on the grass.
     angle: 0,
+    cells: [[512, 8], [1024, 16], [7040, 64]],
     runway: { x: 0, z: -22, length: 80, width: 20, style: 'none' },
     // Taking off from the ground: just in front of (south of) the big tree
     // in the middle of the field, facing south down the long field.

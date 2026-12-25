@@ -225,6 +225,7 @@ export function addGroundDetail(material, opts = {}) {
       shader.uniforms.groundOrigin = { value: real.origin };
       shader.uniforms.groundSize = { value: real.size };
       shader.defines = { ...shader.defines, REAL_GROUND: '' };
+      if (LOCATION.data.trueColour) shader.defines.TRUE_COLOUR = '';
       if (real.far) {
         shader.uniforms.farMap = { value: real.far.tex };
         shader.uniforms.farOrigin = { value: real.far.origin };
@@ -284,6 +285,11 @@ export function addGroundDetail(material, opts = {}) {
         float inMap = smoothstep(0.0, 60.0, min(gEdge.x, gEdge.y));
         vec3 site = texture2D(groundMap, vec2(guv.x, 1.0 - guv.y)).rgb;
         float detail = dot(grass.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.2;
+#ifdef TRUE_COLOUR
+        // (The ground's own light green tint, below, taken back out.)
+        vec3 untint = vec3(dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722))) / vColor.rgb;
+        site *= untint;
+#endif
         site *= mix(1.0, detail, 0.75) * (0.94 + 0.12 * patches);
         // The club's field is grass; short-cut areas are fresher, with their
         // mowing pattern, and the rest of the field is longer and browner.
@@ -294,6 +300,9 @@ ${mownGlsl()}
         // Beyond it, the coarser map of the country round about.
         vec2 fuv = (p - farOrigin) / farSize;
         vec3 farCol = texture2D(farMap, vec2(fuv.x, 1.0 - fuv.y)).rgb * mix(1.0, detail, 0.5) * (0.94 + 0.12 * patches);
+#ifdef TRUE_COLOUR
+        farCol *= untint;
+#endif
         g = mix(farCol, site, inMap);
         float farm = 0.0;
 #else
@@ -447,7 +456,7 @@ ${mownGlsl()}
         #include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${real ? '|real' : ''}${real?.far ? '|far' : ''}${lakeBed ? '|lakeBed' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${real ? '|real' : ''}${real?.far ? '|far' : ''}${LOCATION.data?.trueColour ? '|true' : ''}${lakeBed ? '|lakeBed' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
   material.needsUpdate = true;
   return material;
 }

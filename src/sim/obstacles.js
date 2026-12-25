@@ -16,6 +16,8 @@
 
 import { Vector3 } from 'three';
 import { liftLines, cablePoint } from './ski.js';
+import { powerLines } from './power.js';
+import { landmarks, landmarkShapes } from './landmarks.js';
 import { heightAt } from './terrain.js';
 import { lakeQ, LAKE } from './lake.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
@@ -89,6 +91,12 @@ function realTrees() {
     const area = (L.treeSpecies ?? []).find((a) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1);
     if (!conifer && (species || area)) t.species = species ?? area.species;
     trees.push(t);
+  }
+  // Woods and hedgerow trees beyond the laser scan, found in the satellite
+  // picture (tools/bake_england.py).
+  const f = d.farTrees ?? [];
+  for (let i = 0; i < f.length; i += 4) {
+    trees.push(dressTree({ x: f[i], y: heightAt(f[i], f[i + 1]), z: f[i + 1], h: f[i + 2], conifer: false, rot: rand() * Math.PI * 2 }, rand, f[i + 3]));
   }
   // Clumps of woodland on the skyline, outside the baked area (unless the
   // site has its real country round about: its map shows the woods).
@@ -321,6 +329,20 @@ export class Obstacles {
             a = b;
           }
         }
+      }
+    }
+    this.landmarks = landmarks();
+    this.shapes.push(...landmarkShapes(this.landmarks));
+    // Overhead lines: pylons or poles, and their wires.
+    this.power = powerLines();
+    for (const { kind, spec, posts, wires } of this.power) {
+      const name = kind === 'pylon' ? 'a pylon' : 'a power line pole';
+      for (const p of posts) {
+        this.shapes.push({ type: 'cylinder', name, x: p.x, z: p.z, r: kind === 'pylon' ? 0.9 : 0.14, y0: p.y - 0.3, y1: p.y + spec.height });
+        if (kind === 'pylon') this.shapes.push({ type: 'cylinder', name, x: p.x, z: p.z, r: 2, y0: p.y - 0.3, y1: p.y + 6 });
+      }
+      for (const w of wires) {
+        for (let i = 1; i < w.length; i++) this.shapes.push({ type: 'cable', name: 'a power line', a: new Vector3(w[i - 1].x, w[i - 1].y, w[i - 1].z), b: new Vector3(w[i].x, w[i].y, w[i].z), r: 0.03 });
       }
     }
     for (const t of this.trees) {

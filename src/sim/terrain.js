@@ -268,8 +268,8 @@ export function bareSurfaceAt(x, z) {
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
   const road = roadAt(x, z);
-  if (road === 'asphalt' || road === 'worn') return SURFACES.road;
-  if (road === 'gravel') return SURFACES.track;
+  if (road === 'asphalt' || road === 'worn' || road === 'paving') return SURFACES.road;
+  if (road === 'gravel' || road === 'guideway') return SURFACES.track;
   if (inRiver(x, z, 1)) return SURFACES.river;
   return inMown(x, z) ? SURFACES.grass : SURFACES.rough;
 }

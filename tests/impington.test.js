@@ -20,7 +20,10 @@ describe('Impington Village College', () => {
     expect(Math.abs(terrain.heightAt(0, 0))).toBeLessThan(0.3);
     // The college buildings to the north-west are off the field.
     expect(inField(-60, -200)).toBe(false);
-    expect(terrain.surfaceAt(300, 300).name).toBe('rough grass');
+    expect(terrain.surfaceAt(330, 250).name).toBe('rough grass');
+    // A road is a road.
+    const road = data.roads.find((r) => r.kind === 'asphalt');
+    expect(terrain.surfaceAt(road.pts[4], road.pts[5]).name).toBe('road');
   });
 
   it('has no trees or buildings in the middle of the field', () => {

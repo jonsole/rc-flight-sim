@@ -115,16 +115,18 @@ export function inRiver(x, z, margin = 0) {
   return !!r && r.d < margin && carved(x, z) > 0;
 }
 
+// (Drains and painted lines aren't roads.)
+const RANK = { asphalt: 5, worn: 4, paving: 3.5, guideway: 3.2, gravel: 3, ruts: 2, path: 1 };
 const roads = data?.roads ? new Near() : null;
 for (const r of data?.roads ?? []) {
+  if (!RANK[r.kind]) continue;
   for (let i = 2; i < r.pts.length; i += 2) {
     const piece = { ax: r.pts[i - 2], az: r.pts[i - 1], bx: r.pts[i], bz: r.pts[i + 1], half: r.w / 2, kind: r.kind };
     roads.add(piece.ax, piece.az, piece.bx, piece.bz, piece.half, piece);
   }
 }
 
-/** The kind of road at (x, z) ('asphalt', 'worn', 'gravel', 'ruts', 'path'), or null: the best surfaced one there. */
-const RANK = { asphalt: 5, worn: 4, gravel: 3, ruts: 2, path: 1 };
+/** The kind of road at (x, z) ('asphalt', 'worn', 'paving', 'guideway', 'gravel', 'ruts', 'path'), or null: the best surfaced one there. */
 export function roadAt(x, z) {
   const list = roads?.at(x, z);
   if (!list) return null;

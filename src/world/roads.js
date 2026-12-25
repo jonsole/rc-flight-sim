@@ -14,8 +14,9 @@ import { addSnowCover } from './snow.js';
 import { addLandingShadows } from './landing.js';
 import { Solids } from './solids.js';
 
-const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5 };
-const VERGE = 0.7; // m drawn beyond the road's edge: its ragged shoulder
+const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5, paving: 6, guideway: 7, drain: 8, line: 9, court: 10 };
+// m drawn beyond the road's edge: its ragged shoulder
+const VERGE = { line: 0.05, court: 0.05, drain: 1.6 };
 
 /** Cut a convex polygon of [x, z, u, s] by a·x + b·z <= c. */
 function cut(poly, a, b, c) {
@@ -71,7 +72,7 @@ function straightened(pts) {
     const ahead = Math.atan2(pts[i + 3] - pts[i + 1], pts[i + 2] - pts[i]);
     const back = Math.atan2(pts[i + 1] - az, pts[i] - ax);
     const turn = Math.abs(Math.atan2(Math.sin(ahead - back), Math.cos(ahead - back)));
-    if (turn < 0.012 && i - from < 12) continue;
+    if (turn < 0.012 && i - from < 12) continue; // (12: six points of about 4 m)
     out.push([pts[i], pts[i + 1]]);
     from = i;
   }
@@ -93,7 +94,7 @@ function ribbons(lines) {
   };
   for (const { pts, w, kind, marks = 0 } of lines) {
     const p = straightened(pts);
-    const half = w / 2 + VERGE;
+    const half = w / 2 + (VERGE[kind] ?? 0.7);
     const sides = p.map(([x, z], i) => {
       const [ax, az] = p[Math.max(0, i - 1)];
       const [bx, bz] = p[Math.min(p.length - 1, i + 1)];
@@ -130,7 +131,7 @@ const SURFACE = /* glsl */ `
     float s = vRoad.y;
     float hw = vRoad.z;
     float kind = floor(vRoad.w + 0.01);
-    float paint = vRoad.w - kind;
+    float paint = vRoad.w - kind; // (0.25: a centre line; 0.5: edge lines too)
     float a = abs(u);
     vec2 p = vRoadAt;
     float px = max(length(vec2(dFdx(u), dFdy(u))), 1e-4); // m a pixel, across
@@ -146,7 +147,39 @@ const SURFACE = /* glsl */ `
     float alpha;
     vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.72 + 0.3 * stones + 0.18 * n2 + 0.12 * grit);
     vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones);
-    if (kind > 4.5) {
+    if (kind > 9.5) {
+      // A hard court: worn, painted tarmac.
+      col = mix(vec3(0.062, 0.1, 0.07), vec3(0.075, 0.115, 0.082), n2) * (0.85 + 0.2 * grit + 0.12 * n3);
+      alpha = 1.0 - smoothstep(hw - px, hw + px, a);
+    } else if (kind > 8.5) {
+      // Lines marked on a pitch: white, a bit worn.
+      col = vec3(0.78, 0.79, 0.76);
+      alpha = (1.0 - smoothstep(hw - 0.5 * px, hw + 0.5 * px, a + 0.02 * (n1 - 0.5))) * min(1.0, 2.0 * hw / px) * (0.62 + 0.3 * n1);
+    } else if (kind > 7.5) {
+      // A fen drain: reeds and rough grass down to dark, still water with
+      // duckweed on it in places.
+      float shore = a - hw * 0.62 + 0.9 * rag;
+      vec3 reeds = mix(vec3(0.15, 0.165, 0.06), vec3(0.27, 0.25, 0.12), n2) * (0.55 + 0.7 * n1);
+      vec3 still = mix(vec3(0.028, 0.036, 0.03), vec3(0.11, 0.165, 0.04), smoothstep(0.62, 0.8, n3 * 0.6 + n1 * 0.4));
+      col = mix(still, reeds * mix(0.45, 1.0, smoothstep(0.0, 0.7, shore)), smoothstep(-0.1 - soft, 0.15 + soft, shore));
+      alpha = 0.95 * (1.0 - smoothstep(hw * 0.62, hw + 1.5, a + 1.5 * rag));
+    } else if (kind > 6.5) {
+      // A guided busway's track: two smooth concrete runways with raised
+      // kerbs outside them, gravel and grass between.
+      float runway = 1.0 - smoothstep(0.36 - soft, 0.36 + soft, abs(a - 0.86));
+      float kerb = 1.0 - smoothstep(0.1 - 0.5 * px, 0.1 + 0.5 * px, abs(a - 1.36));
+      col = mix(gravel * 0.9, vec3(0.13, 0.17, 0.06) * (0.6 + 0.8 * n1), smoothstep(0.35, 0.65, n2));
+      vec3 concrete = vec3(0.45, 0.435, 0.4) * (0.82 + 0.16 * n3 + 0.14 * grit) * (1.0 - 0.12 * n1);
+      concrete *= 1.0 - 0.45 * (1.0 - smoothstep(0.012, 0.012 + py, abs(fract(s / 15.0) - 0.5) * 15.0)) * min(1.0, 0.03 / py);
+      col = mix(col, concrete, max(runway, kerb));
+      col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.08 + px, abs(a - 1.23))) * close;
+      alpha = 1.0 - smoothstep(hw - 0.1 - soft, hw + 0.15 + soft, a + 1.4 * rag);
+    } else if (kind > 5.5) {
+      // A tarmac footway with a concrete edging.
+      col = vec3(0.2, 0.196, 0.188) * (0.8 + 0.18 * n3 + 0.2 * (grit - 0.5) + 0.14 * n1);
+      col = mix(col, vec3(0.33, 0.32, 0.29), (1.0 - smoothstep(0.04, 0.04 + px, abs(a - hw + 0.05))) * min(1.0, 0.08 / px) * 0.8);
+      alpha = 1.0 - smoothstep(hw - 0.5 * px, hw + 0.03 + px, a + 0.35 * rag);
+    } else if (kind > 4.5) {
       // Railway: ballast, sleepers and two rails.
       col = vec3(0.23, 0.205, 0.185) * (0.6 + 0.55 * stones + 0.25 * n2);
       float sl = 1.0 - smoothstep(0.12 - py, 0.12 + py, abs(fract(s / 0.6) - 0.5) * 0.6);
@@ -271,9 +304,15 @@ function overhead(rails) {
 }
 
 /** Everything, from the site's data. */
-export function drawRoads({ roads, rail = [] }) {
+export function drawRoads({ roads, rail = [], courts = [] }) {
   const root = new Group();
-  const mesh = new Mesh(ribbons([...roads, ...rail.map((pts) => ({ pts, w: 5, kind: 'rail' }))]), roadMaterial());
+  // Hard courts are ribbons too: along their middles.
+  const hard = courts.map(({ pts: [ax, az, bx, bz, cx, cz, dx, dz] }) => ({
+    pts: [(ax + dx) / 2, (az + dz) / 2, (bx + cx) / 2, (bz + cz) / 2], w: Math.hypot(dx - ax, dz - az), kind: 'court',
+  }));
+  const lines = roads.filter((r) => r.kind === 'line');
+  const others = roads.filter((r) => r.kind !== 'line');
+  const mesh = new Mesh(ribbons([...others, ...rail.map((pts) => ({ pts, w: 5, kind: 'rail' })), ...hard, ...lines]), roadMaterial());
   mesh.receiveShadow = true;
   mesh.renderOrder = 0.5; // over the ground, under the water
   mesh.userData.kind = 'roads';
