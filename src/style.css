@@ -109,7 +109,7 @@ ul { padding-left: 20px; color: #ccd; font-size: 14px; line-height: 1.5; }
   #splash .cols { grid-template-columns: 1.2fr 1fr 0.9fr; grid-template-areas: "plane keys settings"; }
   #splash .col.keys { padding-top: 30px; }
 }
-@media (max-width: 700px) {
+@media (max-width: 700px) and (orientation: portrait) {
   #splash .card { width: min(460px, 94vw); }
   #splash .cols { grid-template-columns: 1fr; grid-template-areas: "plane" "keys" "settings"; }
   #splash .col.settings #start { margin-top: 16px; }
@@ -122,10 +122,29 @@ ul { padding-left: 20px; color: #ccd; font-size: 14px; line-height: 1.5; }
   #splash td { padding: 1px 0; }
 }
 #splash h1 { margin: 0 0 4px; font-size: 26px; }
+#splash-turn { display: none; }
 #splash .sub { margin: 0 0 8px; color: #e0a030; }
 #splash .version { margin: 0 0 12px; color: #889; font-size: 12px; }
 #splash .version a { color: #9ab; }
 #splash select { width: 100%; padding: 8px 10px; font-size: 15px; }
+/* Phones held sideways: two columns however narrow, each setting's name beside
+   it, and Fly always in sight. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #splash .card { width: min(900px, 97vw); max-height: 98vh; max-height: 98dvh; padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); }
+  #splash h1 { font-size: 17px; margin: 0 0 2px; }
+  #splash .cols { grid-template-columns: 1fr 1.25fr; grid-template-rows: auto 1fr; }
+  #splash .sub { margin: 0 0 4px; }
+  #splash .col.settings { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-content: start; align-items: center; }
+  #splash .col.settings .sub, #splash .col.settings select { margin: 0; }
+  #splash .col.settings select { grid-column: 2; min-width: 0; }
+  #splash .col.settings #start { grid-column: 1 / -1; margin: 2px 0 0; padding: 10px; position: sticky; bottom: 0; }
+  #splash .col.keys p { margin: 6px 0; font-size: 13px; line-height: 1.4; }
+}
+/* Held upright: a button to turn it (for a phone whose rotation is locked). */
+@media (orientation: landscape) { #splash .upright { display: none; } }
+@media (orientation: portrait) {
+  #splash-turn.can { display: block; width: 100%; margin: 6px 0 12px; }
+}
 /* The preview grows and shrinks with the window's height. */
 #splash-preview { display: block; width: 100%; height: clamp(100px, 26vh, 260px); margin: 6px 0 0; }
 /* Desktop only: no room on a phone or tablet (touch screen) or a small window. */

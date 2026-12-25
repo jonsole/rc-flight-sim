@@ -105,4 +105,9 @@ describe('the lists of fields', () => {
       ['reiteralm', 'Ski Resort'],
     ]);
   });
+
+  it('describe them without naming the real places', async () => {
+    const { LOCATIONS } = await import('../src/sim/location.js');
+    for (const l of LOCATIONS) expect(l.summary).not.toMatch(/Waterbeach|Impington|Cambridge|Glocknerhof|Berg im|Reiteralm|Schladming|Silver Jet|Dachstein/);
+  });
 });

@@ -919,6 +919,11 @@ const splashSelect = document.getElementById('splash-aircraft');
 const splashSummary = document.getElementById('splash-summary');
 for (const a of AIRCRAFT) splashSelect.append(new Option(a.name, a.id));
 splashSelect.addEventListener('change', (e) => selectAircraft(e.target.value));
+// Upright on a phone: turn it now, not only on Fly (src/ui/fullscreen.js:
+// browsers only turn the screen when it's full screen, from a tap).
+const splashTurn = document.getElementById('splash-turn');
+splashTurn.classList.toggle('can', TOUCH_DEVICE && canFullscreen());
+splashTurn.addEventListener('click', enterFullscreen);
 const splashField = document.getElementById('splash-field');
 for (const l of listedLocations(LOCATION.id)) splashField.append(new Option(l.name, l.id));
 splashField.value = LOCATION.id;
