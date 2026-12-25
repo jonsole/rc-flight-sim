@@ -190,7 +190,7 @@ function taperedTube(points, r0, r1, radial = 6, segs = 5, round = false) {
  * many), where they leave it (`y0`), their angle up (`up`, radians) and
  * length (`len`), and thickness (`limbR`).
  */
-export function trunk(seed, detailed = false, tp = {}) {
+export function trunk(seed, detailed = false, tp = {}, { stemOnly = false } = {}) {
   // Detailed (close up): rounder, finer, with more side branches.
   const R = detailed ? 2 : 1;
   const tube = (pts, r0, r1, radial, segs) => taperedTube(pts, r0, detailed ? Math.max(r1 * 0.5, 0.001) : r1, radial * R - (detailed ? 2 : 0), segs * R, detailed);
@@ -220,13 +220,18 @@ export function trunk(seed, detailed = false, tp = {}) {
     const k = 1 + foot * foot * (ridge * 0.65 - 0.08);
     base.setXYZ(i, base.getX(i) * k, base.getY(i), base.getZ(i) * k);
   }
-  const limbs = tp.limbs ? tp.limbs[0] + Math.floor(rnd() * (tp.limbs[1] - tp.limbs[0] + 1)) : 5 + Math.floor(rnd() * 2);
+  // Leafy crowns carry their own connected limbs, even in winter. Only
+  // the classic solid crown needs separate branches on its trunk.
+  const [few, many] = tp.limbs ?? [5, 6];
+  const limbs = stemOnly ? 0 : few + Math.floor(rnd() * (many - few + 1));
   const pick = (range, a, b) => (range ? range[0] + rnd() * (range[1] - range[0]) : a + rnd() * b);
   for (let i = 0; i < limbs; i++) {
     const az = (i / limbs) * Math.PI * 2 + rnd() * 0.8;
     const y0 = Math.min(top - 0.01, pick(tp.y0, 0.3, 0.16));
     const up = pick(tp.up, 0.55, 0.45); // 30-55 degrees above level (average)
-    const len = pick(tp.len, 0.17, 0.1);
+    // The crown supplies the long forks. Keep trunk stubs inside that
+    // framework so they do not spear out past the outer leaves.
+    const len = pick(tp.len, 0.17, 0.1) * 0.70;
     const dir = new Vector3(Math.cos(az) * Math.cos(up), Math.sin(up), Math.sin(az) * Math.cos(up));
     const start = new Vector3(lean * (y0 / top), y0, 0);
     const mid = start.clone().addScaledVector(dir, len * 0.5);
@@ -298,9 +303,18 @@ export function leafLighting(shadow = 1) {
       {
         float facing = max(dot(-geometryViewDir, directLight.direction), 0.0);
         float back = max(-dot(geometryNormal, directLight.direction), 0.0);
-        float through = back * (0.08 + 0.38 * pow(facing, 4.0));
+        // The normal belongs to a whole spray, so even a side-on spray
+        // has some blades facing away from us. Keep the original diffuse
+        // term outside the forward lobe. Moonlight is below the threshold.
+        float lobe = facing * facing;
+        lobe *= lobe;
+        float sun = smoothstep(0.32, 1.35, directLight.color.r);
+        float through = back * (0.22 + 0.52 * lobe);
+        vec3 scatter = vec3(1.15, 1.04, 0.65) * through;
+        scatter += vec3(1.78, 1.32, 0.32) * sun * lobe
+          * (0.58 + 0.66 * back) * leafExposure;
         reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
-          * vec3(1.15, 1.04, 0.65) * through;
+          * scatter * (1.0 - snowMask);
       }
       $2`);
 }

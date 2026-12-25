@@ -62,6 +62,43 @@ describe('Hotel Glocknerhof', () => {
     expect(hit(-2.49, 2, 0, 'the safety net')?.depth).toBeGreaterThan(0);
   });
 
+  it('places all nine assembly tables and parasols behind the safety net', () => {
+    const ob = new Obstacles();
+    expect(ob.pits.stations).toHaveLength(9);
+    const hit = (u, y, v, name) => {
+      const [x, z] = clubToWorld(u, v);
+      return ob.near(x, z, 1).some(s => s.name === name && Obstacles.test(s, x, y, z)?.depth > 0);
+    };
+    for (const { x, z } of ob.pits.stations) {
+      expect(hit(x, .8, z, 'the pits table')).toBe(true);
+      expect(hit(x, 1.5, z + .8, 'the parasol pole')).toBe(true);
+      expect(hit(x + .6, 2.26, z + .8, 'the parasol')).toBe(true);
+      expect(hit(x, 2.8, z + .8, 'the parasol')).toBe(false);
+      expect(hit(x, .8, 2, 'the pits table')).toBe(false);
+    }
+    const { x, z } = ob.pits.shade;
+    expect(hit(x + .5, 2.6, z, 'the shade')).toBe(true);
+  });
+
+  it('batches the cabin, marquee and assembly area into three finite meshes', async () => {
+    const { fieldCabin, fieldMarquee, assemblyArea } = await import('../src/world/fieldPits.js');
+    const { hut, tents, pits } = LOCATION.layout;
+    const meshes = [fieldCabin(hut), fieldMarquee(tents[0]), assemblyArea(pits)];
+    const { surface } = await import('../src/world/facades.js');
+    const { position, bay, rise } = meshes[0].geometry.attributes;
+    expect(bay.count).toBe(position.count);
+    expect(rise.count).toBe(position.count);
+    const layers = new Set(bay.array.filter((_, i) => i % 3 === 2));
+    for (const kind of ['log', 'pane', 'shutter', 'tile']) expect(layers.has(surface[kind])).toBe(true);
+    for (const m of meshes) {
+      expect(m.isMesh).toBe(true);
+      expect(m.children).toHaveLength(0);
+      expect(Array.isArray(m.material)).toBe(false);
+      for (const attr of Object.values(m.geometry.attributes)) expect(attr.array.every(Number.isFinite)).toBe(true);
+    }
+    expect(meshes.reduce((sum, m) => sum + m.geometry.attributes.position.count / 3, 0)).toBeLessThan(6000);
+  });
+
   it('has a snow line through the year: the valley white in midwinter, the peaks into summer', () => {
     const table = LOCATION.layout.snowLine;
     const seasonal = { snow: 'seasonal' };

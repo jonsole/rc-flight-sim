@@ -222,7 +222,7 @@ export function addSnowCover(material, opts = {}) {
         ${sparkle ? GLINT_GLSL : ''}
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        ${sparkle ? 'float snowMask = 0.0;' : ''}
+        ${sparkle || foliage ? 'float snowMask = 0.0;' : ''}
         // (After every change to the normal: the distant trees' pictures
         // set theirs in normal_fragment_maps.)
         if (uSnow > 0.0 || uSnowLine < 9e4) {
@@ -271,7 +271,10 @@ export function addSnowCover(material, opts = {}) {
           #endif
           vec3 snowCol = snowColour(sp, n);
           #endif
-          ${sparkle ? 'snowMask = s;' : ''}
+          // A mountain snow line can be active while the valley is dry.
+          // The upward-facing bonus alone must never whiten a summer tree.
+          s *= smoothstep(0.0, 0.08, snowHere);
+          ${sparkle || foliage ? 'snowMask = s;' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);
     if (sparkle) shader.fragmentShader = shader.fragmentShader.replace(

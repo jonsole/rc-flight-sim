@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "bench:flight": "node tools/flight-bench.js",
     "train": "node ml/train.js",
     "train:eval": "node ml/eval.js"
   },

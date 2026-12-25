@@ -4,6 +4,7 @@
 //
 // Shapes:
 //   box       axis-aligned box: { min:[x,y,z], max:[x,y,z] }          solid
+//   cable     segment between lift supports
 //   cylinder  vertical cylinder: { x, z, r, y0, y1 }                  solid
 //   ellipsoid foliage: { cx, cy, cz, rx, ry, rz }                     soft
 //   cone      foliage: { x, z, r (base radius), y0 (base), h }        soft
@@ -13,6 +14,11 @@
 // Placement comes from the site (src/sim/location.js): at a real site the
 // trees and buildings are the baked LIDAR ones.
 
+import { Vector3 } from 'three';
+import { liftLines, cablePoint } from './ski.js';
+import { powerLines } from './power.js';
+import { landmarks, landmarkShapes } from './landmarks.js';
+import { JETTY, jettyAt, jettyPosts } from './jetty.js';
 import { heightAt } from './terrain.js';
 import { lakeQ, LAKE } from './lake.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
@@ -86,6 +92,12 @@ function realTrees() {
     const area = (L.treeSpecies ?? []).find((a) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1);
     if (!conifer && (species || area)) t.species = species ?? area.species;
     trees.push(t);
+  }
+  // Woods and hedgerow trees beyond the laser scan, found in the satellite
+  // picture (tools/bake_england.py).
+  const f = d.farTrees ?? [];
+  for (let i = 0; i < f.length; i += 4) {
+    trees.push(dressTree({ x: f[i], y: heightAt(f[i], f[i + 1]), z: f[i + 1], h: f[i + 2], conifer: false, rot: rand() * Math.PI * 2 }, rand, f[i + 3]));
   }
   // Clumps of woodland on the skyline, outside the baked area (unless the
   // site has its real country round about: its map shows the woods).
@@ -193,12 +205,14 @@ function makeBushes() {
   });
   if (LOCATION.data) {
     const p = LOCATION.data.bushes;
+    const clear = LOCATION.layout.noTrees ?? []; // (nor bushes)
     for (let i = 0; i < p.length; i += 3) {
       const x = p[i] + (rand() - 0.5) * 1.5;
       const z = p[i + 1] + (rand() - 0.5) * 1.5;
       const h = p[i + 2];
       const w = Math.min(1.5 + rand() * 0.8, 0.7 + h * 0.7); // low scrub is narrower too
       if (inMown(x, z)) continue; // the club keeps its mown grass clear
+      if (clear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + w)) continue;
       add(x, z, h, w);
     }
     // Belts of tall bushes from the site layout: two staggered rows, 2.5 m apart.
@@ -290,6 +304,54 @@ export class Obstacles {
       if (t.conifer && t.crownW == null) t.crownW = coniferWidth(t);
     });
     this.shapes = [];
+    this.lifts = LOCATION.data?.ski ? liftLines(LOCATION.data.ski) : [];
+    for (const line of this.lifts) {
+      for (const t of line.towers) {
+        if (!t.end) {
+          this.shapes.push({ type: 'cylinder', name: 'a lift tower', x: t.x, z: t.z, r: line.drag ? .2 : .48, y0: t.base - .3, y1: t.top });
+        } else if (line.drag) {
+          this.shapes.push({ type: 'cylinder', name: 'a lift station', x: t.x, z: t.z, r: 1.1, y0: t.base - .3, y1: t.top + .5 });
+        } else {
+          // The terminal: its long roof, a row of round-ended pieces.
+          for (const o of [-5.5, -2, 2, 5.5]) {
+            this.shapes.push({ type: 'cylinder', name: 'a lift station', x: t.x + o * line.dx, z: t.z + o * line.dz, r: 3.6, y0: t.top - .6, y1: t.top + 2 });
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        for (let k = 1; k < line.towers.length; k++) {
+          const { s: s0 } = line.towers[k - 1];
+          const { s: s1 } = line.towers[k];
+          const n = Math.max(1, Math.ceil((s1 - s0) / 25));
+          let a = cablePoint(new Vector3(), line, s0, side);
+          for (let i = 1; i <= n; i++) {
+            const b = cablePoint(new Vector3(), line, s0 + ((s1 - s0) * i) / n, side);
+            this.shapes.push({ type: 'cable', name: 'a lift cable', a, b, r: .055 });
+            a = b;
+          }
+        }
+      }
+    }
+    this.landmarks = landmarks();
+    this.shapes.push(...landmarkShapes(this.landmarks));
+    if (JETTY) {
+      const name = 'the jetty';
+      for (const { x, z, y0, y1 } of jettyPosts()) this.shapes.push({ type: 'cylinder', name, x, z, r: 0.08, y0, y1 });
+      const P = (a, o) => { const [x, z] = jettyAt(a, o); return new Vector3(x, JETTY.y - 0.09, z); };
+      for (const o of [-0.65, -0.33, 0, 0.33, 0.65]) this.shapes.push({ type: 'cable', name, a: P(0, o), b: P(JETTY.length, o), r: 0.09 });
+    }
+    // Overhead lines: pylons or poles, and their wires.
+    this.power = powerLines();
+    for (const { kind, spec, posts, wires } of this.power) {
+      const name = kind === 'pylon' ? 'a pylon' : 'a power line pole';
+      for (const p of posts) {
+        this.shapes.push({ type: 'cylinder', name, x: p.x, z: p.z, r: kind === 'pylon' ? 0.9 : 0.14, y0: p.y - 0.3, y1: p.y + spec.height });
+        if (kind === 'pylon') this.shapes.push({ type: 'cylinder', name, x: p.x, z: p.z, r: 2, y0: p.y - 0.3, y1: p.y + 6 });
+      }
+      for (const w of wires) {
+        for (let i = 1; i < w.length; i++) this.shapes.push({ type: 'cable', name: 'a power line', a: new Vector3(w[i - 1].x, w[i - 1].y, w[i - 1].z), b: new Vector3(w[i].x, w[i].y, w[i].z), r: 0.03 });
+      }
+    }
     for (const t of this.trees) {
       // Trunk (solid): drawn tapering from 0.024 h to under 0.01 h across.
       // (As thick as its species' trunk is drawn: src/world/species.js.)
@@ -336,6 +398,17 @@ export class Obstacles {
       }
       club.push({ type: 'box', name: 'the gazebo', min: [gz.x - 1.6, 2.1, gz.z - 1.6], max: [gz.x + 1.6, 2.7, gz.z + 1.6] });
       club.push({ type: 'box', name: 'the pits table', min: [gz.x - 1, 0, gz.z + 0.2], max: [gz.x + 1, 0.75, gz.z + 1] });
+    }
+    this.pits = L.pits;
+    if (this.pits) {
+      for (const { x, z } of this.pits.stations) {
+        club.push({ type: 'box', name: 'the pits table', min: [x - 1.1, 0, z - .55], max: [x + 1.1, .86, z + .55] });
+        club.push({ type: 'cylinder', name: 'the parasol pole', x, z: z + .8, r: .04, y0: 0, y1: 2.5 });
+        club.push({ type: 'cone', name: 'the parasol', solid: true, x, z: z + .8, r: 1.92, y0: 2.18, h: .36 });
+      }
+      const { x, z, r, h } = this.pits.shade;
+      club.push({ type: 'cylinder', name: 'the shade pole', x, z, r: .055, y0: 0, y1: h });
+      club.push({ type: 'cone', name: 'the shade', solid: true, x, z, r: r * .65, y0: 1.8, h: h - 1.8 });
     }
     // Windsock pole (kept in world coordinates: it swings with the wind).
     // Placed in the editor (world frame), or taken away (false), or the site's own.
@@ -463,6 +536,16 @@ export class Obstacles {
         const n = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]][k];
         return { depth: d[k], nx: n[0], ny: n[1], nz: n[2] };
       }
+      case 'cable': {
+        const { a, b } = s;
+        const dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z;
+        const f = ((x-a.x)*dx + (y-a.y)*dy + (z-a.z)*dz) / (dx*dx + dy*dy + dz*dz);
+        const t = Math.min(1, Math.max(0, f));
+        const u = x-a.x-t*dx, v = y-a.y-t*dy, w = z-a.z-t*dz;
+        const d = Math.hypot(u, v, w);
+        if (d >= s.r) return null;
+        return d ? { depth: s.r-d, nx: u/d, ny: v/d, nz: w/d } : { depth: s.r, nx: 0, ny: 1, nz: 0 };
+      }
       case 'cylinder': {
         if (y < s.y0 || y > s.y1) return null;
         const dx = x - s.x;
@@ -549,7 +632,7 @@ export class Obstacles {
 /** A club-frame shape in world coordinates: boxes become turned slabs. */
 function clubShapeToWorld(s) {
   if (!clubAngle()) return s;
-  if (s.type === 'cylinder') {
+  if (s.type === 'cylinder' || s.type === 'cone') {
     const [x, z] = clubToWorld(s.x, s.z);
     return { ...s, x, z };
   }
@@ -573,6 +656,8 @@ function boundOf(s) {
       const c = [0, 1, 2].map((i) => (s.min[i] + s.max[i]) / 2);
       return { x: c[0], y: c[1], z: c[2], r: Math.hypot(s.max[0] - c[0], s.max[1] - c[1], s.max[2] - c[2]) };
     }
+    case 'cable':
+      return { x: (s.a.x+s.b.x)/2, y: (s.a.y+s.b.y)/2, z: (s.a.z+s.b.z)/2, r: s.a.distanceTo(s.b)/2+s.r };
     case 'cylinder':
       return { x: s.x, y: (s.y0 + s.y1) / 2, z: s.z, r: Math.hypot(s.r, (s.y1 - s.y0) / 2) };
     case 'cone':
@@ -595,6 +680,8 @@ function footprint(s) {
   switch (s.type) {
     case 'box':
       return [s.min[0], s.min[2], s.max[0], s.max[2]];
+    case 'cable':
+      return [Math.min(s.a.x,s.b.x)-s.r, Math.min(s.a.z,s.b.z)-s.r, Math.max(s.a.x,s.b.x)+s.r, Math.max(s.a.z,s.b.z)+s.r];
     case 'cylinder':
     case 'cone':
       return [s.x - s.r, s.z - s.r, s.x + s.r, s.z + s.r];

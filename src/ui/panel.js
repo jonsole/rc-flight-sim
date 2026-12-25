@@ -13,7 +13,7 @@ import { googleSessions } from '../world/googleTiles.js';
 import { MODES, LEVELS, MINUTES, loadBest, bestKey } from '../game/challenges.js';
 import { netTunables, loadNetTuning, saveNetTuning } from '../sim/net.js';
 import { AircraftPreview } from './preview.js';
-import { tunablesFor, loadTuning, saveTuning, tunedDef, powerSummary } from '../sim/tuning.js';
+import { tunablesFor, loadTuning, saveTuning, tunedDef, powerSummary, balance } from '../sim/tuning.js';
 import { AI_AIRCRAFT } from '../ml/aiFlyers.js';
 
 const CH_LABEL = { roll: 'Aileron (roll)', pitch: 'Elevator (pitch)', yaw: 'Rudder (yaw)', throttle: 'Throttle' };
@@ -135,7 +135,7 @@ export class Panel {
         el('div', { class: 'fly-col' },
           sub('Flying field'),
           this.#pick('location', Object.fromEntries(listedLocations(LOCATION.id).map((l) => [l.id, l.name]))),
-          el('p', { class: 'hint' }, 'Changing field reloads the simulator.'),
+          el('p', { class: 'hint' }, LOCATION.data?.ski ? LOCATION.summary : 'Changing field reloads the simulator.'),
           sub('Challenge'),
           el('div', { class: 'pair' },
             this.#pick('challenge', Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.title]))),
@@ -157,7 +157,7 @@ export class Panel {
           (() => {
             const has = !!this.opts.hasSavedSpot?.();
             const shown = this.settings.startMode === 'saved' && !has ? 'runway' : this.settings.startMode;
-            return this.#pick('startMode', { runway: 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
+            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch downhill' : 'On the treeline strip') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
           })(),
           el('p', { class: 'hint' }, this.opts.savedSpotText?.() ?? ''),
           ...this.#aiRows(sub),
@@ -273,6 +273,24 @@ export class Panel {
       save();
     };
     const tuned = tunedDef(entry.def, values);
+    const cgText = el('strong');
+    const cgNote = el('small');
+    const cgTrack = el('div', { class: 'cg-track', 'aria-hidden': 'true' });
+    const cgDisplay = el('div', { class: 'cg-display' },
+      cgText, cgTrack,
+      el('div', { class: 'cg-edges' }, el('span', {}, 'Leading edge'), el('span', {}, 'Trailing edge')),
+      cgNote);
+    const previewCG = offset => {
+      const { base, cg, chord } = balance(tuned, offset);
+      const pct = x => Math.max(0, Math.min(100, 100 * x / chord)) + '%';
+      cgTrack.style.setProperty('--base', pct(base));
+      cgTrack.style.setProperty('--cg', pct(cg));
+      cgText.textContent = `CG ${cg.toFixed(1)} mm behind leading edge · ${Math.round(100 * cg / chord)}% chord`;
+      const delta = Math.abs(cg - base);
+      cgNote.textContent = `Base ${base.toFixed(1)} mm · ` + (delta < .05 ? 'No battery shift' :
+        `${delta.toFixed(1)} mm ${cg < base ? 'forward' : 'aft'} of base`);
+    };
+    previewCG();
 
     // (A row for one setting, kept in `vals` and saved by `save`: the model's
     // tuning, or the insect net's.)
@@ -296,9 +314,10 @@ export class Panel {
           el('div', { class: 'tune-ctl' }, sel));
       }
       const input = el('input', {
-        type: 'range', min: t.min, max: t.max, step: t.step, value: v,
+        type: 'range', 'aria-label': t.label, min: t.min, max: t.max, step: t.step, value: v,
         oninput: (e) => {
           show.textContent = fmt(t, e.target.value);
+          if (t.key === 'batteryOffset') previewCG(Number(e.target.value));
           if (note) note.textContent = t.note(tuned, Number(e.target.value));
         },
         onchange: (e) => setValue(t, Number(e.target.value), vals, save),
@@ -356,7 +375,7 @@ export class Panel {
             : null;
           return el('p', { class: 'hint' },
             `${cells}S · ${capacity} mAh · ${Math.round(p.batteryGrams)} g pack · ${weight} g all-up. ` +
-            `At full throttle, expect about ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
+            `Static full throttle is estimated at ${rpm} rpm, ${p.current.toFixed(1)} A, ${Math.round(p.watts)} W, ` +
             `${p.thrust.toFixed(1)} N static thrust and ${p.pitchSpeed.toFixed(1)} m/s fan exit speed. ` +
             `About ${p.fullThrottleMinutes.toFixed(1)} min to 80% discharge. `,
             warning, 'Simulation estimates only. Check the real motor, fan and ESC ratings before changing packs.');
@@ -402,7 +421,7 @@ export class Panel {
       const n = g.items.filter((t) => values[t.key] != null).length;
       const det = el('details', { class: 'tune-group', open: !!open[g.name] },
         el('summary', {}, g.name, n ? el('span', { class: 'tune-count' }, `${n} changed`) : null),
-        g.name === 'Battery' ? batteryPicker() : null,
+        g.name === 'Battery' ? [batteryPicker(), cgDisplay] : null,
         ...g.items.map((t) => row(t)), // (not map(row): its index and array would be taken as where to save)
         after[g.name]?.());
       det.addEventListener('toggle', () => {
@@ -544,6 +563,12 @@ export class Panel {
     return [
       group('Screen',
       this.#check('Show HUD / OSD (H)', 'showHud'),
+      this.#check('Motor and ESC telemetry', 'showPower'),
+      el('p', { class: 'hint' }, 'HUD shows rotor RPM, current and estimated motor and ESC temperatures in °C. Amber indicates current above the configured ESC rating. These estimates cannot establish safe hardware limits.'),
+      this.#check('Control surface airspeed', 'showControlFlow'),
+      el('p', { class: 'hint' }, 'Effective airflow in m/s at each control and the highest servo load. Paired aileron or elevon speeds are left / right.'),
+      this.#check('Show stall on wings', 'showStall'),
+      el('p', { class: 'hint' }, 'Green means attached flow, yellow approaching stall, orange partial separation and red heavy separation. The HUD shows the most separated section of each wing.'),
       this.#check('Full screen on phones and tablets (when you press Fly)', 'fullscreen'),
       ...(canFullscreen()
         ? [el('div', { class: 'row' }, el('button', { onclick: () => { toggleFullscreen(); this.opts.onClose(); } }, isFullscreen() ? 'Leave full screen (F)' : 'Full screen (F)'))]

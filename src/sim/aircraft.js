@@ -7,8 +7,11 @@
 
 import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
-import { batteryDrive } from './battery.js';
-import { coefficients, liftSlope, stallBlend } from './aero.js';
+import { driveParameters, driveStep } from './drive.js';
+import { servoSpec, linkServos, moveServos, loadedTravel } from './servos.js';
+import { prepareAirframe, flexWings, tailLoss, bodyForces } from './airframe.js';
+import { wingFlow, buffet } from './wingFlow.js';
+import { coefficients, liftSlope } from './aero.js';
 import { Obstacles } from './obstacles.js';
 
 const RHO = 1.225;
@@ -16,21 +19,7 @@ const G = 9.81;
 // Far beyond what any of the models can do: only a numerical blow-up gets here.
 const MAX_SPEED = 120; // m/s
 const MAX_SPIN = 60; // rad/s
-// Windmilling prop (see step): turns at this fraction of its pitch speed,
-// from this airspeed (m/s), dragging this fraction of static thrust at the
-// prop's pitch speed.
-const WINDMILL_SLIP = 0.5;
-const WINDMILL_START = 3;
-const WINDMILL_DRAG = 0.12;
-
-// Approximate a micro servo taking 0.09 s through 60 degrees, with
-// +/-15 degrees of horn travel. Linkages set each surface's actual throw.
-const SERVO_RATE = (60 / 0.09) / 15;
 const AXES = ['roll', 'pitch', 'yaw'];
-// Stall hysteresis (see step): chord lengths of travel for the flow to
-// separate and to reattach.
-const SEPARATE_CHORDS = 2;
-const REATTACH_CHORDS = 10;
 // Extra profile drag per rad² of aileron deflection, [trailing edge down, up].
 const AILERON_DRAG = [0.08, 0.015];
 
@@ -99,7 +88,7 @@ export class Aircraft {
       // Orthonormalise chord against span.
       chord.addScaledVector(span, -chord.dot(span)).normalize();
       const normal = new Vector3().crossVectors(span, chord).normalize();
-      return { ...s, pos: vec(s.pos), chord, span, normal, alpha: 0, cl: 0, load: 0, stalled: 0, sep: null, deflection: 0 };
+      return { ...s, pos: vec(s.pos), chord, span, normal, flow: new Vector3(), alpha: 0, cl: 0, load: 0, stalled: 0, sep: null, deflection: 0 };
     });
     // Wingspan for ground effect: given by the definition, else estimated from
     // the outermost wing panel.
@@ -111,11 +100,22 @@ export class Aircraft {
     for (const s of this.surfaces) {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
     }
+    prepareAirframe(this);
     this.broken = new Set();
     this.damage = {};
     this.damageLabel = '';
     this.breakEvents = []; // drained by the renderer to spawn debris
+    this.drive = driveParameters(def);
+    this.motorTemp = this.escTemp = 20;
     this.motorPos = vec(def.motor.position);
+    // Average the slipstream over a strip at its height. Use the tuned
+    // disc area and motor position, without mutating shared definitions.
+    for (const s of this.surfaces) {
+      if (!s.washSpan) continue;
+      const reach = Math.sqrt(Math.max(0, def.motor.discArea / Math.PI - (s.pos.y - this.motorPos.y) ** 2));
+      const inner = Math.abs(s.pos.z) - s.washSpan / 2;
+      s.propwash *= Math.max(0, Math.min(1, (reach - inner) / s.washSpan));
+    }
     this.propEffects = false;
     this.wingOverstress = false;
     this.loads = new FlightLoads();
@@ -144,6 +144,10 @@ export class Aircraft {
     /** Control positions actually sent to the servos (after flight assist). */
     this.command = { roll: 0, pitch: 0, yaw: 0 };
     this.servo = { roll: 0, pitch: 0, yaw: 0 };
+    const spec = servoSpec(def);
+    this.servoRate = 4000 / spec.ms; // ±15° horn motion, time specified per 60°
+    this.servoLoad = { roll: 0, pitch: 0, yaw: 0 };
+    this.links = linkServos(this.surfaces, spec);
     /** 'off' | 'as3x' (rate damping) | 'safe' (self-levelling with angle limits) */
     this.assistMode = def.assist ? 'as3x' : 'off';
     this.throttleActual = 0;
@@ -256,13 +260,16 @@ export class Aircraft {
     }
     this.wingCL = this.wingStall = 0;
     this.loads.reset();
+    this.flex.fill(0);
+    flexWings(this, 0, 0, 0);
     this.broken.clear();
     this.damage = {};
     this.damageLabel = '';
     this.breakEvents.length = 0;
     this.impacts.length = 0;
     this._impactAt = {};
-    for (const axis of AXES) this.servo[axis] = 0;
+    for (const axis of AXES) this.servo[axis] = this.servoLoad[axis] = 0;
+    this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
     this.battery.restFrac = 1;
     this.battery.current = 0;
@@ -271,8 +278,12 @@ export class Aircraft {
     this.rollingPower = 0;
     this.held = null;
     for (const s of this.surfaces) {
+      s.blanket = s.wakeLoss = 0;
+      s.pressure = 0;
+      s.flow.set(0, 0, 0);
       s.damage = 0;
       s.sep = null;
+      s.stalled = s.buffet = s.reynolds = 0;
       s.load = 0;
       s.deflection = 0;
     }
@@ -364,11 +375,6 @@ export class Aircraft {
     const q = this.orientation;
     _qi.copy(q).invert();
 
-    // --- Motor -----------------------------------------------------------
-    const target = this.crashed || this.propBroken || this.battery.used >= def.battery.capacity ? 0 : this.controls.throttle;
-    const k = Math.min(1, dt / def.motor.spoolTime);
-    this.throttleActual += (target - this.throttleActual) * k;
-
     // --- Air-relative velocity in body frame -----------------------------
     const W = this.env.wind;
     const agl = W ? this.position.y - this.env.ground.heightAt(this.position.x, this.position.z) : 0;
@@ -380,27 +386,8 @@ export class Aircraft {
     this.alpha = Math.atan2(-_v.y, Math.max(0.001, _v.x));
     this.beta = Math.atan2(_v.z, Math.max(0.001, _v.x));
 
-    // Fixed-pitch prop: RPM rises with throttle (a little faster at low
-    // throttle, where the motor is lightly loaded); static thrust goes as RPM²
-    // and falls off linearly to the prop's pitch speed at that RPM. Above it
-    // the prop windmills and adds drag.
-    const rpmFrac = batteryDrive(def.battery, this.battery, this.throttleActual, dt);
-    const powered = Math.max(
-      -0.1 * def.motor.staticThrust * rpmFrac,
-      def.motor.staticThrust * (rpmFrac * rpmFrac - (rpmFrac * vAxial) / def.motor.pitchSpeed),
-    );
-    // Windmilling: with the motor slower than the airflow would turn it, the
-    // air drives the prop round (about half the rpm that would screw it
-    // through the air at its pitch; the motor's cogging holds it still below
-    // ~3 m/s) and the prop drags.
-    const windFrac = this.propBroken ? 0 : (WINDMILL_SLIP * Math.max(0, vAxial - WINDMILL_START)) / def.motor.pitchSpeed;
-    const driven = Math.max(0, windFrac - rpmFrac) / WINDMILL_SLIP;
-    const thrust = powered - WINDMILL_DRAG * def.motor.staticThrust * driven * driven;
-    this.thrust = thrust;
-    // Turned by the motor (what breaks a prop on a strike) ...
-    this.motorRpm = rpmFrac * def.motor.maxRpm;
-    // ... and as it actually turns, windmilling included (drawn and heard).
-    this.rpm = Math.max(rpmFrac, windFrac) * def.motor.maxRpm;
+    driveStep(this, _v, dt);
+    const thrust = this.thrust;
     // Momentum theory: fully developed slipstream velocity increment.
     this.propWash = Math.sqrt(vAxial * vAxial + (2 * Math.max(0, thrust)) / (RHO * def.motor.discArea)) - vAxial;
 
@@ -430,7 +417,12 @@ export class Aircraft {
     let phiSum = 0;
     let activeArea = 0;
     for (const s of this.surfaces) {
-      if (!s.wing || this.broken.has(s.part)) continue;
+      if (!s.wing) continue;
+      s.detached = this.broken.has(s.part);
+      if (s.detached) continue;
+      // Read both wings before evaluating either so panel order cannot
+      // change the biplane wake. The aft wing sees the stronger deficit.
+      if (s.interference) s.wakeLoss = s.interference * this.surfaces[s.partnerIndex].stalled;
       _cp.copy(s.pos).applyQuaternion(q).add(this.position);
       const h = Math.max(0.01, _cp.y - this.env.ground.heightAt(_cp.x, _cp.z));
       const x = (16 * h) / this.wingSpan;
@@ -451,11 +443,8 @@ export class Aircraft {
     let leftMoment = 0, rightMoment = 0;
     const command = this.#assist(this.command);
     const c = this.servo;
-    const travel = SERVO_RATE * dt;
-    for (const axis of AXES) {
-      const target = Math.max(-1, Math.min(1, command[axis]));
-      c[axis] += Math.max(-travel, Math.min(travel, target - c[axis]));
-    }
+    // Sample once per panel so a shared linkage feels the whole control
+    // surface, including asymmetric gusts, on this same physics step.
     for (const s of this.surfaces) {
       s.load = 0;
       if (s.part && this.broken.has(s.part)) continue; // broken off
@@ -471,15 +460,24 @@ export class Aircraft {
         _sw.sub(_windCG).applyQuaternion(_qi);
         _u.sub(_sw);
       }
+      if (s.sources && !s.wake) s.wakeLoss = tailLoss(s, _u, downwash, (s.propwash || 0) * this.propWash, dt);
       if (s.propwash) {
         _u.x += this.propWash * s.propwash;
         if (this.propEffects && !def.motor.edf && !this.propBroken) addSwirl(_u, s, this.motorPos, this.propDynamics.radius, this.propWash);
       }
       // Remove spanwise flow
-      _up.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
-      const speed2 = _up.lengthSq();
-      if (speed2 < 1e-6) continue;
+      s.flow.copy(_u).addScaledVector(s.span, -_u.dot(s.span));
+      s.speed2 = s.flow.lengthSq();
+      const deficit = s.wake ? s.wake * Math.min(1, 2 * this.wingStall) : (s.wakeLoss ?? 0);
+      s.pressure = .5 * RHO * s.speed2 * (1 - deficit);
+    }
+    moveServos(this, command, dt);
+    for (const s of this.surfaces) {
+      if (s.part && this.broken.has(s.part)) continue;
+      const speed2 = s.speed2;
+      _up.copy(s.flow);
       let alpha = Math.atan2(-_up.dot(s.normal), _up.dot(s.chord));
+      if (s.wing) alpha += s.twist;
       if (s.downwash) alpha -= downwash;
       let defl = 0;
       let dAlpha = 0;
@@ -500,37 +498,28 @@ export class Aircraft {
         defl *= travelLeft;
         dAlpha *= travelLeft;
       }
-      alpha += dAlpha;
-      s.deflection = defl;
-      // Stall hysteresis (a foil with stallHysteresis, radians): separation
-      // sets in within a couple of chord lengths of travel once past the
-      // stall angle, but the flow only reattaches once the angle of attack is
-      // that much below it, and then takes several chord lengths to do so.
-      // So letting the stick go doesn't unstall the wing at once: the nose
-      // has to drop first. Other wings have a shorter delay with no lock-in.
-      const sepOn = stallBlend(alpha, s.foil);
-      const hyst = s.foil.stallHysteresis;
-      if (s.sep == null || (!hyst && !s.wing)) s.sep = sepOn;
-      else if (!hyst) {
-        // Convective lag in chord lengths. Bound the delay to one degree
-        // so a sudden reversal cannot carry attached lift into backwards flight.
-        const chords = dt * Math.sqrt(speed2) / (s.chordLen || 0.15);
-        const entering = sepOn > s.sep;
-        s.sep += (sepOn - s.sep) * -Math.expm1(-chords / (entering ? 0.5 : 1));
-        const limit = stallBlend(alpha, s.foil, (entering ? 1 : -1) * Math.PI / 180);
-        s.sep = entering ? Math.max(limit, s.sep) : Math.min(limit, s.sep);
-      } else {
-        const lenTime = (s.chordLen ?? 0.15) / Math.sqrt(speed2);
-        if (sepOn >= s.sep) s.sep += (sepOn - s.sep) * Math.min(1, dt / (SEPARATE_CHORDS * lenTime));
-        else if (stallBlend(alpha, s.foil, -hyst) < 0.5) {
-          // Below the reattachment angle: back to the steady value.
-          s.sep += (sepOn - s.sep) * Math.min(1, dt / (REATTACH_CHORDS * lenTime));
-        }
+      if (s.link) {
+        const ratio = loadedTravel(s, defl, this.servoLoad);
+        dAlpha *= ratio;
+        defl *= ratio;
       }
-      // Without explicit hysteresis only part of the flow lags the steady polar.
-      const separation = s.wing && !hyst ? sepOn + 0.25 * (s.sep - sepOn) : s.sep;
-      const co = coefficients(alpha, s.foil, separation);
-      let cl = co.cl;
+      s.deflection = defl;
+      if (speed2 < 1e-6) {
+        s.sep = null;
+        s.stalled = s.buffet = s.reynolds = 0;
+        continue;
+      }
+      // A separated trailing edge redirects less air. Keep the physical
+      // deflection for drag and the visual hinge. Use the preceding step
+      // to avoid a feedback loop within this force evaluation.
+      if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
+      alpha += dAlpha;
+      const speed = Math.sqrt(speed2);
+      const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
+      const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
+      s.alpha = alpha;
+      s.buffet = s.wing ? buffet(s, this.time, this.wingSpan) : 0;
+      let cl = co.cl * (1 + s.buffet);
       // Control deflection adds a little profile drag; an aileron deflected
       // down (into the wing's pressure side) much more than one deflected up,
       // which is where most of a model's adverse yaw comes from.
@@ -544,22 +533,20 @@ export class Aircraft {
         cl *= liftSlope(ar / s.ge) / liftSlope(ar);
         cd -= co.cdInduced * (1 - s.ge);
       }
+      // Additional profile loss at high section lift in loaded turns.
+      // Fade with separation as the flat-plate drag takes over.
+      if (s.wing) cd += .035 * Math.max(0, Math.abs(cl) - .75) ** 2 * (1 - s.stalled);
       if (s.damage) {
         // Concentrate the loss of effective lifting area towards the tip.
         const loss = s.damage * Math.min(1, 2 * Math.abs(s.pos.z) / this.wingSpan);
         cl *= 1 - 0.35 * loss;
         cd += 0.06 * loss;
       }
-      s.alpha = alpha;
       s.cl = cl;
       s.stalled = co.stalled;
-      // A surface in the wing's wake (s.wake) loses dynamic pressure as the
-      // wing stalls and sheds separated, slow air over it. Separation starts
-      // at the trailing edge, just ahead of it, so it is fully blanketed
-      // early in the stall (a quarter of the way).
-      const qa = 0.5 * RHO * speed2 * s.area * (s.wake ? 1 - s.wake * Math.min(1, 2 * this.wingStall) : 1);
+      const qa = s.pressure * s.area;
       _lift.crossVectors(s.span, _up).normalize();
-      const invSpeed = 1 / Math.sqrt(speed2);
+      const invSpeed = 1 / speed;
       _tmp.copy(_lift).multiplyScalar(cl * qa).addScaledVector(_up, -cd * qa * invSpeed);
       _f.add(_tmp);
       // As a surface stalls its centre of pressure moves aft, from the quarter
@@ -579,14 +566,20 @@ export class Aircraft {
         wingStall += co.stalled * s.area;
       }
     }
+    flexWings(this, leftMoment, rightMoment, dt);
     this.wingCL = wingArea > 0 ? wingLift / wingArea : 0;
     this.wingStall = wingArea > 0 ? wingStall / wingArea : 0;
 
     // Parasite drag (per axis, quadratic).
     const p = def.parasite;
-    _f.x -= 0.5 * RHO * p.x * _v.x * Math.abs(_v.x);
-    _f.y -= 0.5 * RHO * p.y * _v.y * Math.abs(_v.y);
-    _f.z -= 0.5 * RHO * p.z * _v.z * Math.abs(_v.z);
+    // Extra form drag from exposed details and compliant foam at high
+    // dynamic pressure. Estimated onset in Pa for streamlined jets and
+    // exposed props. Independent of battery weight and motor tuning.
+    const onset = def.motor.edf ? 200 : 140;
+    const rise = Math.max(0, .5 * RHO * _v.x ** 2 - onset);
+    const form = 1 + .32 * rise / (rise + 2 * onset);
+    _f.x -= 0.5 * RHO * p.x * form * _v.x * Math.abs(_v.x);
+    bodyForces(this, _v, _f, _m, RHO);
 
     // Small extra rotational damping for unmodelled structure.
     _m.addScaledVector(this.omega, -0.004);

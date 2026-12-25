@@ -72,3 +72,16 @@ it('reserves bark detail for close trunks and differentiates oak, beech and birc
   expect(relief('birch')).toBeLessThan(0);
   expect(trunk(41, false, WOOD.oak.trunk).attributes.aBark).toBeUndefined();
 });
+
+it('keeps the trunk and root flare but drops duplicate limbs under leafy crowns', () => {
+  for (const detailed of [false, true]) {
+    const stem = trunk(41, detailed, WOOD.oak.trunk, { stemOnly: true });
+    const full = trunk(41, detailed, WOOD.oak.trunk);
+    const positions = stem.attributes.position.array;
+    expect(positions.length).toBeLessThan(full.attributes.position.array.length);
+    expect(positions).toEqual(full.attributes.position.array.slice(0, positions.length));
+    stem.computeBoundingBox();
+    expect(stem.boundingBox.min.y).toBeLessThan(0.01);
+    expect(stem.boundingBox.max.y).toBeCloseTo(WOOD.oak.trunk.top, 2);
+  }
+});

@@ -1,5 +1,5 @@
 // Level of detail for leafy crowns and bushes: the ones near the camera are
-// drawn leafy (src/world/fluffy.js), the rest as plain solid shapes, which
+// drawn leafy (src/world/fluffy.js), the rest as multi-angle pictures, which
 // cost far less to draw. Re-sorted as the camera moves (not every frame:
 // only once it has gone a little way), so flying FPV past a far wood brings
 // its trees in leafy.
@@ -42,7 +42,7 @@ export function addCloseSwitch(material, near) {
       .replace('#include <project_vertex>', `
         #ifdef USE_INSTANCING
         {
-          float d = length(cameraPosition.xz - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+          float d = length(cameraPosition - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
           vCloseD = d;
           // Out of its range (and the fade band): folded away to nothing.
           if (${near ? 'd > uCloseR + CLOSE_BAND' : 'd < uCloseR - CLOSE_BAND'}) transformed = vec3(0.0);
@@ -111,7 +111,7 @@ export class CrownLod {
    * @param {import('three').BufferGeometry[]} o.solid   solid shapes
    * @param {import('three').Material} o.leafyMat
    * @param {import('three').Material} o.solidMat
-   * @param {number} o.radius    leafy within this of the camera (m)
+   * @param {number} o.radius    maximum nominal range for leaf cards (m)
    * @param {(item, mesh, slot) => void} o.onDraw  where an item is now drawn
    */
   constructor(items, o) {
@@ -141,7 +141,12 @@ export class CrownLod {
     this.leafRow = items.map((_, i) => Math.max(0, LEAF_ROWS.indexOf(leafName(this.who?.[i]?.name))));
     // Bark colours (the branches drawn with the leafy crowns, by species).
     this.bark = items.map((it) => (o.bark ? o.bark(it, new Color()) : new Color(0x5a4632)));
-    this.pos = items.map((it, i) => [this.m[i].elements[12], this.m[i].elements[14]]);
+    // A four-metre crown radius uses the full quality range at 45° vertical FOV.
+    // Cache its squared relative size so zoom changes need no matrix work.
+    this.pos = this.m.map(m => {
+      const e = m.elements;
+      return [e[12], e[14], e[13], (m.getMaxScaleOnAxis() / 4) ** 2];
+    });
     // Bounds of the whole set, for culling: worked out once (re-sorting
     // often, recomputing them each time would be the slow part).
     const box = new Box3();
@@ -197,6 +202,7 @@ export class CrownLod {
       this.closeWood = close;
       this.closeTrunk = trunks;
     }
+    this.nextTier = new Uint8Array(items.length);
     this.isLeafy = items.map(() => false);
     this.since = items.map(() => -1e4); // when it last changed (long ago: no fade)
     this.fadingUntil = 0;
@@ -235,43 +241,48 @@ export class CrownLod {
   }
 
   /**
-   * Re-sort for a camera at (x, z): when it has moved a little way, and
-   * every frame while trees are fading (to drop the faded-out copies).
+   * Re-sort on camera movement, a change of focal length, or fade completion.
    */
-  update(x, z, force = false) {
+  update(x, z, force = false, y = this.at?.[2] ?? 0, zoom = this.at?.[3] ?? 1) {
     const t = now();
     lodFadeUniforms.uLodTime.value = t;
-    const moved = !this.at || Math.hypot(x - this.at[0], z - this.at[1]) > this.radius * 0.03;
+    const moved = !this.at || Math.hypot(x - this.at[0], z - this.at[1], y - this.at[2]) > this.radius * 0.03
+      || Math.abs(zoom - this.at[3]) > 0.08 * this.at[3];
     // (Fades run in the shaders by the clock: one more re-sort when they've
     // finished, to drop the faded-out copies, not one every frame.)
     const fadeDone = this.fadingUntil > 0 && t > this.fadingUntil + 0.05;
     if (!force && !moved && !fadeDone) return false;
-    if (moved) this.at = [x, z];
+    if (moved || force) this.at = [x, z, y, zoom];
     if (fadeDone) this.fadingUntil = 0;
-    const [cx, cz] = this.at;
+    const [cx, cz, cy, scale] = this.at;
     // A little either way, so a tree on the edge doesn't keep swapping.
     const r2in = (this.radius * 0.97) ** 2;
     const r2out = (this.radius * 1.03) ** 2;
-    const closeSortA = ((this.closeR ?? 0) + this.radius * 0.04 + 5) ** 2;
+    const closeSort2 = ((this.closeR ?? 0) + this.radius * 0.04 + 5) ** 2;
+    // Preserve close detail even at wide FOV. Cap zoom at the original
+    // range so tracking a distant plane never expands the instance budget.
+    const minScale2 = Math.max(0.42 ** 2, closeSort2 / r2in);
+    const zoom2 = scale * scale;
     // First, just see whether anything changes tier: rewriting every
     // instance (and sending it all to the GPU again) only when one does.
     this.isClose ||= this.items.map(() => false);
     let changed = force || fadeDone;
     for (let i = 0; i < this.items.length; i++) {
-      const dx = this.pos[i][0] - cx;
-      const dz = this.pos[i][1] - cz;
-      const d2 = dx * dx + dz * dz;
-      const leafy = d2 < (this.isLeafy[i] ? r2out : r2in);
-      const close = d2 < closeSortA;
-      if (leafy !== this.isLeafy[i] || close !== this.isClose[i]) {
-        changed = true;
-        break;
-      }
+      const p = this.pos[i];
+      const dx = p[0] - cx, dz = p[1] - cz, dy = p[2] - cy;
+      const horizontal = dx * dx + dz * dz;
+      const d2 = horizontal + dy * dy;
+      const size2 = Math.min(1, Math.max(minScale2, p[3] * zoom2));
+      const leafy = d2 < (this.isLeafy[i] ? r2out : r2in) * size2;
+      // The trunk and crown shaders switch at their respective origins.
+      const close = d2 < closeSort2 || !!(this.tm && horizontal + (this.tm[i].elements[13] - cy) ** 2 < closeSort2);
+      // Keep the decision for the upload pass, without per-frame allocations.
+      this.nextTier[i] = (leafy ? 1 : 0) | (close ? 2 : 0);
+      if (leafy !== this.isLeafy[i] || close !== this.isClose[i]) changed = true;
     }
     if (!changed) return false;
     const counts = this.meshes.map(() => 0);
     const nLeafy = this.leafy.length;
-    const closeSort2 = ((this.closeR ?? 0) + this.radius * 0.04 + 5) ** 2;
     const woodCounts = new Map();
     const putWood = (mesh, m, i, lod = -1e4) => {
       const slot = woodCounts.get(mesh) ?? 0;
@@ -291,17 +302,15 @@ export class CrownLod {
       return [mesh, slot];
     };
     for (let i = 0; i < this.items.length; i++) {
-      const dx = this.pos[i][0] - cx;
-      const dz = this.pos[i][1] - cz;
-      const d2 = dx * dx + dz * dz;
-      const leafy = d2 < (this.isLeafy[i] ? r2out : r2in);
+      const leafy = !!(this.nextTier[i] & 1);
+      const close = !!(this.nextTier[i] & 2);
       // (At the start, or after an edit, everything starts where it is.)
       if (leafy !== this.isLeafy[i] && !force) {
         this.since[i] = t;
         this.fadingUntil = t + FADE_TIME;
       }
       this.isLeafy[i] = leafy;
-      this.isClose[i] = d2 < closeSortA;
+      this.isClose[i] = close;
       const fading = t - this.since[i] < FADE_TIME;
       const s = this.since[i];
       const a = leafy || fading ? put(i, this.shape[i], leafy ? s : -s) : null;
@@ -314,7 +323,7 @@ export class CrownLod {
         if (a) putWood(this.woodMesh(this.plainWood, this.plainKey[i]), this.m[i], i, leafy ? s : -s);
         // Close: detailed wood (sorted generously: the shader makes the
         // switch at exactly closeR from where the camera is now).
-        if (d2 < closeSort2) {
+        if (close) {
           if (this.closeKey[i]) putWood(this.woodMesh(this.closeWood, this.closeKey[i]), this.m[i], i);
           if (this.tm && this.trunkKey[i]) putWood(this.woodMesh(this.closeTrunk, this.trunkKey[i]), this.tm[i], i);
         }

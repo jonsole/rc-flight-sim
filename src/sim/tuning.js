@@ -6,6 +6,8 @@
 // value into a copy of it. Values are stored only when they differ from the
 // default, so a model's own changes still come through.
 
+import { servoSpec } from './servos.js';
+
 const KEY = 'rcsim.tuning.v1';
 const deg = Math.PI / 180;
 
@@ -44,11 +46,13 @@ function rootPanel(d) {
   const minZ = Math.min(...w.map((s) => Math.abs(s.pos[2])));
   return w.filter((s) => Math.abs(s.pos[2]) - minZ < 0.02).reduce((b, s) => (s.pos[1] > b.pos[1] ? s : b));
 }
-const rootChord = (d) => rootPanel(d).chordLen ?? 0.2;
+const rootChord = (d) => d.rootChord ?? rootPanel(d).chordLen ?? 0.2;
 /** How far the root chord's leading edge is ahead of the CG (m). */
-const rootLE = (d) => rootPanel(d).pos[0] + 0.25 * rootChord(d);
+const rootLE = (d) => d.rootLE ?? (rootPanel(d).pos[0] + 0.25 * rootChord(d));
 /** Move everything but the CG along x (the CG moves the other way relative to them). */
 function shiftAll(d, dx) {
+  d.bodyOffset = (d.bodyOffset ?? 0) + dx;
+  if (d.rootLE != null) d.rootLE += dx;
   for (const s of d.surfaces) s.pos = [s.pos[0] + dx, s.pos[1], s.pos[2]];
   for (const c of d.contacts) c.pos = [c.pos[0] + dx, c.pos[1], c.pos[2]];
   d.motor.position = [d.motor.position[0] + dx, d.motor.position[1], d.motor.position[2]];
@@ -174,7 +178,7 @@ export const TUNABLES = [
       d.mass = v / 1000;
       d.inertia = d.inertia.map((i) => i * k); // heavier: harder to turn, in proportion
     } },
-  { group: 'Weight', key: 'cgFromLE', label: 'CG behind the leading edge', unit: 'mm', min: -40, max: 40, step: 1, around: true,
+  { group: 'Weight', key: 'cgFromLE', label: 'Base CG behind leading edge', unit: 'mm', min: -40, max: 40, step: 0.5, around: true,
     get: (d) => rootLE(d) * 1000,
     note: (d, v) => `${Math.round((v / 1000 / rootChord(d)) * 100)}% of the root chord`,
     set: (d, v) => shiftAll(d, (v - rootLE(d) * 1000) / 1000) },
@@ -214,6 +218,9 @@ export const TUNABLES = [
     get: (d) => (calibrate(d) ? d.battery.cells : null) },
   { group: 'Battery', key: 'capacity', label: 'Capacity', unit: 'mAh', min: 0.3, max: 3, rel: true, step: 50, power: true,
     get: (d) => (calibrate(d) ? d.battery.capacity : null) },
+  { group: 'Battery', key: 'batteryOffset', label: 'Battery shift (+ forward)', unit: 'mm', min: -60, max: 60, step: 1,
+    get: d => d.batteryOffset ?? 0,
+    set: (d, v) => { d.batteryOffset = Number.isFinite(v) ? Math.max(-60, Math.min(60, v)) : 0; } },
   { group: 'Battery', key: 'cellResistance', label: 'Internal resistance per cell', unit: 'mΩ', min: 3, max: 60, step: 1, power: true,
     get: (d) => (calibrate(d) ? (d.battery.internalResistance / d.battery.cells) * 1000 : null) },
   { group: 'Layout', key: 'thrustHeight', label: 'Thrust line vs wing (+ above)', unit: 'mm', min: -150, max: 150, step: 1, around: true,
@@ -245,6 +252,14 @@ export const TUNABLES = [
     } },
   { group: 'Drag', key: 'bodyDrag', label: 'Body drag', unit: '×', min: 0.3, max: 3, step: 0.05,
     get: () => 1, set: (d, v) => (d.parasite = { ...d.parasite, x: d.parasite.x * v }) },
+  { group: 'Controls', key: 'servoTorque', label: 'Servo torque', unit: 'kgf·cm', min: .2, max: 6, step: .05,
+    get: d => servoSpec(d).torque,
+    set: (d, v) => { if (Number.isFinite(v)) d.servoTorque = Math.min(6, Math.max(.2, v)); },
+    note: () => 'Estimated per servo. Lower torque allows more blowback at speed.' },
+  { group: 'Controls', key: 'servoTime', label: 'Servo travel time', unit: 'ms/60°', min: 40, max: 250, step: 5,
+    get: d => servoSpec(d).ms,
+    set: (d, v) => { if (Number.isFinite(v)) d.servoTime = Math.min(250, Math.max(40, v)); },
+    note: () => 'Unloaded time. Smaller values give faster response.' },
   { group: 'Controls', key: 'aileron', label: 'Aileron throw', unit: '°', min: 0, max: 40, step: 0.5,
     get: (d) => degOrNull(throwOf(d, 'roll')), set: (d, v) => scaleThrow(d, 'roll', v) },
   { group: 'Controls', key: 'elevator', label: 'Elevator throw', unit: '°', min: 0, max: 40, step: 0.5,
@@ -305,7 +320,8 @@ export function saveTuning(id, values) {
 /** A copy of `def` with `values` applied (in TUNABLES order; the power system last). */
 export function tunedDef(def, values) {
   if (!values || !Object.keys(values).length) return def;
-  const d = { ...def };
+  // A heavier pack does not change the installed servos.
+  const d = { ...def, servoTorque: servoSpec(def).torque };
   for (const k of ['surfaces', 'contacts']) d[k] = def[k].map((x) => structuredClone({ ...x }));
   d.motor = { ...def.motor, prop: def.motor.prop && { ...def.motor.prop } };
   d.battery = { ...def.battery };
@@ -321,7 +337,27 @@ export function tunedDef(def, values) {
     for (const k of powerKeys) POWER[k](pw, Number(values[k]));
     solvePower(d, ref, pw);
   }
+  // Apply pack displacement after power tuning, using the final mass.
+  // Assume the stock pack is centred at the base CG. A sliding point
+  // mass adds reducedMass * travel² about pitch and yaw only.
+  if (d.batteryOffset) {
+    const pack = packMass(d);
+    const dx = d.batteryOffset / 1000;
+    shiftAll(d, -dx * pack / d.mass);
+    const delta = pack * (1 - pack / d.mass) * dx * dx;
+    d.inertia[1] += delta;
+    d.inertia[2] += delta;
+  }
   return d;
+}
+
+// Guard against impossible combinations of imported mass and capacity.
+const packMass = d => Math.min(d.mass, d.battery.cells * d.battery.capacity * MAH_GRAMS / 1000);
+
+export function balance(d, offset = d.batteryOffset ?? 0) {
+  const base = 1000 * rootLE(d) + (d.batteryOffset ?? 0) * packMass(d) / d.mass;
+  const cg = base - offset * packMass(d) / d.mass;
+  return { base, cg, chord: 1000 * rootChord(d) };
 }
 
 /** The full-throttle numbers of a (tuned) model, for the Tuning tab. */

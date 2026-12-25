@@ -41,3 +41,36 @@ describe('broadleaf branch forks', () => {
     }
   });
 });
+
+it('joins secondary boughs to parent rings and keeps the same forks at both distances', () => {
+  // Without side twigs each main tube has a fixed stride. The detailed
+  // mesh also has a short extension (five rings of six vertices).
+  function parents(seed, close) {
+    const mesh = crownWood(seed, { close, twigs: false });
+    const pos = mesh.attributes.position;
+    const stride = close ? 9 * 8 : 2 * 3 * 6;
+    function centre(offset) {
+      const sum = new Vector3();
+      const n = close ? 7 : 3;
+      for (let j = 0; j < n; j++) {
+        sum.add(new Vector3().fromBufferAttribute(pos, offset + j * (close ? 1 : 6)));
+      }
+      return sum.divideScalar(n);
+    }
+    const forks = [];
+    const joined = [];
+    for (let i = stride; i < pos.count; i += stride + (close ? 30 : 0)) {
+      const a = centre(i);
+      const parent = forks.findIndex(p => p.distanceTo(a) < 1e-5);
+      if (parent < 0) expect(Math.hypot(a.x, a.z)).toBeLessThan(1e-5);
+      joined.push(parent);
+      forks.push(centre(i + (close ? 4 * 8 : 3 * 6)));
+    }
+    return joined;
+  }
+  for (const seed of CROWN_SEEDS) {
+    const coarse = parents(seed, false);
+    expect(coarse.some(i => i >= 0)).toBe(true);
+    expect(parents(seed, true)).toEqual(coarse);
+  }
+});

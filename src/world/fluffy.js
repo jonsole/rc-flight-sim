@@ -32,6 +32,21 @@ const LEAF_SIZES = [1, 0.7, 0.5, 0.35];
 const LEAF_FRAC = 0.1;
 /** The atlas's rows: a leaf shape each (in the species' order, SPECIES_ORDER). */
 export const LEAF_ROWS = ['oak', 'ash', 'beech', 'sycamore', 'horseChestnut', 'birch', 'hawthorn', 'scotsPine', 'spruce', 'leyland', 'larch', 'yew', 'cedar'];
+// Bright leaf tips pass more light than overlapping leaves at the stalk.
+// Sample brightness before seasonal tinting so autumn keeps its own hue.
+// The distant atlas already contains the occlusion of the whole spray.
+export const LEAF_EXPOSURE = /* glsl */ `
+  #ifdef IMPOSTOR
+    float leafRow = vSpecies;
+    float tip = smoothstep(0.18, 0.79, alb.g / max(alb.a, 0.01));
+  #else
+    float leafRow = vLeafCell.y;
+    float tip = smoothstep(0.38, 1.06, diffuseColor.g) * mix(0.64, 1.0, vCardUp);
+  #endif
+  float leafExposure = mix(0.16, 1.0, tip)
+    * (leafRow < ${LEAF_ROWS.indexOf('scotsPine').toFixed(1)} ? 1.0 : 0.28);
+`;
+
 // Use the same bend for leaf cards, their shadows and the distant atlas.
 // The central leader stays fixed. Most of the bend is at the tips.
 export const TIP_BEND = 0.75;
@@ -395,11 +410,25 @@ export function leafTexture() {
       // leaves still shows tufts, not an even fuzz.
       const broadleaf = row < LEAF_ROWS.indexOf('scotsPine');
       const sprigs = [[0, 0, 0.13 * T, 0]];
-      const nSprig = broadleaf ? 10 : 7;
+      const nSprig = broadleaf ? 13 : 7;
       for (let k = 1; k < nSprig; k++) {
         const a = (k / (nSprig - 1)) * Math.PI * 2 + rnd() * 0.6;
-        const r = T * (broadleaf ? 0.13 + rnd() * 0.2 : 0.17 + rnd() * 0.09);
-        sprigs.push([Math.cos(a) * r, Math.sin(a) * r, T * (broadleaf ? 0.067 + rnd() * 0.06 : 0.1 + rnd() * 0.04), (rnd() - 0.5) * 30]);
+        const r = T * (broadleaf ? 0.16 + rnd() * 0.20 : 0.17 + rnd() * 0.09);
+        sprigs.push([Math.cos(a) * r, Math.sin(a) * r, T * (broadleaf ? 0.061 + rnd() * 0.055 : 0.1 + rnd() * 0.04), (rnd() - 0.5) * 30]);
+      }
+      // Connect the outer sprays to the centre with thin, tapering stems.
+      // Packed like the leaves below, they darken the spine of each shoot
+      // and fall away with it. The winter skeleton is separate geometry.
+      if (broadleaf) {
+        g.fillStyle = 'rgb(91,216,176)';
+        for (const [x, y] of sprigs.slice(1)) {
+          const u = ox + T / 2, v = oy + T / 2;
+          g.beginPath();
+          g.moveTo(u - y * 0.015, v + x * 0.015);
+          g.quadraticCurveTo(u + x * 0.6, v + y * 0.42, u + x, v + y);
+          g.quadraticCurveTo(u + x * 0.6 + y * 0.018, v + y * 0.42 - x * 0.018, u, v);
+          g.fill();
+        }
       }
       for (let i = 0; i < count; i++) {
         const [sx, sy, sr, sk] = sprigs[Math.floor(rnd() * sprigs.length)];
@@ -410,7 +439,10 @@ export function leafTexture() {
         const y = oy + T / 2 + sy + Math.sin(a) * d;
         // Half the length (tip to stalk), varying a little.
         const len = (T * LEAF_FRAC * sz * (0.88 + rnd() * 0.24)) / 2;
-        const k = Math.round(Math.min(255, 170 + (i / count) * 35 + rnd() * 30 + sk * 0.6)); // (brightness, leaf to leaf and sprig to sprig)
+        // Dark overlaps at the stalk, bright new growth at the outside.
+        const k = broadleaf
+          ? 116 + 55 * (i / count) + 50 * Math.min(1, d / sr) + rnd() * 64 + sk
+          : 170 + (i / count) * 35 + rnd() * 30 + sk * 0.6;
         // Red: the leaf's brightness (x LEAF_K). Green: when it falls (it's
         // gone once the season's leaf fall passes this; see LEAF_FALL). Blue:
         // its own tint, from bluer-green (0) to yellower (255), leaf to leaf
@@ -561,7 +593,7 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
   const out = new Vector3();
   // Bigger cards when there are fewer, so the crown stays as full.
   let bound = 1.35;
-  const sizeK = (shrub ? 0.89 : 0.84) * Math.sqrt(CARDS[2] / per);
+  const sizeK = (shrub ? 0.78 : 0.84) * Math.sqrt(CARDS[2] / per);
   clumps.forEach(([cx, cy, cz, r], ci) => {
     const core = ci === clumps.length - 1; // the big one in the middle: mostly hidden
     const count = core ? Math.ceil(per * 0.35) : per;
@@ -591,14 +623,26 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
         // at distance, even on Low where there are only four cards.
         p.set(cx, cy, cz);
         if (fork) p.lerp(fork, k < 2 ? 0.53 : 1);
-        const spread = k < 2 ? 0.13 : tip ? 0.44 : depth * 0.48;
+        // A tip without its own fork stays tucked against the parent limb.
+        const spread = k < 2 ? 0.18 : tip ? (fork ? 0.50 : 0.32) : depth * 0.62;
         p.addScaledVector(out.set(ux, uy * 0.72 + 0.09, uz), r * spread / l);
       } else if (tip) p.addScaledVector(out.set(ux, uy, uz), 0.32 * r / l);
+      // Redistribute existing cards along the leader and the inside of
+      // each limb. Keep gaps between neighbouring outer forks.
+      if (!shrub && core) {
+        p.multiplyScalar(0.55);
+        p.y = hi * (0.83 - 0.84 * k / Math.max(1, count - 1));
+      } else if (forks && k === 2) {
+        p.multiplyScalar(0.52);
+        p.y += 0.06;
+      }
       if (shrub) {
-        p.y = p.y * 1.22 - 0.14;
+        // Shorter spreading skirts with occasional upright shoots.
+        p.y = p.y * 1.02 - 0.16;
+        if (k === 0 && cy > 0) p.y += 0.23;
         p.x *= 1.08;
         p.z *= 1.08;
-        if (tip) p.y += 0.12;
+        if (tip) p.y += 0.19;
         // Reuse a spray on each low limb to cover the base of the hedge.
         // Its root is at -0.9 in shrub space (bushMatrix).
         if (k === 1 && cy < 0.12) p.y = -0.74 + 0.1 * uy;
@@ -609,7 +653,7 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
       // Lit softly top to bottom: leaves let light through and catch it at
       // all angles, so their normals lean only a little up or down (else
       // the top faces the midday sun square on and the underside none of it).
-      n.y = n.y * 0.52 + 0.21;
+      n.y = n.y * 0.57 + 0.32;
       n.normalize();
       // Shade: darker deep inside and underneath, lighter on top.
       const inner = Math.min(1, p.length());
@@ -623,10 +667,9 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
         cover += Math.max(0, 1 - d2 / (radius * radius * 1.8)) * Math.min(1, 1 + dy / radius);
       }
       const sky = 1 / (1 + 0.64 * cover);
-      const shade = (0.55 + 0.5 * sky) * (0.61 + 0.44 * inner)
-        * (0.8 + 0.4 * noise3(p.x * 6, p.y * 6, p.z * 6 + seed));
-      // Keep the central sprays small enough to expose the lower forks.
-      const scale = shrub ? 1 : core ? 0.65 : tip ? 0.82 : 0.79;
+      const shade = (0.53 + 0.64 * sky) * (0.68 + 0.42 * inner)
+        * (0.72 + 0.58 * noise3(p.x * 6, p.y * 6, p.z * 6 + seed));
+      const scale = shrub ? (core ? 0.72 : 1) : core ? 0.85 : tip ? 0.83 : 0.82;
       const size = r * sizeK * scale * (tip ? 0.48 : 0.78) * (0.85 + rnd() * 0.45);
       bound = Math.max(bound, p.length() + Math.SQRT2 * size);
       // Outer, sunnier cards leaf first in spring and drop last (a little).
@@ -636,7 +679,7 @@ export function fluffyCrown(seed, detail = 2, shrub = false) {
       for (const [ax, ay] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         pos.push(p.x, p.y, p.z);
         nrm.push(n.x, n.y, n.z);
-        col.push(shade * (0.78 + 0.32 * sky), shade, shade * (1.3 - 0.42 * sky));
+        col.push(shade * (0.72 + 0.55 * sky), shade, shade * (1.36 - 0.61 * sky));
         uv.push(ax * 0.5 + 0.5, ay * 0.5 + 0.5);
         corner.push(ax, ay);
         card.push(size, when, spin);
@@ -729,6 +772,42 @@ function heading(rnd, up, out, outK) {
   return new Vector3((d.x / h) * Math.cos(up), Math.sin(up), (d.z / h) * Math.cos(up)).normalize();
 }
 
+// Each primary bough may support two nearby leaf clusters in addition
+// to its own. Both wood detail levels use the same forks and endpoints.
+function supportingBough(boughs, end, leader) {
+  let best = null;
+  let limit = leader ? 0.36 : 0.52;
+  for (const b of boughs) {
+    if (b.children >= 2 || b.mid.y > end.y + 0.08) continue;
+    const distance = b.end.distanceTo(end);
+    if (distance < limit && b.mid.distanceTo(end) < 0.85 * end.length()) {
+      best = b;
+      limit = distance;
+    }
+  }
+  return best;
+}
+
+// A sideways sweep common to both distances. Keep the bends in the
+// vertical plane proportional to horizontal reach, even on tall leaders.
+function limbPath(a, b, wood, turn, detail) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const reach = Math.hypot(dx, dz);
+  const sweep = turn * (0.10 + wood.crook * 0.44);
+  const mid = a.clone().lerp(b, 0.5);
+  mid.x -= dz * sweep;
+  mid.z += dx * sweep;
+  mid.y += reach * (wood.bow - 0.055 + 0.07 * turn);
+  if (!detail) return [a, mid, b];
+  const knee = a.clone().lerp(mid, 0.52);
+  const elbow = mid.clone().lerp(b, 0.48);
+  knee.y += 0.08 * reach;
+  elbow.y -= 0.055 * reach;
+  elbow.x -= dz * sweep * 0.4;
+  elbow.z += dx * sweep * 0.4;
+  return [a, knee, mid, elbow, b];
+}
+
 /**
  * A crown's wood: limbs out to each leaf clump, side branches along them and
  * twigs off those, as the species grows them. `close`: detailed (round,
@@ -746,26 +825,46 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
   const rx = rng(seed * 29 + 11);
   const bush = from != null;
   const parts = [];
-  const T = close ? roundTube : (pts, r0, r1, radial, segs) => tube(pts, r0, r1, bush ? Math.max(3, radial - 2) : 3, bush ? Math.max(2, segs - 2) : 2);
+  // Keep the same branching paths. Thin hedge twigs only span a few
+  // pixels, so use fewer sides and samples along their curves.
+  const T = (pts, r0, r1, radial, segs) => {
+    if (bush) {
+      radial = Math.max(3, radial - 2);
+      segs = Math.max(2, segs - 2);
+    }
+    if (close) return roundTube(pts, r0, r1, radial, segs);
+    return tube(pts, r0, r1, bush ? radial : 3, bush ? segs : 2);
+  };
   const path = (a, b, n, bow, crookK) => (close ? crooked(rx, a, b, n, bow, crookK) : [a, a.clone().lerp(b, 0.5).add(new Vector3(0, bow * a.distanceTo(b), 0)), b]);
-  // A leader: one stem on up through the crown.
+  // A shorter central stem supports the low forks of spreading trees.
+  const top = W.leader ? hi * 0.78 : W.start[1] + 0.04;
   if (!bush) {
-    // A shorter central stem supports the low forks of spreading trees.
-    const top = W.leader ? hi * 0.95 : W.start[1] + 0.04;
     parts.push(T([new Vector3(0, -0.65, 0), new Vector3(0, top, 0)],
       0.026 * W.thick, (W.leader ? 0.003 : 0.012) * W.thick, 7, 8));
   }
+  const boughs = [];
   for (let i = 0; i < clumps.length - 1; i++) {
     const [cx, cy, cz, r] = clumps[i];
     const end = new Vector3(cx, cy, cz).multiplyScalar(0.85 + rnd() * 0.1);
     let y0 = bush ? from : between(rnd, W.start);
     if (W.leader && !bush) y0 = Math.min(y0, end.y - 0.05); // off the leader, below its clump
     if (end.y < y0 + 0.1 && !W.leader) y0 = end.y - 0.1; // low limbs leave the trunk lower
-    const start = new Vector3(0, y0, 0);
-    const limb = path(start, end, 4, W.bow, W.crook);
-    const lr0 = (bush ? 0.011 : W.leader ? 0.009 : 0.015) * W.thick;
-    parts.push(T(limb, lr0, 0.0042 * Math.sqrt(W.thick), 7, 8));
+    if (!bush) y0 = Math.max(-0.65, Math.min(y0, top));
+    const parent = bush ? null : supportingBough(boughs, end, W.leader);
+    const start = parent ? parent.fork : new Vector3(0, y0, 0);
+    const turn = Math.sin(seed * 1.83 + i * 2.4);
+    const limb = bush ? path(start, end, 4, W.bow, W.crook) : limbPath(start, end, W, turn, close);
     const curve = new CatmullRomCurve3(limb);
+    // The midpoint is a tube ring on both the two- and eight-segment
+    // meshes. A child begins exactly on its parent's centreline.
+    if (parent) parent.children++;
+    else if (!bush) {
+      // Select parents by the common control point, even if the extra
+      // bends slightly change the arc length of the high-detail curve.
+      boughs.push({ end, mid: limb[limb.length >> 1], fork: curve.getPointAt(0.5), children: 0 });
+    }
+    const lr0 = (bush ? 0.011 : parent ? 0.008 : W.leader ? 0.011 : 0.019) * W.thick;
+    parts.push(T(limb, lr0, 0.0042 * Math.sqrt(W.thick), 7, 8));
     if (close) {
       // ... carrying on past the end as a twig, so no limb ends in a stub.
       const dir = curve.getTangentAt(1);
@@ -779,7 +878,10 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
     const nSide = Math.max(bush ? 1 : 2, intBetween(rnd, W.sides));
     for (let k = 0; k < nSide; k++) {
       const fork = forks?.[k];
-      const at = curve.getPointAt(fork ? 0.72 + k * 0.19 : Math.min(0.97, 0.3 + ((k + rnd() * 0.8) / nSide) * 0.65));
+      const t = fork ? 0.5 + k * 0.25 : Math.min(0.97, 0.3 + ((k + rnd() * 0.8) / nSide) * 0.65);
+      // On the coarse mesh, follow the actual straight tube sections.
+      const at = close || bush ? curve.getPointAt(t) : curve.getPointAt(0.5)
+        .lerp(t < 0.5 ? start : end, Math.abs(2 * t - 1));
       const d = fork ? fork.clone().sub(at).normalize() : heading(rnd, between(rnd, W.sideUp), end, 0.8);
       const len = fork ? at.distanceTo(fork) : r * between(rnd, W.sideLen);
       const tip = fork ?? at.clone().addScaledVector(d, len);
@@ -973,6 +1075,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
       }
       #endif`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
+      ${LEAF_EXPOSURE}
       {
         vec2 tsz = vec2(textureSize(map, 0));
         vec2 ddx = dFdx(vMapUv * tsz / ${LEAF_GRID});

@@ -250,11 +250,11 @@ published leaves the live page on the older build.
 
 *Menu → Tuning* shows the flight settings of the model you're flying, with
 its defaults: all-up weight and CG position; static thrust, prop pitch
-speed (top speed), motor torque, down- and right-thrust; the propeller
+speed, motor torque, down- and right-thrust; the propeller
 (diameter, pitch, blades, tapered or square tips: shown on the 3D model too;
 square tips are much louder), the electric motor
 (Kv, winding resistance) and the battery (cells, capacity, internal
-resistance): the full-throttle rpm, current, thrust and top speed are
+resistance): the static full-throttle rpm, current, thrust and pitch speed are
 worked out from them, a bigger pack weighs more, and thrust fades as the
 battery drains; the layout (thrust
 line height and tailplane height relative to the wing, tail arm, tailplane
@@ -263,6 +263,25 @@ Changes apply when you let go of a slider, in flight too, and are saved in
 your browser per model (↺ puts one back, *Reset all* the lot). *Export*
 saves them to a file (send it in to have them built into the model) and
 *Import* loads one.
+
+**View → Screen → Control surface airspeed** shows effective airspeed
+in m/s for ailerons (AIL) or elevons (EVN) from left to right, elevator
+(EL) and rudder (RU) where fitted. Each reading comes from the average
+dynamic pressure across that control, weighted by panel area. Rotation,
+local wind, propwash and wake losses can all change the reading. Wing
+downwash also changes the tail's angle of attack. EDF exhaust is assumed
+to clear the controls.
+
+**LOAD** shows the most heavily loaded servo as a percentage of its
+estimated holding torque. High loads slow movement and can push a surface
+back towards neutral. **Tuning → Controls** adjusts servo torque and
+unloaded travel time. Servo specifications and hinge moments are estimates.
+
+**Tuning → Battery → Battery shift** moves the pack forward (+) or aft (−)
+in millimetres. The balance display previews the resulting CG relative to
+the wing root leading edge. The simulation estimates pack mass from cell
+count and capacity and assumes the unshifted pack sits at the base CG
+set under **Weight**. Check the actual balance on a real model.
 
 All five Arrows 50 mm jets offer a **4S 1400 mAh** preset alongside the
 default **3S 1300 mAh** pack. Selecting a pack changes only cell count and
@@ -280,6 +299,13 @@ and runtime at the same cell count and resistance. The runtime estimate
 uses 80% of the pack. A warning flags estimated current above the stock
 ESC rating. The simulator does not enforce the limit or check voltage
 compatibility, fan RPM limits, heat or battery fit.
+
+**Menu → View → Screen → Motor and ESC telemetry** adds rotor RPM, current
+and estimated motor and ESC temperatures to the HUD. Amber indicates
+current above the model's configured ESC rating, where available.
+The two thermal estimates start at 20 °C on reset and use estimated electrical
+losses and airflow cooling. They do not trigger automatic power reduction.
+Real hardware temperatures and safe battery configurations require testing.
 
 ## Insect-net challenge
 
@@ -329,11 +355,35 @@ lake is unfinished; `?field=home` still opens it:
 
 | Field | Notes |
 | --- | --- |
-| **Club field** | Made up: a mown field in rolling country. Hidden from the lists for now (`?field=home`). |
-| **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. |
-| **Hotel Glocknerhof** | The hotel's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. `?field=glocknerhof`. |
+| **Club field** | Made up: a mown field in rolling country, with a lake (reeds, a wooden jetty). Hidden from the lists for now (`?field=home`). |
+| **Barrack Field** | The real field at Waterbeach, Cambridgeshire: the cricket pitch is the runway, with the grass mown about 32 m round it, and you stand 10 m south of it. 2 × 2 km of scenery around it is built from Environment Agency 1 m LIDAR (ground, ~5000 trees at their measured heights and crown sizes, hedges, building heights) and OpenStreetMap (building outlines, roads, paths, water, gardens, farmland), touched up from what's there now: bigger trees, the chain-link and temporary fences, demolished buildings left out. The ground's colours come from a June 2026 satellite picture sharpened by the laser scan, and go on for 7 km each way. Roads, footways, the railway, fen drains, ponds, the lake, power lines, the sewage works' tanks and the barracks' steel water tower stand where they really are, and are solid. |
+| **Impington** | The sports field at Impington Village College, Cambridgeshire, made the same way: with the guided busway, pitch markings, tennis courts, pylons, Cawcutts Lake and Impington Mill. `?field=impington`. |
+| **Hotel Glocknerhof** | The hotel's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. The roads, farm tracks and railway are surfaces of their own (asphalt with its paint and repairs, gravel, ballast and rails, masts and wires), following OpenStreetMap, and the Drau flows past south of the field in its own channel: glacier water with ripples carried on the current, reflections, foam and boulders along the banks. `?field=glocknerhof`. |
+| **Reiteralm · Austria** | [The slopes at the top of the Silver Jet](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm), the main gondola of the Reiteralm ski area above Schladming, at 1362 m, facing north over the Enns valley to the Dachstein. The strip lies just below the top station with the gondola passing on your left; hand-launch models point downhill. The seasons are real: groomed pistes, skiers and running lifts from about late November to mid-April, a mown alpine meadow in the summer (*Weather → Snow → Off* for bare ground whatever the date). The separate 30 m start and saved positions also work. |
 
-Real fields are baked by `tools/bake_location.py` into `src/locations/<id>.json`
+Reiteralm covers 30.72 × 30.72 km, with the terrain grid 8 m near the field and
+coarser further out. Within 1.6 km everything is from the Austrian survey's
+(BEV) 1 m laser scan: the ground, its fine shape in the light, 15,000 trees at
+their measured heights, and the buildings' heights. The lifts, with their
+towers, the pistes and the building outlines are where OpenStreetMap has them;
+the strip itself is levelled into the slope and fictional. Towers, stations and
+cables are collision objects. Cabins, chairs, skiers, piste poles, snow lances,
+signs and netting are visual details. The grooming follows each piste
+(`src/world/pisteSnow.js`), and the lifts are drawn by `src/world/lifts.js`.
+
+To rebake, run `python3 tools/bake_reiteralm.py /tmp/reiteralm-data` with
+NumPy, SciPy, Pillow, pyproj, tifffile and imagecodecs installed (about ten
+minutes). The bake uses the BEV's [terrain and surface models](https://data.bev.gv.at/)
+(CC BY 4.0), [Mapzen elevation
+tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) for the
+mountains beyond, adapted [basemap.at](https://basemap.at/) aerial colours
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and
+[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+for runs, lifts and building footprints. The derived map
+data is available in `src/locations/reiteralm.json` under
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+Other real fields are baked by `tools/bake_location.py` into `src/locations/<id>.json`
 (about 2.6 MB), so nothing is fetched at run time and no API key is needed:
 
 ```bash
@@ -346,13 +396,31 @@ easting/northing where the pilot stands) and its layout (runway and its
 heading, mown areas, pilot box, fences, trees grown since the survey) to
 `src/sim/location.js`.
 
+Then add the real colours, roads, water, power lines and landmarks (once, to a
+freshly baked file; it also needs `rasterio`):
+
+```bash
+python3 tools/bake_england.py waterbeach --cache /tmp/waterbeach-data
+```
+
+There are no open aerial photos of these fields, so it makes one: colours from
+a clear Sentinel-2 picture (10 m a pixel), sharpened to 1 m by the brightness of
+the Environment Agency's laser scan and by what OpenStreetMap says is there.
+
 Austrian fields (`source: 'bev'`, `tools/bev.py`) take the pilot's
 latitude and longitude instead, and read the BEV's ALS DTM and DSM (CC BY 4.0)
 straight from its 6 GB files over HTTP, only the parts they need (a few
 hundred MB the first time, kept in the cache folder). They are laid out in a
 local frame with true north up. With `far_half` and `far_cell` they also bake
 the mountains round about (`far`, `farGround`), which the terrain then covers
-instead of fading into made-up country. Players in multiplayer only meet others at the same
+instead of fading into made-up country. Then add the roads, railway and river
+(it also paints them out of the photo):
+
+```bash
+python3 tools/bake_routes.py glocknerhof --cache /tmp/glocknerhof-data
+```
+
+Players in multiplayer only meet others at the same
 field.
 
 ### Scenery editor
@@ -378,9 +446,16 @@ Medium / High: how detailed the trees are and how far out, screen
 resolution, shadow sharpness) and scenery distance. Both are on the start
 screen too.
 
-Barrack Field scenery contains Environment Agency LIDAR data © Environment Agency
+Leafy trees and bushes switch to distant pictures according to crown size,
+camera height and zoom. Small hedges switch sooner than mature trees.
+Zooming in restores detail up to the range set by graphics quality.
+The change is visual only. Collisions and wind still use the full scenery.
+
+Barrack Field and Impington scenery contains Environment Agency LIDAR data (heights and intensity) © Environment Agency
 copyright and/or database right, licensed under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/),
+modified Copernicus Sentinel data 2026, heights from [Terrain
+Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 
 ### Surveying a field with a phone
@@ -477,12 +552,88 @@ streamer or a ball).
 
 ## Flight model
 
+The motor model in `src/sim/drive.js` preserves static calibration. As axial
+airspeed rises the estimated shaft load falls, RPM rises and current draw
+drops. EDFs have a separate inlet loss for off-axis flow, coast time and
+windmilling drag. Wing profile drag rises at high lift, alongside existing
+induced drag. Form drag increases at high dynamic pressure. These are
+bounded approximations without measured motor, fan or airframe curves.
+
+[Flight test comparison](https://jonsole.github.io/rc-flight-sim/dev/flight-tests.html)
+includes the Arrows wing revision against 7e6612d and the earlier airframe
+update against ffcbf00. Run `node tools/arrows-slow.js` to repeat the
+Arrows 3S and 4S tests. It sweeps 6–21° incidence in 0.125° steps and
+balances pitch, thrust and vertical force. The lowest accepted speed must
+hold altitude within 0.1 m for three seconds in free flight and finish
+within 0.25 m/s of the initial airspeed. The separate wing-only test
+sums panel lift at 10 m/s and 12° angle of attack with the fan off.
+Lift limits are simulator estimates informed by pilot feedback.
+
+For the earlier airframe tests, run
+`node tools/envelope.js` with the same script on each revision to reproduce
+the manoeuvres. It uses manual controls in still air, with failure disabled
+to isolate handling. A rotating stall requires simultaneous descent,
+rotation and wing separation. Recovery means attached flow and low angular
+rates for 0.2 seconds above the reference speed. It can end in a dive.
+
+`src/sim/airframe.js` projects separated wing strips onto tail surfaces
+with a delay for wake development and clearance. The F-22 retains its
+existing close-coupled elevon model. Signed root moments drive independent
+wing bending and twist, with less correction near cruise. Transverse drag
+acts fore and aft to capture rotational damping. EDFs also get an estimated
+forebody normal force. Wake widths, stiffness and body coefficients are
+estimates. The held tests allow time for these effects to settle, while
+the short static trim samples below mostly measure the undeformed airframe.
+
+Run `npm run --silent bench:flight` to generate JSON for every stock
+aircraft and the 4S 1400 mAh L-39. Compare identical versions of the script
+in still air. All speeds are in m/s.
+
+- The longitudinal solver balances pitch and lift for full-power level
+  speed and excess acceleration at 1.5 times the estimated stall speed.
+  The power-off polar samples every 0.5° for minimum trimmed 1 g speed,
+  best glide ratio and approximate sink speed there.
+- The vertical climb records metres gained in one second at full power
+  from a vertical entry at 1.5 times stall speed. Dive loss is metres to
+  arrest descent with 45% up stick from a 35° power-off dive at twice stall
+  speed. Both use free flight with assists off. A missing result is null.
+- Terminal speed balances drag against weight in a constrained axial
+  power-off dive. RPM and amps use a fresh pack at full throttle with
+  20 m/s axial flow. These checks are for comparing simulator changes.
+
 `src/sim/` is a rigid-body model built from individual lifting surfaces: each
 wing is split into spanwise panels, plus tailplane, fin and fuselage. Every
 panel sees its own local airflow (body rotation, prop wash and wing downwash),
 with lift and drag curves that stall and become flat-plate past the stall
 (optionally with hysteresis: a stalled wing stays stalled until the nose has
 dropped a few degrees below the stall angle, as on the AeroScout).
+Each wing panel uses its own Reynolds number (local airspeed times chord
+divided by air viscosity) to adjust stall onset and maximum lift. The EDFs
+have separate estimates of washout, root and tip stall angles, transition
+width, lift loss and recovery in `src/aircraft/edf.js`. These are simulation
+estimates, without measured airfoil polars. Propeller models use a smaller low-Reynolds correction. Their individual
+stall characteristics are also estimates.
+
+- The S.E.5a has staggered stall onset. Separation on one wing reduces
+  dynamic pressure on the corresponding panel of the other wing.
+- EasyStar washout and the AeroScout’s outboard stall margin favour
+  root-first separation. Their existing recovery thresholds still apply.
+- The three Buschtrottels use the fraction of each panel covered by a
+  leading-edge slat, with a small estimated benefit from ShockCub tip plates.
+- The Mini F-22 adds vortex lift and drag that fade with local separation.
+- The Kestrel includes a slow alternating lift fluctuation at high angles
+  of attack to approximate wing rock, plus revised fuselage side force.
+  It and the S.E.5a estimate wing slipstream coverage from propeller size
+  and location.
+
+Separation builds and clears over distance travelled in chord lengths.
+On the jets a separated panel needs a lower angle to reattach. Partial
+separation adds small, repeatable lift fluctuations and reduces aileron
+effectiveness as separation grows. **View → Screen → Show stall on wings**
+colours each section by separation. The HUD gives the highest percentage
+on each side. This percentage measures the model's blend between attached
+and separated flow, not the fraction of wing area stalled.
+
 Stability, damping, adverse yaw, dihedral effect, wing drop at the stall and
 the tail-dragger ground handling come out of that rather than being scripted.
 Also modelled: ground surfaces (mown runway, field grass, rough ground and the

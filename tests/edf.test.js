@@ -175,3 +175,36 @@ it.each(trainers)('launches %s on 4S 1400 mAh with the stock motor, fan and ESC'
   expect(ac.crashed).toBe(false);
   expect(ac.position.y).toBeGreaterThan(2);
 });
+
+it.each(trainers)('keeps %s launchable on 3S with reduced high-angle wing lift', id => {
+  const ac = new Aircraft(getAircraft(id).def, { ground });
+  ac.assistMode = 'off';
+  ac.resetInAir(new Vector3(0, 150, 0), 0, 10);
+  ac.orientation.setFromAxisAngle(new Vector3(0, 0, 1), 12 * Math.PI / 180);
+  ac.controls.throttle = ac.throttleActual = 0;
+  ac.step(1 / 600);
+  const cl = ac.wings.reduce((sum, s) => sum + s.cl * s.area, 0) / ac.def.wingArea;
+  expect(cl).toBeGreaterThan(.7);
+  expect(cl).toBeLessThan(id === 'arrows-l39-50' ? .8 : .9);
+  ac.resetHandLaunch(0, 0, 0);
+  ac.controls.throttle = 1;
+  ac.update(3);
+  expect(ac.crashed).toBe(false);
+  expect(ac.position.y).toBeGreaterThan(2);
+});
+
+it('the 4S L-39 sinks at its old slow trim and sustains the faster trim', () => {
+  const def = tunedDef(getAircraft('arrows-l39-50').def, { cells: 4, capacity: 1400 });
+  function heightChange(speed, angle, throttle) {
+    const ac = new Aircraft(def, { ground });
+    ac.assistMode = 'off';
+    ac.resetInAir(new Vector3(0, 150, 0), 0, speed);
+    ac.orientation.setFromAxisAngle(new Vector3(0, 0, 1), angle * Math.PI / 180);
+    ac.controls.throttle = ac.throttleActual = throttle;
+    ac.controls.pitch = ac.servo.pitch = 1;
+    ac.update(2);
+    return ac.position.y - 150;
+  }
+  expect(heightChange(9.861, 12, .28)).toBeLessThan(-1.5);
+  expect(Math.abs(heightChange(11.246, 11.5, .292))).toBeLessThan(.2);
+});

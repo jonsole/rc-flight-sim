@@ -1,5 +1,7 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
+import { stallBand, STALL_COLOURS } from '../view/stallView.js';
+
 function signed(v) {
   return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
 }
@@ -9,6 +11,28 @@ function batteryWarning(ac) {
   if (used >= 1) return 'MOTOR OFF';
   if (used >= 0.95) return 'POWER LIMITED';
   return used >= 0.8 ? 'LAND SOON' : '';
+}
+
+export function controlFlowText(ac) {
+  const labels = [];
+  const pair = ['–', '–'];
+  let wing;
+  for (const { panels, link } of ac.links) {
+    let area = 0, sum = 0;
+    for (const s of panels) {
+      if (ac.broken.has(s.part)) continue;
+      area += s.area;
+      sum += s.pressure * s.area;
+    }
+    const speed = area ? Math.round(Math.sqrt(2 * sum / (1.225 * area))) : '–';
+    if (link.axes.includes('roll')) {
+      wing = link.axes.includes('pitch') ? 'EVN' : 'AIL';
+      pair[panels[0].pos.z > 0 ? 1 : 0] = speed;
+    } else labels.push((link.axes[0] === 'pitch' ? 'EL ' : 'RU ') + speed);
+  }
+  if (wing) labels.unshift(wing + ' ' + pair.join('/'));
+  const load = Math.max(ac.servoLoad.roll, ac.servoLoad.pitch, ac.servoLoad.yaw);
+  return labels.join('  ') + ` m/s  LOAD ${Math.round(100 * load)}%`;
 }
 
 export class OSD {
@@ -188,7 +212,18 @@ export class OSD {
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
     this.#text(`RSSI ${info.rssi}`, w - pad, top + fs * 1.3, 'right', fs * 0.85);
 
+    if (info.stall) this.#stall(info.stall, pad, top + fs * (info.showLoads ? 5.2 : 3.9), Math.min(15, fs * .85));
     if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
+
+    if (info.showPower) {
+      const row = 3 + Number(!!info.showLoads) + Number(!!info.stall);
+      this.#power(ac, pad, top + fs * 1.3 * row, Math.min(14, fs * .8));
+    }
+
+    if (info.showControlFlow) {
+      const row = 3 + Number(!!info.showLoads) + Number(!!info.stall) + Number(!!info.showPower);
+      this.#controlFlow(ac, pad, top + fs * 1.3 * row, Math.min(14, fs * .8));
+    }
 
     // Speed / altitude
     this.#text(`${Math.round(ac.airspeed * 3.6)} km/h`, pad, h / 2, 'left', fs);
@@ -231,6 +266,25 @@ export class OSD {
     this.#alerts(ac, info, true);
   }
 
+  #controlFlow(ac, x, y, size) {
+    const line = controlFlowText(ac);
+    this.#text(line, x, y, 'left', Math.min(size, (this.w - 2 * x) / (.62 * line.length)));
+  }
+
+  #power(ac, x, y, size) {
+    const amps = ac.battery.current;
+    const over = amps > (ac.def.motor.escAmps ?? Infinity);
+    const line = `${Math.round(ac.rpm)} RPM  ${amps.toFixed(1)}A  MOT ${Math.round(ac.motorTemp)}°  ESC ${Math.round(ac.escTemp)}°`;
+    this.#text(line, x, y, 'left', Math.min(size, (this.w - 2 * x) / (.62 * line.length)), over ? '#ffba55' : '#f4f4f4');
+  }
+
+  #stall({ left, right }, x, y, size) {
+    this.#text('STALL', x, y, 'left', size);
+    const label = value => value == null ? '–' : Math.round(value * 100) + '%';
+    this.#text('L ' + label(left), x + size * 4, y, 'left', size, left == null ? undefined : STALL_COLOURS[stallBand(left)]);
+    this.#text('R ' + label(right), x + size * 8.5, y, 'left', size, right == null ? undefined : STALL_COLOURS[stallBand(right)]);
+  }
+
   #los(ac, info) {
     const { h } = this;
     const fs = 14;
@@ -245,13 +299,24 @@ export class OSD {
     ];
     if (info.wind) {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
-      if (!info.touch) y -= fs * 1.35;
+    }
+    const step = fs * 1.35;
+    if (!info.touch) y -= step * ([info.wind, info.stall, info.showLoads, info.showPower, info.showControlFlow].filter(Boolean).length);
+    if (info.showControlFlow) {
+      this.#controlFlow(ac, x, y, fs);
+      y += step;
+    }
+    if (info.showPower) {
+      this.#power(ac, x, y, fs);
+      y += step;
+    }
+    if (info.stall) {
+      this.#stall(info.stall, x, y, fs);
+      y += step;
     }
     if (info.showLoads) {
-      if (info.touch) {
-        this.#loads(ac.loads, x, y, fs);
-        y += fs * 1.35;
-      } else this.#loads(ac.loads, x, y - fs * 1.35, fs);
+      this.#loads(ac.loads, x, y, fs);
+      y += step;
     }
     for (const l of lines) {
       this.#text(l, x, y, 'left', fs);

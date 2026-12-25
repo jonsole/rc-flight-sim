@@ -61,7 +61,7 @@ async function load() {
     await img.decode();
     return img;
   };
-  [data.groundImage, data.farGroundImage] = await Promise.all([decode(data.ground), data.farGround && decode(data.farGround)]);
+  [data.groundImage, data.farGroundImage, data.reliefImage] = await Promise.all([data.ground, data.farGround, data.relief].map((g) => g && decode(g)));
   return data;
 }
 

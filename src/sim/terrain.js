@@ -6,8 +6,9 @@
 // field, fading into gentle made-up country beyond the baked area, or, where
 // the site has them baked (`far`: mountains), into the real country round
 // about, on a bigger terrain grid.
-import { LOCATION, inMown, clubAngle } from './location.js';
+import { LOCATION, inMown, clubAngle, inPolygon } from './location.js';
 import { lakeCarve } from './lake.js';
+import { inRiver, roadAt, withRiver } from './routes.js';
 
 const FIELD_RADIUS = 260;
 const BLEND = 200;
@@ -70,7 +71,9 @@ function realTerrain() {
       cnt++;
     }
   }
-  return { ...t, cm, edge: sum / cnt / 100, half: ((t.n - 1) * t.cell) / 2 };
+  // (Mountains run past ±327 m: their heights are kept a little coarser.)
+  const unit = t.perMetre ?? 100;
+  return { ...t, cm, unit, edge: sum / cnt / unit, half: ((t.n - 1) * t.cell) / 2 };
 }
 
 function sampleReal(x, z) {
@@ -84,7 +87,7 @@ function sampleReal(x, z) {
   const k = iz * t.n + ix;
   const a = t.cm[k] + (t.cm[k + 1] - t.cm[k]) * u;
   const b = t.cm[k + t.n] + (t.cm[k + t.n + 1] - t.cm[k + t.n]) * u;
-  return (a + (b - a) * v) / 100;
+  return (a + (b - a) * v) / t.unit;
 }
 
 // The country round about (real sites with `far`): heights in decimetres
@@ -110,6 +113,33 @@ function sampleFar(x, z) {
   return (a + (b - a) * v) / 10;
 }
 
+// Lakes and ponds (sites with `lakes`, tools/bake_england.py): how far (x, z)
+// is from the nearest one's shore (m, negative in it), and its level.
+let shores = null;
+function nearestLake(x, z) {
+  shores ??= (LOCATION.data.lakes ?? []).map(({ level, pts }) => {
+    const p = [];
+    for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
+    const [xs, zs] = [p.map((q) => q[0]), p.map((q) => q[1])];
+    return { level, p, x0: Math.min(...xs) - 80, x1: Math.max(...xs) + 80, z0: Math.min(...zs) - 80, z1: Math.max(...zs) + 80 };
+  });
+  let best = null;
+  for (const { level, p, x0, x1, z0, z1 } of shores) {
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    let d = Infinity;
+    for (let i = 0; i < p.length; i++) {
+      const [ax, az] = p[i];
+      const [bx, bz] = p[(i + 1) % p.length];
+      const [dx, dz] = [bx - ax, bz - az];
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    if (inPolygon(p, x, z)) d = -d;
+    if (!best || d < best.d) best = { d, level };
+  }
+  return best;
+}
+
 function realHeight(x, z) {
   real ??= realTerrain();
   const t = real;
@@ -126,7 +156,12 @@ function realHeight(x, z) {
   } else {
     beyond = t.edge + (fbm(x / 400, z / 400) - 0.5) * 6 + Math.max(0, out) / 200;
   }
-  const w = Math.min(1, Math.max(0, (out + 150) / 150));
+  let w = Math.min(1, Math.max(0, (out + 150) / 150));
+  // (Round a lake the scan is kept right to its edge, and the lake goes on beyond.)
+  const lake = w > 0 && LOCATION.data.lakes ? nearestLake(x, z) : null;
+  if (lake && out < 0) w *= Math.min(1, Math.max(0, (lake.d - 20) / 60));
+  else if (lake && lake.d < 0) return lake.level - Math.min(1.95, 0.15 - lake.d * 0.45);
+  else if (lake && lake.d < 20) beyond = Math.max(beyond, lake.level + 0.12);
   let h = w >= 1 ? beyond : sampleReal(x, z) * (1 - w * w * (3 - 2 * w)) + beyond * (w * w * (3 - 2 * w));
   // The club's field is levelled (it is within a few cm anyway).
   const f = LOCATION.layout.flat;
@@ -154,32 +189,62 @@ function shapeHeight(x, z) {
 // cells the size of their grid's.
 const FAR = LOCATION.data?.far;
 export const TERRAIN_SIZE = FAR ? (FAR.n - 1) * FAR.cell : 7000;
-export const TERRAIN_SEGMENTS = FAR ? FAR.n - 1 : 280;
-const CELL = TERRAIN_SIZE / TERRAIN_SEGMENTS;
+const CELL = FAR ? FAR.cell : 25;
+// A site can have finer cells near the middle and coarser ones far off:
+// layout.cells, [[out to, cell], ...] in metres. The same lines run right
+// across the terrain, so neighbouring bands always meet without a crack.
+// (Without: the same cell throughout.)
+const bands = LOCATION.layout.cells ?? null;
+const lines = [0]; // from the middle out
+const starts = []; // each band: its inner edge, cell and first line
+{
+  let from = 0;
+  for (const [to, cell] of bands ?? []) {
+    starts.push({ from, to, cell, line: lines.length - 1 });
+    for (let x = from + cell; x <= to; x += cell) lines.push(x);
+    from = to;
+  }
+}
+const mid = lines.length - 1;
+export const TERRAIN_SEGMENTS = bands ? 2 * mid : TERRAIN_SIZE / CELL;
+/** Where grid line i runs (m, on either axis). */
+export function gridCoordinate(i) {
+  if (!bands) return i * CELL - TERRAIN_SIZE / 2;
+  return i < mid ? -lines[mid - i] : lines[i - mid];
+}
+
+/** The grid line (and fraction of a cell) at x. */
+export function gridIndex(x) {
+  if (!bands) return (x + TERRAIN_SIZE / 2) / CELL;
+  const d = Math.abs(x);
+  const b = starts.find((q) => d <= q.to) ?? starts[starts.length - 1];
+  return mid + Math.sign(x) * (b.line + (d - b.from) / b.cell);
+}
+
 const HALF = TERRAIN_SIZE / 2;
 const N = TERRAIN_SEGMENTS + 1;
 const grid = new Float32Array(N * N);
 for (let iz = 0; iz < N; iz++) {
-  for (let ix = 0; ix < N; ix++) grid[iz * N + ix] = shapeHeight(-HALF + ix * CELL, -HALF + iz * CELL);
+  for (let ix = 0; ix < N; ix++) grid[iz * N + ix] = shapeHeight(gridCoordinate(ix), gridCoordinate(iz));
 }
 
-/** Height of grid vertex (ix, iz); world x = -HALF + ix*CELL, z = -HALF + iz*CELL. */
+/** Height of grid vertex (ix, iz). */
 export function gridHeight(ix, iz) {
   return grid[iz * N + ix];
 }
 
 /**
- * Ground height (m): the grid's triangles, and the lake carved into them
- * (src/sim/lake.js: exact, finer than the grid).
+ * Ground height (m): the grid's triangles, and the lake (src/sim/lake.js) or
+ * river (src/sim/routes.js) carved into them: exact, finer than the grid.
  */
 export function heightAt(x, z) {
-  return gridSurfaceAt(x, z) + lakeCarve(x, z);
+  return withRiver(x, z, gridSurfaceAt(x, z) + lakeCarve(x, z));
 }
 
-/** The grid's own surface (its triangles), without the lake. */
+/** The grid's own surface (its triangles), without the lake or river. */
 export function gridSurfaceAt(x, z) {
-  const fx = (x + HALF) / CELL;
-  const fz = (z + HALF) / CELL;
+  const fx = gridIndex(x);
+  const fz = gridIndex(z);
   if (fx < 0 || fz < 0 || fx >= TERRAIN_SEGMENTS || fz >= TERRAIN_SEGMENTS) return shapeHeight(x, z);
   const ix = Math.floor(fx);
   const iz = Math.floor(fz);
@@ -210,9 +275,13 @@ export const RUNWAY = LOCATION.layout.runway;
 export const PILOT_PAD = LOCATION.layout.pilotPad;
 
 export const SURFACES = {
+  piste: { name: 'groomed piste', roll: 0.04, stiction: 2, drag: 0.9, bump: 0.001 },
   runway: { name: 'mown runway', roll: 0.06, stiction: 2, drag: 1.0, bump: 0.006 },
   pitch: { name: 'cricket pitch', roll: 0.04, stiction: 2, drag: 0.9, bump: 0.002 },
   pad: { name: 'gravel pad', roll: 0.08, stiction: 2, drag: 1.0, bump: 0.003 },
+  road: { name: 'road', roll: 0.025, stiction: 2, drag: 0.8, bump: 0.001 },
+  track: { name: 'gravel track', roll: 0.08, stiction: 2, drag: 1.0, bump: 0.008 },
+  river: { name: 'river bed', roll: 0.3, stiction: 2, drag: 1.5, bump: 0.02 },
   grass: { name: 'field grass', roll: 0.16, stiction: 2, drag: 1.3, bump: 0.02 },
   rough: { name: 'rough grass', roll: 0.22, stiction: 2, drag: 1.5, bump: 0.035 },
 };
@@ -226,8 +295,14 @@ const CLUB_SIN = Math.sin(clubAngle());
 export function bareSurfaceAt(x, z) {
   const cx = x * CLUB_COS + z * CLUB_SIN;
   const cz = -x * CLUB_SIN + z * CLUB_COS;
+  // (The groomed strip, while there's snow to groom: meadow in the summer.)
+  if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return snowySurfaces ? SURFACES.piste : SURFACES.runway;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
+  const road = roadAt(x, z);
+  if (road === 'asphalt' || road === 'worn' || road === 'paving') return SURFACES.road;
+  if (road === 'gravel' || road === 'guideway') return SURFACES.track;
+  if (inRiver(x, z, 1)) return SURFACES.river;
   return inMown(x, z) ? SURFACES.grass : SURFACES.rough;
 }
 
@@ -246,7 +321,7 @@ export function setSnowCover(cover) {
     name: `${s.name} under snow`,
     // (Not so much more that a parked taildragger can't break away without
     // tipping onto its nose: snow lets go once it's moving.)
-    roll: s.roll + 0.1 * cover,
+    roll: s.roll + (s === SURFACES.piste ? 0.01 : 0.1) * cover,
     stiction: s.stiction * (1 - 0.5 * cover),
     // Foam sliding on snow: about half the friction it has on grass.
     drag: s.drag * (1 - 0.55 * cover),

@@ -43,3 +43,16 @@ export class Shadows {
     }
   }
 }
+
+// Three r170 filters shadow casters against the viewing camera's layers.
+// Include the tree proxies for this pass alone, even with a cached light.
+// Leave the main view and the aircraft silhouette cameras untouched.
+export function useShadowLayers(renderer, light) {
+  const map = renderer.shadowMap;
+  const render = map.render;
+  map.render = function (lights, scene, camera) {
+    const shadow = light.shadow;
+    const refresh = shadow.autoUpdate || shadow.needsUpdate;
+    return render.call(this, lights, scene, refresh && lights.includes(light) ? shadow.camera : camera);
+  };
+}

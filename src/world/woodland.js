@@ -9,8 +9,9 @@ import { LOCATION, worldToClub } from '../sim/location.js';
 import { CAR_PARK, TRACK } from './ground.js';
 import { canopy, floorUniforms } from './canopy.js';
 import { addCloudShadows } from './clouds.js';
-import { leafUniforms } from './trees.js';
+import { GRASS_WIND_GLSL, grassWindUniforms } from './grassWind.js';
 import { snowUniforms } from './snow.js';
+import { plantFade } from './plantFade.js';
 import { QUALITY } from './quality.js';
 
 export function canGrow(x, z) {
@@ -39,7 +40,7 @@ export function onTrack(x, z) {
 // Each instance is a small patch. Curved blades and broad leaves taper
 // towards their tips. Fallen leaves sit in the terrain's tangent plane.
 function patch(kind) {
-  const pos = [], col = [], indices = [];
+  const pos = [], col = [], indices = [], spine = [];
   const rnd = rng(7291);
   const fallen = kind === 'leaves', grass = kind === 'grass';
   const count = fallen ? 14 : grass ? 19 : 17;
@@ -54,6 +55,7 @@ function patch(kind) {
     const base = pos.length / 3;
     const tone = 0.6 + rnd() * 0.6;
     const vertex = (t, y, side, light) => {
+      if (grass) spine.push(x + dx * t * len, y, z + dz * t * len, (i * 0.618034) % 1);
       pos.push(x + dx * t * len - dz * side * w, y, z + dz * t * len + dx * side * w);
       const k = tone * light;
       col.push(k, k * (fallen ? 0.55 + tone * 0.45 : 1), k * 0.85);
@@ -78,34 +80,37 @@ function patch(kind) {
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+  if (grass) geo.setAttribute('plantSpine', new Float32BufferAttribute(spine, 4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
 
 function batch(kind, capacity, radius) {
-  const mat = addCloudShadows(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true }));
+  const mat = addCloudShadows(new MeshLambertMaterial({ side: DoubleSide, vertexColors: true, transparent: kind === 'grass', forceSinglePass: true }));
   const prev = mat.onBeforeCompile;
   mat.userData.patchRadius = { value: radius };
   mat.customProgramCacheKey = () => 'woodland-' + kind + radius;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
     shader.uniforms.patchRadius = mat.userData.patchRadius;
-    Object.assign(shader.uniforms, leafUniforms, snowUniforms, floorUniforms);
+    Object.assign(shader.uniforms, grassWindUniforms, snowUniforms, floorUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float patchRadius, uSnow, uSnowLine, litter, uLeafTime, uWindSpeed;
-        uniform vec3 uWindDir;`)
+        uniform float patchRadius, uSnow, uSnowLine, litter;
+        ${GRASS_WIND_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
-        float scalePatch = 1.0 - smoothstep(patchRadius - 7.0, patchRadius, distance(cameraPosition, root));
+        float scalePatch = ${kind === 'grass' ? '1.0' : '1.0 - smoothstep(patchRadius - 7.0, patchRadius, distance(cameraPosition, root))'};
         float cover = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
         ${kind === 'leaves' ? 'scalePatch *= litter * (1.0 - smoothstep(0.0, 0.25, cover));' : `
           scalePatch *= 1.0 - smoothstep(0.1, 0.85, cover);
-          float gust = 0.6 + 0.4 * sin(uLeafTime * 3.0 - dot(root.xz, uWindDir.xz) * 1.8);
-          transformed += transpose(mat3(instanceMatrix)) * uWindDir * max(0.0, position.y)
-            * min(uWindSpeed * 0.035, 0.4) * gust;`}
+          vec2 sway = grassBend(root.xz) * 0.64;
+          vec3 local = transpose(mat3(instanceMatrix)) * vec3(sway.x, 0.0, sway.y);
+          transformed += local * max(position.y, 0.0) / length(instanceMatrix[0].xyz);
+          transformed.y *= 1.0 - 0.36 * dot(sway, sway);`}
         transformed *= scalePatch;`);
+    if (kind === 'grass') plantFade(shader, 'patchRadius');
   };
   const mesh = new InstancedMesh(patch(kind), mat, capacity);
   mesh.count = 0;

@@ -1,8 +1,10 @@
 import { WebGLRenderer, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, Vector3, Box3 } from 'three';
+import { skiStart } from './sim/ski.js';
 import { Aircraft } from './sim/aircraft.js';
-import { physicsGround as ground, setSnowCover } from './sim/terrain.js';
+import { physicsGround as ground, setSnowCover, bareSurfaceAt, SURFACES } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
 import { seasonFor } from './world/seasons.js';
+import { stallView } from './view/stallView.js';
 import { WindArrows } from './view/windArrows.js';
 import { Wind } from './sim/wind.js';
 import { World, RUNWAY } from './world/world.js';
@@ -18,7 +20,7 @@ import { SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
 import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
-import { Shadows } from './world/shadows.js';
+import { Shadows, useShadowLayers } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
 import { Peers } from './view/peers.js';
 import { addNavLights } from './view/navlights.js';
@@ -113,12 +115,14 @@ const world = new World(obstacles, { quality, grassDistance: settings.grassDista
 await world.build((f) => setStage('Building the scenery…', f), nextFrame);
 const wind = new Wind();
 let windArrows;
+let stallOverlay;
 [wind.thermalX, wind.thermalZ] = clubToWorld(RUNWAY.x, RUNWAY.z - 10);
 wind.setTrees(obstacles.trees, obstacles.shapes);
 const input = new Input();
 const rig = new CameraRig(settings);
 // Scenery shadows (redrawn only when the sun moves; smaller map on phones),
 // and the aeroplane's own shadow, drawn every frame.
+useShadowLayers(renderer, world.sun);
 world.attachShadows(new Shadows(world.sun, { mapSize: quality.shadowMap }));
 const planeShadow = new PlaneShadow(world.scene, ground, { project: true }); // (onto trees and buildings too)
 // Looking into the sun washes the picture out (src/view/glare.js).
@@ -210,6 +214,8 @@ world.scene.add(snowTracks.mesh);
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
+  stallOverlay?.dispose();
+  stallOverlay = null;
   smoke.clear();
   debris.clear();
   if (model) {
@@ -255,7 +261,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
@@ -349,8 +355,8 @@ function applyTime() {
   const weatherSnow = snowFor(settings, day, hours);
   const snowLine = snowLineFor(LOCATION.layout.snowLine, settings, day);
   const ground0 = LOCATION.data?.origin?.height ?? 0;
-  const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0, snowLine)) };
-  world.setSnow(snow, snowLine.line - ground0, snowLine.aspect);
+  const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0 + (LOCATION.layout.snowMade ?? 0), snowLine)) };
+  world.setSnow(snow, snowLine.line - ground0, snowLine.aspect, LOCATION.data?.ski ? weatherSnow.cover : snow.cover);
   setSnowCover(snow.cover);
   // Snowing: the sky is overcast (grey stratocumulus).
   world.setClouds(Math.max(Number(settings.cloudCover), snow.falling > 0 ? 0.75 + 0.25 * snow.falling : 0));
@@ -500,7 +506,9 @@ function resetAircraft() {
   const A = clubAngle();
   const windRad = (settings.windDir * Math.PI) / 180;
   const dir = Math.sin(windRad - A) > 0 ? 1 : -1; // +1: wind from the runway's +x end
-  const heading = (dir > 0 ? 0 : Math.PI) - A;
+  // A ski start always faces downhill, including in a tailwind.
+  const slope = LOCATION.data?.ski;
+  const heading = slope ? -A : (dir > 0 ? 0 : Math.PI) - A;
   // Start a little in from the downwind end (40 m on a long runway).
   const run = Math.min(40, RUNWAY.length / 2 - 3);
   // In multiplayer, each player starts in their own lane so nobody spawns
@@ -511,7 +519,7 @@ function resetAircraft() {
   // Start: Saved position, if there is one here.
   let saved = settings.startMode === 'saved' ? savedSpot() : null;
   if (settings.startMode === 'saved' && !saved && !noSavedSaid) {
-    toast('No saved position here yet: starting on the runway. Press X where you want to start.');
+    toast('No saved position here yet. Press X where you want to start.');
     noSavedSaid = true;
   }
   // (Saved in the air: start in the air there, whatever the aircraft.)
@@ -522,6 +530,10 @@ function resetAircraft() {
   }
   if (saved === 'done') {
     // (Started.)
+  } else if (slope && !saved && settings.startMode === 'air') {
+    const { x, y, z, h } = skiStart(lane, true);
+    aircraft.resetInAir(new Vector3(x, y, z), h, 14);
+    input.kb.throttle = 0.5;
   } else if (settings.startMode === 'air') {
     const [ax, az] = clubToWorld(RUNWAY.x, RUNWAY.z - 10 + lane * 8);
     aircraft.resetInAir(new Vector3(ax, 30 + lane * 4, az), heading, 14);
@@ -547,12 +559,15 @@ function resetAircraft() {
       rig.walk.z = mine.wz;
       hold(ex + mine.wx, ez + mine.wz, mine.h);
     } else {
-      hold(ex, ez, clearHeading(ex, ez, heading));
+      hold(ex, ez, slope ? heading : clearHeading(ex, ez, heading));
     }
   } else if (saved) {
     // Your saved start position here (on the ground; or, saved with a
     // hand-launch model, on the ground where it was in your hand).
     aircraft.resetOnGround(saved.x, saved.z, saved.h);
+  } else if (slope) {
+    const { x, z, h } = skiStart(lane, false);
+    aircraft.resetOnGround(x, z, h);
   } else if (LOCATION.layout.takeoff) {
     // The site's own take-off spot and direction (side by side in multiplayer).
     const t = LOCATION.layout.takeoff;
@@ -1052,7 +1067,9 @@ function frame(now) {
     // Snow on the ground: drag where the airframe ploughs into it (the same
     // points on the model as its tracks: src/world/snowTracks.js).
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
-    aircraft.snowDepth = snowDepth(world.snow.cover);
+    // The groomed launch strip has only a thin layer of loose snow.
+    const packed = LOCATION.data?.ski && bareSurfaceAt(aircraft.position.x, aircraft.position.z) === SURFACES.piste;
+    aircraft.snowDepth = snowDepth(world.snow.cover) * (packed ? 0.1 : 1);
     aircraft.propEffects = settings.propEffects;
     aircraft.wingOverstress = settings.wingOverstress;
     aircraft.update(dt);
@@ -1083,6 +1100,7 @@ function frame(now) {
 
   model.root.position.copy(aircraft.position);
   model.root.quaternion.copy(aircraft.orientation);
+  if (aircraft.def.bodyOffset) model.root.translateX(aircraft.def.bodyOffset);
   model.update(aircraft, paused ? 0 : dt);
   updateFlex(aircraft, paused ? 0 : dt);
   navLights.update(world.night, now / 1000, rig.camera, window.innerHeight, aircraft.broken);
@@ -1123,6 +1141,13 @@ function frame(now) {
     else mp.sendHit(hit.peer.id, hit.theirPart, hit.relSpeed);
   }
   challenges.update(dt, { aircraft, entry, camera: rig.camera, paused: paused || editor.active, peers, mp, shadow: { renderer, lightDir: world.lightDir, strength: shadowDark } });
+  const showStall = settings.showStall && !editor.active && !watched;
+  if (stallOverlay && (!showStall || stallOverlay.aircraft !== aircraft)) {
+    stallOverlay.dispose();
+    stallOverlay = null;
+  }
+  if (showStall && !stallOverlay) stallOverlay = stallView(model, aircraft);
+  const stall = stallOverlay?.update();
   const showWind = settings.windArrows && !editor.active;
   if (showWind) {
     if (!windArrows) {
@@ -1132,7 +1157,7 @@ function frame(now) {
     windArrows.update(paused ? 0 : dt, wind, ground, (watched?.pilot.ac ?? aircraft).position, rig.camera, settings);
   } else if (windArrows) windArrows.mesh.visible = false;
   world.updateShadows();
-  world.updateTrees(now / 1000, wind.speed + wind.gust.length() * 0.5, wind.directionDeg);
+  world.updateTrees(now / 1000, wind, paused ? 0 : dt);
   world.updateLod(rig.camera.position, rig.camera); // leafy crowns near the camera (src/world/lod.js)
   updateLandingShadows(aircraft, ground);
   updateGrassWash(aircraft);
@@ -1162,7 +1187,10 @@ function frame(now) {
   renderer.render(world.scene, rig.camera);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
+    stall,
     showLoads: settings.showLoads,
+    showPower: settings.showPower,
+    showControlFlow: settings.showControlFlow,
     wind: showWind ? windArrows.local : null,
     home: eye,
     rssi,

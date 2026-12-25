@@ -46,7 +46,7 @@ import { flightLineMiddle } from './edits.js';
 //                       on steel poles) }
 //   bushBelts           real sites: lines of tall bushes: { from, to, width, minH, maxH }
 //   tents               big pyramid marquees (world frame): { x, z, r, wall, h, sides, colors }
-//   noTrees             real sites: no trees within r of { x, z } (things the LIDAR
+//   noTrees             real sites: no trees or bushes within r of { x, z } (things the LIDAR
 //                       took for trees, like a tent)
 //   haze                how hazy the air is (1 lowland England; less: clearer)
 //   snowLine            mountain sites: the snow line through the year, [[day, m above
@@ -102,6 +102,7 @@ const WATERBEACH = {
     // except about 32 m round the pitch, and a mown rectangle south of it.
     field: { x0: -64.3, x1: 93.7, z0: -117.2, z1: 92.8 },
     flat: { x0: -64.3, x1: 93.7, z0: -117.2, z1: 92.8, fade: 40 },
+    cells: [[512, 8], [1024, 16], [7040, 64]],
     mown: [
       { oval: [20, -10], rx: 14.2 + 32, rz: 1.5 + 32, p: 1.7, club: true },
       { x0: -16.7, x1: 62.7, z0: 40.9, z1: 85.5 },
@@ -162,6 +163,7 @@ const IMPINGTON = {
     // You start in the middle of the main playing field; take off east or
     // west into wind from just in front of you, on the grass.
     angle: 0,
+    cells: [[512, 8], [1024, 16], [7040, 64]],
     runway: { x: 0, z: -22, length: 80, width: 20, style: 'none' },
     // Taking off from the ground: just in front of (south of) the big tree
     // in the middle of the field, facing south down the long field.
@@ -201,15 +203,21 @@ const GLOCKNERHOF = {
     // All mown, from the road to the maize.
     field: { poly: [[-25, -58], [69, -58], [70, 79], [80, 182], [19, 182]] },
     flat: { x0: -26, x1: 81, z0: -60, z1: 184, fade: 40 },
+    // 8 m cells over the field, the river and the roads near it.
+    cells: [[640, 8], [1008, 16], [7024, 32]],
     // The big green and white pyramid marquee at the south end of the pits
     // (the LIDAR took it for a tree).
-    tents: [{ x: -4, z: 30, r: 7.5, wall: 2.2, h: 7.5, sides: 8, colors: ['#f4f4ef', '#2f9a4a'] }],
+    tents: [{ x: -4, z: 30, r: 7.5, wall: 0.18, h: 7.5, sides: 12, colors: ['#f9faf3', '#27aa58'], marquee: true }],
     noTrees: [{ x: -4, z: 30, r: 8 }],
-    // The wooden hut (toilets) across the road, a pits canopy, and the
-    // windsock at the north end of the net.
-    hut: { x: -49.5, z: 24, w: 7, d: 6, wall: 2.6, ridge: 4.2 },
+    // Amenities across the road and nine assembly stations behind the net.
+    // Locations estimated from https://glocknerhof.at/modellfliegen/flugplaetze/
+    hut: { x: -49.5, z: 24, w: 7, d: 6, wall: 2.6, ridge: 4.2, cabin: true },
     container: null,
-    gazebo: { x: -20, z: 8.3, size: 3, h: 2.5 },
+    gazebo: null,
+    pits: {
+      stations: Array.from({ length: 9 }, (_, i) => ({ x: -24 + 5 * i, z: 6.4 })),
+      shade: { x: -35.5, z: 6, r: 3.8, h: 3.9 },
+    },
     table: null,
     windsock: { x: -31, z: 3, height: 6 },
     fence: null,
@@ -242,7 +250,40 @@ const GLOCKNERHOF = {
   },
 };
 
-export const LOCATIONS = [HOME, WATERBEACH, IMPINGTON, GLOCKNERHOF];
+const REITERALM = {
+  id: 'reiteralm',
+  name: 'Reiteralm · Austria',
+  summary: 'The top of the Silver Jet gondola on the Reiteralm above Schladming: take off down the meadow below the station, facing the Dachstein, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
+  dataUrl: () => import('../locations/reiteralm.json?url'),
+  layout: {
+    // Down the meadow, a little east of north, between the gondola and the trees.
+    angle: -82,
+    // The strip, levelled out of the slope (a snow cat's work): 24 m below
+    // the station, with the meadow falling away beyond it.
+    flat: { x0: -14, x1: 18, z0: -34, z1: 9, fade: 34 },
+    // 8 m cells where you fly, 16 and 32 m over the pistes, coarser far off.
+    cells: [[512, 8], [1024, 16], [1600, 32], [7168, 64], [15360, 128]],
+    runway: { x: 45, z: 0, length: 100, width: 26, style: 'none' },
+    pilotPad: null, field: { x: 12, z: -40, r: 62 },
+    hut: null, container: null, gazebo: null, table: null, fence: null, cars: [],
+    windsock: { x: -8, z: -19, height: 5 },
+    // A mountain wood: spruce, with larches (gold in October, bare in winter).
+    coniferMix: [['spruce', 91], ['larch', 9]],
+    haze: .17,
+    // The snow line through the year (as at the Glocknerhof), north side of
+    // the Niedere Tauern: the field (1360 m) is white from about late
+    // November to the middle of April, the valley (750 m) in midwinter.
+    snowLine: [
+      [1, 620, 110], [32, 560, 120], [60, 700, 200], [80, 960, 300], [105, 1360, 330], [135, 1850, 400],
+      [160, 2250, 400], [185, 2650, 350], [205, 3200, 300], [270, 3200, 200], [290, 2200, 200],
+      [312, 1700, 160], [325, 1380, 140], [336, 1130, 120], [352, 760, 110],
+    ],
+    // Snow made on the pistes: they stay white this much lower down.
+    snowMade: 110,
+  },
+};
+
+export const LOCATIONS = [HOME, WATERBEACH, IMPINGTON, GLOCKNERHOF, REITERALM];
 
 /**
  * The fields to offer in the lists (start screen, menu): all but the hidden

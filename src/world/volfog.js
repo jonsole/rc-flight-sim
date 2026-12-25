@@ -181,7 +181,8 @@ export function installVolumetricFog(hazeDensity) {
 		vec3 dir = (vFogWorld - cameraPosition) / max(rangeM, 0.001);
 		vec3 haze = vfHaze(dir, fogColor);
 		// Soften successive ridges while keeping the circuit clear.
-		float od = hz * hz + 0.000055 * clamp(rangeM - 100.0, 0.0, 2500.0) * fogTop.w;
+		float layers = 1.0 - exp(-0.00065 * max(0.0, rangeM - 60.0));
+    float od = hz * hz + (0.22 * layers + 0.000045 * min(rangeM, 2500.0)) * fogTop.w;
 		// Falling snow: the air thick with it, evenly.
 		od += fogUnder.w * rangeM;
 		vec3 col = mix(gl_FragColor.rgb, haze, 1.0 - exp(-od));

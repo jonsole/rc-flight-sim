@@ -1,4 +1,9 @@
+import { skiArea } from './ski.js';
+import { slopeSurface } from './pisteSnow.js';
 // The flying field: sky, lighting, terrain, runway, trees and props.
+import { updateGrassWind } from './grassWind.js';
+import { bakeContacts } from './contacts.js';
+import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
@@ -9,7 +14,8 @@ import {
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { heightAt, gridHeight, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
+import { heightAt, gridHeight, gridCoordinate, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
+import { BuildingDetails } from './buildingDetails.js';
 import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
@@ -25,11 +31,17 @@ import { LowCloud } from './mist.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
+import { makeLakes, makeRiver } from './river.js';
+import { makeReeds } from './reeds.js';
+import { drawRoads } from './roads.js';
+import { drawGoals, drawPower } from './power.js';
+import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
 import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
+import { fieldCabin, assemblyArea, fieldMarquee } from './fieldPits.js';
 import { clubhouse, shippingContainer, car, gazebo, pyramidTent, gravelTexture, bushes, bushMatrix, siteFence, bushShapes, leafyBushShapes, bushTwigShapes } from './props.js';
 
 const smooth = (e0, e1, x) => {
@@ -360,6 +372,9 @@ const BUSH_SEEDS = [101, 131];
 const SNOW_WOOD = { flatness: 0.12, amount: 0.9 };
 const SNOW_TWIGS = { flatness: 0.12, amount: 0.9, strength: 0.6 };
 const SNOW_LEAVES = { foliage: true, amount: 0.8 };
+const ALPINE_NEEDLES = { foliage: true, amount: .56, strength: .52 };
+// (Their pictures far off: the same, once the clumps have run together.)
+const ALPINE_FAR_TREES = { foliage: true, amount: .36, strength: .34 };
 const SNOW_NEEDLES = { foliage: true, amount: 1 };
 const SNOW_FAR_TREES = { foliage: true, amount: 0.8, strength: 0.8 };
 
@@ -614,8 +629,8 @@ export class World {
       this.lightDir.copy(this.sunDir);
       if (this.lightDir.y < 0.03) this.lightDir.y = 0.03;
       this.lightDir.normalize();
-      this.sun.intensity = 2.8 * daylight;
-      this.sun.color.setRGB(1, 0.95 - warm * 0.3, 0.88 - warm * 0.5);
+      this.sun.intensity = 3.45 * daylight;
+      this.sun.color.setRGB(1, 0.925 - warm * 0.275, 0.795 - warm * 0.415);
     } else {
       this.lightDir.copy(this.moonDir);
       if (this.lightDir.y < 0.05) this.lightDir.y = 0.05;
@@ -625,8 +640,8 @@ export class World {
     }
     // Sky light: blue by day, deep blue at night (never quite black, so the
     // ground and aeroplanes stay readable).
-    this.hemi.intensity = 0.12 + 1.0 * daylight + 0.08 * (1 - night);
-    this.hemi.color.setRGB(0.81 - 0.45 * night, 0.89 - 0.42 * night, 1 - 0.3 * night);
+    this.hemi.intensity = 0.12 + 0.72 * daylight + 0.08 * (1 - night);
+    this.hemi.color.setRGB(0.68 - 0.32 * night, 0.83 - 0.36 * night, 1 - 0.3 * night);
     this.hemi.groundColor.setRGB(0.3 * (1 - night) + 0.03, 0.35 * (1 - night) + 0.04, 0.2 * (1 - night) + 0.06);
     hazeColour(el, this.hazeBase);
     this.scene.fog.color.copy(this.hazeBase);
@@ -666,9 +681,10 @@ export class World {
    * facing north: snowLineFor). Call after setTime (snow on the ground
    * lights things from below).
    */
-  setSnow(s, line = Infinity, aspect = 0) {
+  setSnow(s, line = Infinity, aspect = 0, valleyCover = s.cover) {
     this.snow = s;
-    snowUniforms.uSnow.value = s.cover;
+    this.ski?.setSnow(s.cover);
+    snowUniforms.uSnow.value = valleyCover;
     snowUniforms.uSnowLine.value = Number.isFinite(line) ? line : 1e5;
     snowUniforms.uSnowAspect.value = aspect;
     // Light reflected up off the snow: the sky light from below turns white.
@@ -753,17 +769,19 @@ export class World {
     const overcast = lc.amount * 0.6 * (1 - smooth(lc.base - 10, lc.top, camPos.y));
     const dim = 1 - Math.max(veil * 0.75, overcast, inCloud * 0.8, Math.min(0.85, falling * 1.2));
     this.sun.intensity = (this.sunBase ?? this.sun.intensity) * dim;
-    this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + 0.15 * grey);
+    // Diffuse light fills shadows as the sky closes over.
+    const fill = Math.max(grey, overcast, cloudUniforms.cloudCover.value ** 3);
+    this.hemi.intensity = (this.hemiBase ?? this.hemi.intensity) * (1 + (.15 + .36 * day) * fill);
   }
 
 
 
   /**
-   * The lake's water (every frame): its ripples run with the wind; it
+   * The lake's or river's water (every frame): its ripples run with the wind; it
    * reflects the sky of the moment and glints in the sun.
    */
   updateWater(dt, wind) {
-    if (!this.lake) return;
+    if (!this.lake && !this.river && !this.ponds) return;
     const u = waterUniforms;
     u.uWaterTime.value = (u.uWaterTime.value + dt) % 10000;
     // The wind the water feels: the windsock's, with its gusts and swings
@@ -898,11 +916,13 @@ export class World {
     const c3 = new Color('#e8e2c0');
     const tmp = new Color();
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const z = p.getZ(i);
-      // PlaneGeometry vertex i is grid point (i % (seg+1), floor(i / (seg+1))).
-      const h = gridHeight(i % (seg + 1), Math.floor(i / (seg + 1)));
-      p.setY(i, h);
+      const ix = i % (seg + 1);
+      const iz = Math.floor(i / (seg + 1));
+      const x = gridCoordinate(ix);
+      const z = gridCoordinate(iz);
+      const h = gridHeight(ix, iz);
+      p.setXYZ(i, x, h, z);
+      geo.attributes.uv.setXY(i, x / size + .5, .5 - z / size);
       const n = Math.sin(x * 0.011) * Math.cos(z * 0.013) * 0.5 + 0.5;
       tmp.copy(c1).lerp(c2, n * 0.8);
       // (Hills paler, except where a site's map has the real colours.)
@@ -914,7 +934,14 @@ export class World {
     const tex = grassTexture();
     tex.repeat.set(size / 6, size / 6);
     // Matte (no plastic sheen).
-    const mat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true }))), { sparkle: true });
+    const mat = addSnowCover(addCloudShadows(addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true })))), { sparkle: true });
+    if (LOCATION.data?.ski) {
+      slopeSurface(mat, LOCATION.data.ski, LOCATION.data.size / 2);
+      this.liftTime = 0;
+      this.ski = skiArea(LOCATION.data.ski, this.obstacles.lifts);
+      this.scene.add(this.ski);
+      this.builtScenery.push(this.ski);
+    }
     const ground = new Mesh(geo, addLandingShadows(mat));
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -928,6 +955,24 @@ export class World {
       this.builtScenery.push(lake.bed, lake.water);
       this.lake = lake;
     }
+    // A river (src/world/river.js) and the roads (roads.js) of a real site.
+    this.river = makeRiver(tex);
+    if (this.river) {
+      this.scene.add(...Object.values(this.river));
+      this.builtScenery.push(...Object.values(this.river));
+    }
+    this.ponds = makeLakes();
+    const d = LOCATION.data;
+    const more = [
+      this.ponds,
+      makeReeds(),
+      d?.roads && drawRoads(d),
+      d?.goals?.length && drawGoals(d.goals, heightAt),
+      this.obstacles.power.length && drawPower(this.obstacles.power),
+      this.obstacles.landmarks.length && drawLandmarks(this.obstacles.landmarks),
+    ].filter(Boolean);
+    if (more.length) this.scene.add(...more);
+    this.builtScenery.push(...more);
   }
 
   #runway() {
@@ -937,7 +982,7 @@ export class World {
       g.rotateX(-Math.PI / 2);
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
       const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
-      const rw = new Mesh(g, addLandingShadows(addSnowCover(addStripGrass(addCloudShadows(strip)), { sparkle: true })));
+      const rw = new Mesh(g, addLandingShadows(addSnowCover(addTurfRelief(addStripGrass(addCloudShadows(strip)), true), { sparkle: true })));
       // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
       rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
       rw.receiveShadow = true;
@@ -1048,11 +1093,13 @@ export class World {
     }
   }
 
-  /** Leaf sway and wind: time in seconds, wind speed m/s and direction it blows FROM (degrees). */
-  updateTrees(t, windSpeed, windFromDeg) {
+  /** Update the vegetation from the same wind and gust state as the aircraft. */
+  updateTrees(t, wind, dt) {
+    updateGrassWind(wind, dt);
+    if (this.ski && dt > 0) this.ski.move(this.liftTime += dt, this.lodAt);
     leafUniforms.uLeafTime.value = t;
-    leafUniforms.uWindSpeed.value = windSpeed;
-    const from = (windFromDeg * Math.PI) / 180;
+    leafUniforms.uWindSpeed.value = wind.speed + wind.gust.length() * 0.5;
+    const from = (wind.directionDeg * Math.PI) / 180;
     leafUniforms.uWindDir.value.set(-Math.sin(from), 0, Math.cos(from));
   }
 
@@ -1061,6 +1108,7 @@ export class World {
    * Built once, and again after each edit (rebuildSite).
    */
   #site() {
+    bakeContacts(this.obstacles);
     this.woodland.index(this.obstacles.trees, this.obstacles.bushes);
     this.siteObjects = [];
     this.twigMeshes = [];
@@ -1100,11 +1148,13 @@ export class World {
         this.scene.add(m);
       }
     }
+    this.buildingDetails = null;
     if (ob.buildings.length) {
-      const houses = buildingsMesh(ob.buildings);
+      this.buildingDetails = new BuildingDetails(this.quality);
+      const houses = buildingsMesh(ob.buildings, LOCATION.id, this.buildingDetails);
       addSnowCover(addCloudShadows(houses.material));
       houses.userData.kind = 'building';
-      this.scene.add(houses);
+      this.scene.add(houses, this.buildingDetails.mesh);
     }
     for (const f of ob.fences) {
       const o = siteFence(f);
@@ -1126,6 +1176,7 @@ export class World {
 
   /** Redraw the site's trees, buildings and fences after the obstacles were reloaded with edits. */
   rebuildSite() {
+    this.buildingDetails?.dispose();
     for (const o of this.siteObjects) {
       this.scene.remove(o);
       this.builtScenery.splice(this.builtScenery.indexOf(o), 1);
@@ -1196,9 +1247,9 @@ export class World {
       if (d > this.viewDistance) continue;
       (d <= nearR ? near : far).push(t);
     }
-    const leafMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), SNOW_LEAVES);
+    const leafMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_LEAVES);
     this.leafMat = leafMat;
-    const cardMat = this.fluffy ? addLodFade(makeFluffy(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), SNOW_LEAVES), { smooth: q.leafy.smooth, detail: q.leafy.detail, softDepth: q.leafy.softDepth }), false) : null;
+    const cardMat = this.fluffy ? addLodFade(makeFluffy(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_LEAVES), { smooth: q.leafy.smooth, detail: q.leafy.detail, softDepth: q.leafy.softDepth }), false) : null;
     this.cardMat = cardMat;
     // Bark: its colour per tree (instance colour, by species).
     const barkMat = addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD);
@@ -1206,7 +1257,7 @@ export class World {
     const broadTrunkMat = this.fluffy ? addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD), false) : barkMat;
     if (this.fluffy) closeUniforms.uCloseR.value = q.leafy.close ?? 0;
     // Conifers are open tiers of boughs: double-sided so their undersides show.
-    const needleMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), SNOW_NEEDLES);
+    const needleMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_NEEDLES);
     needleMat.defines = { CONIFER: '' };
     const conTrunk = coniferTrunk();
     // Leafy: the crowns are drawn by the level-of-detail sorters (leafy near
@@ -1217,7 +1268,7 @@ export class World {
       ? [
         // Near trunks grown as their species grows them (where it forks, its
         // main limbs): a design per trunk pick and species.
-        { trees: near, crowns: [], conifers: [], trunks: TRUNK_SEEDS.flatMap((seed) => SP.map((sp) => trunk(seed, false, WOOD[sp].trunk))),
+        { trees: near, crowns: [], conifers: [], trunks: TRUNK_SEEDS.flatMap((seed) => SP.map((sp) => trunk(seed, false, WOOD[sp].trunk, { stemOnly: true }))),
           trunkIndex: (t) => (t.pick % 3) * SP.length + Math.max(0, SP.indexOf(speciesOf(t).name)) },
         { trees: far, crowns: [], conifers: [], trunks: [simpleTrunk()] },
       ]
@@ -1386,7 +1437,7 @@ export class World {
       m.customDepthMaterial = fluffyDepthMaterial(this.quality.leafy.detail);
       pickAsBall(m);
     }
-    lod.update(this.lodAt?.x ?? 0, this.lodAt?.z ?? 0, true);
+    lod.update(this.lodAt?.x ?? 0, this.lodAt?.z ?? 0, true, this.lodAt?.y, this.lodAt?.zoom);
     if (this.seasonDay != null) lod.setSeason(this.seasonDay);
     this.#syncTwigs(lod);
     for (const m of [...lod.meshes, ...lod.shadows]) {
@@ -1426,7 +1477,7 @@ export class World {
     if (!this.woodCache.has(key)) {
       const w = WOOD[sp] ?? {};
       let geo;
-      if (kind === 'trunk') geo = trunk(seed, true, w.trunk);
+      if (kind === 'trunk') geo = trunk(seed, true, w.trunk, { stemOnly: true });
       else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER[sp], seed, { close: kind === 'coniferClose' });
       else geo = crownWood(seed, { from, wood: w.crown, bend: SPECIES[sp]?.bend, close: kind === 'close' });
       this.woodCache.set(key, geo);
@@ -1475,7 +1526,7 @@ export class World {
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
-    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), SNOW_FAR_TREES), atlas), true);
+    this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_FAR_TREES : SNOW_FAR_TREES), atlas), true);
     return this.impMat;
   }
 
@@ -1485,8 +1536,11 @@ export class World {
       this.woodland.update(camPos);
       this.meadow?.update(camPos, camera);
     }
-    this.lodAt = { x: camPos.x, z: camPos.z };
-    for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z)) this.#syncTwigs(lod);
+    // Focal length relative to a 45° vertical field of view.
+    const zoom = camera?.isPerspectiveCamera ? camera.projectionMatrix.elements[5] * Math.tan(Math.PI / 8) : 1;
+    if (!this.googleMode) this.buildingDetails?.update(camPos, zoom);
+    this.lodAt = { x: camPos.x, z: camPos.z, y: camPos.y, zoom };
+    for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z, false, camPos.y, zoom)) this.#syncTwigs(lod);
   }
 
   #props() {
@@ -1540,13 +1594,14 @@ export class World {
     });
     // Pits and club buildings in the club frame; cars and site fences in the world.
     const clubThings = ob.gazebo ? [gazebo(ob.gazebo)] : [];
-    if (ob.hut) clubThings.push(clubhouse(ob.hut));
+    if (ob.hut) clubThings.push(ob.hut.cabin ? fieldCabin(ob.hut) : clubhouse(ob.hut));
+    if (ob.pits) clubThings.push(assemblyArea(ob.pits));
     if (ob.container) clubThings.push(shippingContainer(ob.container));
     for (const o of clubThings) {
       shadowy(o);
       this.club.add(o);
     }
-    for (const o of ob.tents.map(pyramidTent)) {
+    for (const o of ob.tents.map(t => t.marquee ? fieldMarquee(t) : pyramidTent(t))) {
       shadowy(o);
       o.userData.kind = 'tent';
       this.scene.add(o);

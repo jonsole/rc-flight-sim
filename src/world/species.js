@@ -14,6 +14,7 @@
 // Horse chestnut leafs early and browns early (from August: leaf miner);
 // oak and ash leaf late, oak holds its leaves into November.
 import { Color, SRGBColorSpace } from 'three';
+import { LOCATION } from '../sim/location.js';
 
 // Colours as [hue 0-1, saturation, lightness] (sRGB). Autumn: the turning
 // colour, and the dead-leaf brown it ends as before falling.
@@ -114,7 +115,8 @@ export const CONIFER = {
 };
 /** The conifers at an English site, by how common they are. */
 const CONIFER_MIX = [['leyland', 22], ['spruce', 15], ['scotsPine', 15], ['corsicanPine', 10], ['larch', 9], ['douglasFir', 8], ['lawson', 8], ['yew', 6], ['cedar', 4], ['stonePine', 3]];
-const CONIFER_TOTAL = CONIFER_MIX.reduce((a, [, w]) => a + w, 0);
+const SITE_CONIFERS = LOCATION.layout.coniferMix ?? CONIFER_MIX; // (or the site's own wood)
+const CONIFER_TOTAL = SITE_CONIFERS.reduce((a, [, w]) => a + w, 0);
 
 /** The trees of an English wood, by how common they are. */
 const MIX = [['oak', 30], ['ash', 18], ['sycamore', 16], ['birch', 14], ['beech', 10], ['horseChestnut', 12]];
@@ -130,7 +132,7 @@ const hash = (x, z, k) => {
  * (so it stays the same tree after edits elsewhere).
  */
 export function speciesAt(x, z, conifer = false) {
-  const mix = conifer ? CONIFER_MIX : MIX;
+  const mix = conifer ? SITE_CONIFERS : MIX;
   let r = hash(x, z, 1) * (conifer ? CONIFER_TOTAL : TOTAL);
   let name = mix[0][0];
   for (const [n, w] of mix) {
