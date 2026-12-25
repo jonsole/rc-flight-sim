@@ -58,10 +58,8 @@ import { flightLineMiddle } from './edits.js';
 
 const HOME = {
   id: 'home',
-  name: 'Club field',
-  summary: 'A made-up club field in rolling country.',
-  // Not in the lists of fields while its lake is unfinished: ?field=home still opens it.
-  hidden: true,
+  name: 'Country Flying Club',
+  summary: 'A made-up club field in rolling country, with a lake.',
   layout: {
     runway: { x: 0, z: -22, length: 180, width: 18 },
     pilotPad: { x: 0, z: 0.5, length: 6, width: 4 },
@@ -156,7 +154,7 @@ const WATERBEACH = {
 
 const IMPINGTON = {
   id: 'impington',
-  name: 'Impington Village College',
+  name: 'High School Field',
   summary: 'The sports field at Impington Village College, Cambridgeshire, from Environment Agency LIDAR and OpenStreetMap. Best with the Google photorealistic scenery (Menu → View → Graphics).',
   dataUrl: () => import('../locations/impington.json?url'),
   layout: {
@@ -188,7 +186,7 @@ const IMPINGTON = {
 
 const GLOCKNERHOF = {
   id: 'glocknerhof',
-  name: 'Hotel Glocknerhof',
+  name: 'Austrian Valley Flying Club',
   summary: 'The Hotel Glocknerhof model airfield at Berg im Drautal, Carinthia (Austria): in the Drau valley under the hotel, with the mountains all round, from BEV laser-scan heights, basemap.at aerial photos and OpenStreetMap.',
   dataUrl: () => import('../locations/glocknerhof.json?url'),
   layout: {
@@ -252,7 +250,7 @@ const GLOCKNERHOF = {
 
 const REITERALM = {
   id: 'reiteralm',
-  name: 'Reiteralm · Austria',
+  name: 'Ski Resort',
   summary: 'The top of the Silver Jet gondola on the Reiteralm above Schladming: take off down the meadow below the station, facing the Dachstein, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
   dataUrl: () => import('../locations/reiteralm.json?url'),
   layout: {
@@ -283,11 +281,12 @@ const REITERALM = {
   },
 };
 
-export const LOCATIONS = [HOME, WATERBEACH, IMPINGTON, GLOCKNERHOF, REITERALM];
+/** In the order they're listed; the first is the default. */
+export const LOCATIONS = [WATERBEACH, HOME, IMPINGTON, GLOCKNERHOF, REITERALM];
 
 /**
- * The fields to offer in the lists (start screen, menu): all but the hidden
- * ones, though the field you're at is always there (opened by its URL).
+ * The fields to offer in the lists (start screen, menu): all but any marked
+ * `hidden: true`, though the field you're at is always there (opened by its URL).
  */
 export function listedLocations(current = null) {
   return LOCATIONS.filter((l) => !l.hidden || l.id === current);
