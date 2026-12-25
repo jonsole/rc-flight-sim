@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS = {
   cameraMode: 'los',
   aircraft: 'eflite-se5a-900', // see src/aircraft/index.js
   startMode: 'runway', // 'runway' | 'air' | 'saved' (your saved position: X)
-  location: 'waterbeach', // flying field, see src/sim/location.js (the Club field is hidden: ?field=home)
+  location: 'waterbeach', // flying field, see src/sim/location.js
   assist: 'as3x',      // 'off' | 'as3x' | 'safe'
   challenge: 'none',   // src/game/challenges.js MODES
   challengeLevel: 'normal', // 'easy' | 'normal' | 'hard'

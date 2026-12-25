@@ -95,12 +95,14 @@ describe('Barrack Field (Waterbeach)', () => {
 });
 
 describe('the lists of fields', () => {
-  it('leave the Club field out (unfinished), unless it is the field you are at', async () => {
-    const { listedLocations, LOCATIONS } = await import('../src/sim/location.js');
-    expect(LOCATIONS.some((l) => l.id === 'home')).toBe(true); // still there for ?field=home
-    expect(listedLocations().map((l) => l.id)).not.toContain('home');
-    expect(listedLocations()[0].id).toBe('waterbeach'); // the default
-    expect(listedLocations('home').map((l) => l.id)).toContain('home');
-    expect(listedLocations('impington').map((l) => l.id)).not.toContain('home');
+  it('offer every field by its name, Barrack Field (the default) first', async () => {
+    const { listedLocations } = await import('../src/sim/location.js');
+    expect(listedLocations().map((l) => [l.id, l.name])).toEqual([
+      ['waterbeach', 'Barrack Field'],
+      ['home', 'Country Flying Club'],
+      ['impington', 'High School Field'],
+      ['glocknerhof', 'Austrian Valley Flying Club'],
+      ['reiteralm', 'Ski Resort'],
+    ]);
   });
 });
