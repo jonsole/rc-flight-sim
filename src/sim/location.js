@@ -84,7 +84,7 @@ const HOME = {
 const WATERBEACH = {
   id: 'waterbeach',
   name: 'Barrack Field',
-  summary: 'Barrack Field at Waterbeach, Cambridgeshire: the real field, from Environment Agency LIDAR and OpenStreetMap.',
+  summary: 'A big grass field with a cricket pitch for a runway, trees and hedges all round.',
   // Its baked data: a JSON file, fetched with progress (src/ui/loading.js).
   dataUrl: () => import('../locations/waterbeach.json?url'),
   layout: {
@@ -155,7 +155,7 @@ const WATERBEACH = {
 const IMPINGTON = {
   id: 'impington',
   name: 'High School Field',
-  summary: 'The sports field at Impington Village College, Cambridgeshire, from Environment Agency LIDAR and OpenStreetMap. Best with the Google photorealistic scenery (Menu → View → Graphics).',
+  summary: 'A school sports field on the edge of a village, with houses and trees round it.',
   dataUrl: () => import('../locations/impington.json?url'),
   layout: {
     // You start in the middle of the main playing field; take off east or
@@ -187,7 +187,7 @@ const IMPINGTON = {
 const GLOCKNERHOF = {
   id: 'glocknerhof',
   name: 'Austrian Valley Flying Club',
-  summary: 'The Hotel Glocknerhof model airfield at Berg im Drautal, Carinthia (Austria): in the Drau valley under the hotel, with the mountains all round, from BEV laser-scan heights, basemap.at aerial photos and OpenStreetMap.',
+  summary: 'A mown grass runway in an Austrian valley, with a river, a railway and mountains all round.',
   dataUrl: () => import('../locations/glocknerhof.json?url'),
   layout: {
     // The 200 m mown grass runway runs along the valley floor between the
@@ -251,7 +251,7 @@ const GLOCKNERHOF = {
 const REITERALM = {
   id: 'reiteralm',
   name: 'Ski Resort',
-  summary: 'The top of the Silver Jet gondola on the Reiteralm above Schladming: take off down the meadow below the station, facing the Dachstein, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
+  summary: 'High in the Alps at the top of a gondola: take off down the meadow below the station, facing the mountains, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
   dataUrl: () => import('../locations/reiteralm.json?url'),
   layout: {
     // Down the meadow, a little east of north, between the gondola and the trees.
