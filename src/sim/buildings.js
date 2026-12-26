@@ -90,3 +90,63 @@ export function nearestWall(b, x, z) {
   }
   return best;
 }
+
+const TRUNK_CLEAR = 1.2; // m from a wall to a trunk's middle
+
+/**
+ * Surveyed trees and bushes kept out of the buildings. The laser scan finds
+ * trees by their tops, a metre or three from their trunks, and takes some
+ * tall things on roofs for trees: those deep inside a footprint (or no taller
+ * than the roof) go, those just inside or against a wall stand clear of it.
+ * Crowns no higher than a building beside them don't grow far into it.
+ * @param {{ x, z, h, y?, id?, crownW?, w? }[]} plants  (changed in place)
+ * @param {object[]} footprints  baked buildings ({ pts, h })
+ * @returns the ones that stay
+ */
+export function besideBuildings(plants, footprints) {
+  if (!footprints.length) return plants;
+  const CELL = 32;
+  const REACH = 8; // m: the widest crown that matters
+  const cells = new Map();
+  for (const { pts, h } of footprints) {
+    const xs = pts.map((p) => p[0]);
+    const zs = pts.map((p) => p[1]);
+    const b = { pts, h, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+    for (let i = Math.floor((b.x0 - REACH) / CELL); i <= Math.floor((b.x1 + REACH) / CELL); i++) {
+      for (let j = Math.floor((b.z0 - REACH) / CELL); j <= Math.floor((b.z1 + REACH) / CELL); j++) {
+        const k = `${i},${j}`;
+        if (cells.has(k)) cells.get(k).push(b);
+        else cells.set(k, [b]);
+      }
+    }
+  }
+  return plants.filter((t) => {
+    const near = cells.get(`${Math.floor(t.x / CELL)},${Math.floor(t.z / CELL)}`);
+    if (!near) return true;
+    const bush = t.w != null;
+    const { x, z } = t;
+    for (const b of near) {
+      const inside = insideFootprint(b, t.x, t.z);
+      if (bush) {
+        if (inside) return false;
+        continue;
+      }
+      const wall = nearestWall(b, t.x, t.z);
+      if (inside && (wall.d > 3 || t.h < b.h + 2)) return false;
+      if (!inside && wall.d >= TRUNK_CLEAR) continue;
+      const go = inside ? wall.d + TRUNK_CLEAR : wall.d - TRUNK_CLEAR;
+      t.x += wall.nx * go;
+      t.z += wall.nz * go;
+    }
+    if (bush) return true;
+    // (Moved into another, or a corner of the same one.)
+    if ((t.x !== x || t.z !== z) && near.some((b) => insideFootprint(b, t.x, t.z))) return false;
+    if (t.crownW) {
+      for (const b of near) {
+        if (t.h * 0.35 > b.h) continue; // (over its roof)
+        t.crownW = Math.min(t.crownW, Math.max(nearestWall(b, t.x, t.z).d + 0.8, t.crownW * 0.5));
+      }
+    }
+    return true;
+  });
+}

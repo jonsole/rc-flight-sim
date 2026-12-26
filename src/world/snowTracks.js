@@ -13,6 +13,8 @@
 // groove, shade on the other and down in it. Only where snow lies, and
 // falling snow slowly fills them in.
 //
+// The player's plane, its wreckage and the AI flyers all leave them.
+//
 // The wheels and skids leave theirs from the flight model's contacts; the
 // rest of the airframe from points on the 3D model (setModel) that dip into
 // the snow, which lies SNOW_DEPTH deep: a wing brushing the snow marks it,
@@ -69,6 +71,85 @@ const smooth = (a, b, x) => {
 /** A bank of pushed-up snow: up quickly from 0, falling away to 1. */
 const bank = (t) => (t <= 0 || t >= 1 ? 0 : 6.75 * t * (1 - t) * (1 - t));
 
+/**
+ * Points spread over an aircraft's 3D model (src/aircraft/fileModel.js: root,
+ * parts), leaving out the wheels and legs (their own tracks), the propeller
+ * and any `broken` parts (ids): what of it can touch the snow.
+ * @returns {{ p: Vector3, area: number }[]}
+ */
+export function modelPoints(model, broken = null) {
+  const samples = [];
+  if (!model?.root) return samples;
+  const skip = new Set();
+  for (const id of ['wheelL', 'wheelR', 'prop']) {
+    for (const n of model.parts?.[id] ?? []) n.traverse((o) => skip.add(o));
+  }
+  for (const id of broken ?? []) {
+    for (const n of model.parts?.[id] ?? []) n.traverse((o) => skip.add(o));
+  }
+  const root = model.root;
+  root.updateMatrixWorld(true);
+  _inv.copy(root.matrixWorld).invert();
+  const meshes = [];
+  root.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || o.userData.broken || !o.geometry?.attributes.position) return;
+    if (o.material?.transparent && o.material.opacity < 0.5) return; // (prop discs, glows)
+    meshes.push(o);
+  });
+  // Spread evenly over the surface (by area, not by vertices: a wing is
+  // a few big triangles, a wheel hub hundreds of small ones), each point
+  // standing for an equal share of it (area, m²: the flight model's drag
+  // in snow, src/sim/aircraft.js setSnowPoints).
+  const tris = [];
+  let total = 0;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  for (const o of meshes) {
+    const pos = o.geometry.attributes.position;
+    const idx = o.geometry.index;
+    _m.multiplyMatrices(_inv, o.matrixWorld);
+    const n = idx ? idx.count : pos.count;
+    for (let i = 0; i + 2 < n; i += 3) {
+      const at = (k) => (idx ? idx.getX(i + k) : i + k);
+      a.fromBufferAttribute(pos, at(0)).applyMatrix4(_m);
+      b.fromBufferAttribute(pos, at(1)).applyMatrix4(_m);
+      c.fromBufferAttribute(pos, at(2)).applyMatrix4(_m);
+      const area = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+      if (!(area > 0)) continue;
+      total += area;
+      tris.push({ a: a.clone(), b: b.clone(), c: c.clone(), upto: total });
+    }
+  }
+  if (!tris.length) return samples;
+  let seed = 12345; // (the same points every time)
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const share = total / MODEL_POINTS;
+  for (let i = 0; i < MODEL_POINTS; i++) {
+    const target = ((i + rnd()) / MODEL_POINTS) * total;
+    let lo = 0;
+    let hi = tris.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tris[mid].upto < target) lo = mid + 1;
+      else hi = mid;
+    }
+    const t = tris[lo];
+    let u = rnd();
+    let v = rnd();
+    if (u + v > 1) {
+      u = 1 - u;
+      v = 1 - v;
+    }
+    const p = t.a.clone().addScaledVector(t.b.clone().sub(t.a), u).addScaledVector(t.c.clone().sub(t.a), v);
+    samples.push({ p, area: share });
+  }
+  return samples;
+}
+
 export class SnowTracks {
   /**
    * @param {{ texel?: number, tiles?: number }} [opts]  metres a texel, and how many tiles to keep
@@ -100,7 +181,9 @@ export class SnowTracks {
     this.firm = 1; // how deep things sink in (less on a groomed strip)
     this.dt = 1 / 60;
     this.fallen = { value: 0 }; // snow fallen so far (for filling in)
-    this.state = new Map(); // per thing pressing: where it last pressed
+    this.state = new WeakMap(); // per thing pressing: where it last pressed
+    this.reach = new WeakMap(); // per aircraft's points: how far out they go, and whether any are down
+    this.mine = true; // (marks being made are the player's own, not another's)
     this.samples = []; // points on the 3D model (its own frame): { p }
     this.pressed = []; // where the contacts pressed this frame (x, z)
     this.seed = 4711;
@@ -158,7 +241,7 @@ export class SnowTracks {
   /** Remove every mark (the snow changed). */
   clear() {
     for (const t of [...this.tiles.values()]) this.#drop(t);
-    this.state.clear();
+    this.state = new WeakMap();
     this.mesh.visible = false;
   }
 
@@ -194,7 +277,7 @@ export class SnowTracks {
     depth *= this.firm;
     const s = this.state.get(key);
     const d = s ? Math.hypot(x - s.x, z - s.z) : 0;
-    if (!s || d > 5) {
+    if (!s || d > Math.max(0.5, 60 * this.dt)) {
       // Touching down (or moved a long way at once: reset, carried): start here.
       this.state.set(key, { x, z, half, depth });
       this.#groove(x, z, x, z, half, half, depth, depth, push, soft);
@@ -216,79 +299,10 @@ export class SnowTracks {
     s.depth = depth;
   }
 
-  /**
-   * The aircraft's 3D model (src/aircraft/fileModel.js: root, parts): points
-   * spread over its surface, leaving out the wheels and legs (their own
-   * tracks) and the propeller. Again after parts break off (they're gone).
-   */
+  /** The 3D model of the player's aircraft. Again after parts break off (they're gone). */
   setModel(model) {
     for (const s of this.samples) this.lift(s);
-    this.samples = [];
-    if (!model?.root) return;
-    const skip = new Set();
-    for (const id of ['wheelL', 'wheelR', 'prop']) {
-      for (const n of model.parts?.[id] ?? []) n.traverse((o) => skip.add(o));
-    }
-    const root = model.root;
-    root.updateMatrixWorld(true);
-    _inv.copy(root.matrixWorld).invert();
-    const meshes = [];
-    root.traverse((o) => {
-      if (!o.isMesh || skip.has(o) || o.userData.broken || !o.geometry?.attributes.position) return;
-      if (o.material?.transparent && o.material.opacity < 0.5) return; // (prop discs, glows)
-      meshes.push(o);
-    });
-    // Spread evenly over the surface (by area, not by vertices: a wing is
-    // a few big triangles, a wheel hub hundreds of small ones), each point
-    // standing for an equal share of it (area, m²: the flight model's drag
-    // in snow, src/sim/aircraft.js setSnowPoints).
-    const tris = [];
-    let total = 0;
-    const a = new Vector3();
-    const b = new Vector3();
-    const c = new Vector3();
-    for (const o of meshes) {
-      const pos = o.geometry.attributes.position;
-      const idx = o.geometry.index;
-      _m.multiplyMatrices(_inv, o.matrixWorld);
-      const n = idx ? idx.count : pos.count;
-      for (let i = 0; i + 2 < n; i += 3) {
-        const at = (k) => (idx ? idx.getX(i + k) : i + k);
-        a.fromBufferAttribute(pos, at(0)).applyMatrix4(_m);
-        b.fromBufferAttribute(pos, at(1)).applyMatrix4(_m);
-        c.fromBufferAttribute(pos, at(2)).applyMatrix4(_m);
-        const area = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
-        if (!(area > 0)) continue;
-        total += area;
-        tris.push({ a: a.clone(), b: b.clone(), c: c.clone(), upto: total });
-      }
-    }
-    if (!tris.length) return;
-    let seed = 12345; // (the same points every time)
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const share = total / MODEL_POINTS;
-    for (let i = 0; i < MODEL_POINTS; i++) {
-      const target = ((i + rnd()) / MODEL_POINTS) * total;
-      let lo = 0;
-      let hi = tris.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (tris[mid].upto < target) lo = mid + 1;
-        else hi = mid;
-      }
-      const t = tris[lo];
-      let u = rnd();
-      let v = rnd();
-      if (u + v > 1) {
-        u = 1 - u;
-        v = 1 - v;
-      }
-      const p = t.a.clone().addScaledVector(t.b.clone().sub(t.a), u).addScaledVector(t.c.clone().sub(t.a), v);
-      this.samples.push({ p, area: share });
-    }
+    this.samples = modelPoints(model);
   }
 
   /** It's left the snow (its next touch starts a new groove). */
@@ -376,6 +390,7 @@ export class SnowTracks {
             const g = Math.min(255, Math.round(out.pile * 255));
             if (r <= 0 && g <= 0) continue;
             tile ??= this.#add(ix, iz);
+            tile.mine ||= this.mine;
             const o = (tile.layer * TILE * TILE + j * TILE + i) * 2;
             // (Already deeper, and higher: most of a slide's points follow others.)
             if (tile.touched === this.clock && r <= data[o] && g <= data[o + 1]) continue;
@@ -408,15 +423,24 @@ export class SnowTracks {
     at.needsUpdate = true;
   }
 
-  /** A new tile, in place of the longest untouched if there's no room. */
+  /**
+   * A new tile, in place of the longest untouched if there's no room: one
+   * only others have marked, unless the player's own take up over half.
+   */
   #add(ix, iz) {
     if (!this.free.length) {
       let old = null;
-      for (const t of this.tiles.values()) if (!old || t.touched < old.touched) old = t;
-      this.#drop(old);
+      let other = null;
+      let mine = 0;
+      for (const t of this.tiles.values()) {
+        if (!old || t.touched < old.touched) old = t;
+        if (t.mine) mine++;
+        else if (!other || t.touched < other.touched) other = t;
+      }
+      this.#drop(mine <= this.max / 2 && other ? other : old);
     }
     const layer = this.free.pop();
-    const tile = { key: `${ix},${iz}`, ix, iz, layer, made: 0, touched: this.clock };
+    const tile = { key: `${ix},${iz}`, ix, iz, layer, made: 0, touched: this.clock, mine: false };
     this.data.fill(0, layer * TILE * TILE * 2, (layer + 1) * TILE * TILE * 2);
     this.#made(tile);
     this.dirty.add(tile);
@@ -510,8 +534,9 @@ export class SnowTracks {
    * @param {{ cover: number, falling: number }} snow
    * @param {object[]} [debris]  pieces broken off (src/view/debris.js items: touch, thud)
    * @param {number} [firm]  how deep things sink in (1; less where it's groomed)
+   * @param {{ aircraft: object, samples: object[], firm: number }[]} [others]  AI flyers (samples: modelPoints)
    */
-  update(aircraft, dt, snow, debris = [], firm = 1) {
+  update(aircraft, dt, snow, debris = [], firm = 1, others = []) {
     this.cover = snow.cover;
     this.firm = firm;
     this.dt = Math.max(dt, 1e-3);
@@ -522,52 +547,7 @@ export class SnowTracks {
       if (this.used) this.clear();
       return;
     }
-    if (aircraft) {
-      _q.copy(aircraft.orientation);
-      const weight = (aircraft.mass || 1) * 9.81;
-      const model = this.samples.length > 0;
-      this.pressed.length = 0;
-      for (const c of aircraft.contacts) {
-        // (With the 3D model, the airframe's own points leave its marks.)
-        if (c.type === 'prop' || (model && c.type === 'hard') || !c.onGround || aircraft.held) {
-          this.lift(c);
-          continue;
-        }
-        _p.copy(c.pos).applyQuaternion(_q).add(aircraft.position);
-        let half = (c.trackWidth ?? WIDTH[c.type] ?? 0.04) / 2;
-        const press = c.load / weight;
-        const s = this.state.get(c);
-        // Touching down hard: a dent first.
-        if (!s && press > DENT_LOAD) this.dent(_p.x, _p.z, half * 2.2, 1);
-        // Sliding sideways a wheel scrapes its whole print's length.
-        if (s && c.type === 'wheel') {
-          const dx = _p.x - s.x;
-          const dz = _p.z - s.z;
-          const d = Math.hypot(dx, dz);
-          _f.set(1, 0, 0).applyQuaternion(_q).setY(0).normalize();
-          if (d > this.texel * 0.6) half += Math.max(0, FOOT - half) * Math.min(1, Math.abs(dx * _f.z - dz * _f.x) / d);
-        }
-        // Deeper the harder it's pressed (its share of the weight, or more).
-        this.press(c, _p.x, _p.z, half, Math.min(1, Math.max(0.35, 0.35 + press * 0.9)));
-        this.pressed.push(_p.x, _p.z, half);
-      }
-      // The rest of the airframe: any point down in the snow.
-      const deep = snowDepth(snow.cover);
-      for (const s of this.samples) {
-        if (aircraft.held) {
-          this.lift(s);
-          continue;
-        }
-        _p.copy(s.p).applyQuaternion(_q).add(aircraft.position);
-        const under = heightAt(_p.x, _p.z) + deep - _p.y;
-        if (under <= 0 || this.#nearPressed(_p.x, _p.z)) {
-          this.lift(s);
-          continue;
-        }
-        const into = Math.min(1, under / deep);
-        this.press(s, _p.x, _p.z, MODEL_HALF, 0.35 + 0.65 * Math.sqrt(into), 0.3 + 0.6 * into, true);
-      }
-    }
+    if (aircraft) this.#plane(aircraft, this.samples);
     // Wreckage: a groove where each piece slides or rolls, a dent where it lands hard.
     for (const it of debris) {
       if (it.thud) {
@@ -577,7 +557,67 @@ export class SnowTracks {
       if (it.touch) this.press(it, it.touch.x, it.touch.z, it.markHalf, 0.7);
       else this.lift(it);
     }
+    this.mine = false;
+    for (const o of others) {
+      this.firm = o.firm;
+      this.#plane(o.aircraft, o.samples);
+    }
+    this.mine = true;
     this.#send();
+  }
+
+  /** What an aircraft presses into the snow: its wheels and skids, then the rest of it. */
+  #plane(aircraft, samples) {
+    _q.copy(aircraft.orientation);
+    const weight = (aircraft.mass || 1) * 9.81;
+    const model = samples.length > 0;
+    this.pressed.length = 0;
+    for (const c of aircraft.contacts) {
+      // (With the 3D model, the airframe's own points leave its marks.)
+      if (c.type === 'prop' || (model && c.type === 'hard') || !c.onGround || aircraft.held) {
+        this.lift(c);
+        continue;
+      }
+      _p.copy(c.pos).applyQuaternion(_q).add(aircraft.position);
+      let half = (c.trackWidth ?? WIDTH[c.type] ?? 0.04) / 2;
+      const press = c.load / weight;
+      const s = this.state.get(c);
+      // Touching down hard: a dent first.
+      if (!s && press > DENT_LOAD) this.dent(_p.x, _p.z, half * 2.2, 1);
+      // Sliding sideways a wheel scrapes its whole print's length.
+      if (s && c.type === 'wheel') {
+        const dx = _p.x - s.x;
+        const dz = _p.z - s.z;
+        const d = Math.hypot(dx, dz);
+        _f.set(1, 0, 0).applyQuaternion(_q).setY(0).normalize();
+        if (d > this.texel * 0.6) half += Math.max(0, FOOT - half) * Math.min(1, Math.abs(dx * _f.z - dz * _f.x) / d);
+      }
+      // Deeper the harder it's pressed (its share of the weight, or more).
+      this.press(c, _p.x, _p.z, half, Math.min(1, Math.max(0.35, 0.35 + press * 0.9)));
+      this.pressed.push(_p.x, _p.z, half);
+    }
+    // The rest of the airframe: any point down in the snow.
+    const deep = snowDepth(this.cover);
+    let far = this.reach.get(samples);
+    if (!far) this.reach.set(samples, (far = { radius: samples.reduce((m, s) => Math.max(m, s.p.length()), 0), low: false }));
+    // (Flying: none of them near it.)
+    const low = aircraft.position.y - heightAt(aircraft.position.x, aircraft.position.z) < far.radius + deep + 0.5;
+    if (!low && !far.low) return;
+    far.low = low;
+    for (const s of samples) {
+      if (aircraft.held) {
+        this.lift(s);
+        continue;
+      }
+      _p.copy(s.p).applyQuaternion(_q).add(aircraft.position);
+      const under = heightAt(_p.x, _p.z) + deep - _p.y;
+      if (under <= 0 || this.#nearPressed(_p.x, _p.z)) {
+        this.lift(s);
+        continue;
+      }
+      const into = Math.min(1, under / deep);
+      this.press(s, _p.x, _p.z, MODEL_HALF, 0.35 + 0.65 * Math.sqrt(into), 0.3 + 0.6 * into, true);
+    }
   }
 
   /** Within a contact's own track this frame (no second groove over it). */

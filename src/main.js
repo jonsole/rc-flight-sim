@@ -16,7 +16,7 @@ import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
 import { SmokeTrail } from './view/smoke.js';
 import { Debris } from './view/debris.js';
 import { wingFlex } from './view/wingFlex.js';
-import { SnowTracks, snowDepth } from './world/snowTracks.js';
+import { modelPoints, SnowTracks, snowDepth } from './world/snowTracks.js';
 import { canFullscreen, enterFullscreen, toggleFullscreen, isIPhone } from './ui/fullscreen.js';
 import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
@@ -211,11 +211,27 @@ const smoke = new SmokeTrail();
 const smokeLight = world.sun.color.clone();
 world.scene.add(smoke.mesh);
 // Tracks in lying snow from the wheels, skids and airframe.
-const snowTracks = new SnowTracks(quality.snowMarks);
+const { texel: markTexel, tiles: markTiles } = quality.snowMarks;
+const gl2 = renderer.getContext();
+const snowTracks = new SnowTracks({ texel: markTexel, tiles: Math.min(markTiles, gl2.getParameter(gl2.MAX_ARRAY_TEXTURE_LAYERS) || 256) });
 world.scene.add(snowTracks.mesh);
 
 /** Over a groomed strip: firm snow, with only a little loose on top. */
-const onPiste = () => !!LOCATION.data?.ski && bareSurfaceAt(aircraft.position.x, aircraft.position.z) === SURFACES.piste;
+const onPiste = (ac = aircraft) => !!LOCATION.data?.ski && bareSurfaceAt(ac.position.x, ac.position.z) === SURFACES.piste;
+
+/** The AI flyers, for the marks they leave in the snow: each with the points on its 3D model as drawn. */
+function aiInSnow() {
+  if (!(world.snow.cover > 0.01)) return [];
+  return ai.pilots.map(({ id, pilot: { ac } }) => {
+    const view = peers.views.get(id);
+    const broken = [...ac.broken].join();
+    if (view && (!view.snowPoints || view.snowBroken !== broken)) {
+      view.snowPoints = modelPoints(view.model, ac.broken);
+      view.snowBroken = broken;
+    }
+    return { aircraft: ac, samples: view?.snowPoints ?? [], firm: onPiste(ac) ? 0.45 : 1 };
+  });
+}
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
@@ -1116,7 +1132,7 @@ function frame(now) {
     }
     debris.update(dt);
     ai.update(dt);
-    snowTracks.update(aircraft, dt, world.snow, debris.items, onPiste() ? 0.45 : 1);
+    snowTracks.update(aircraft, dt, world.snow, debris.items, onPiste() ? 0.45 : 1, aiInSnow());
     const soaring = wind.thermalStrength > 0 || wind.slopeLift;
     osd.update(dt, aircraft, soaring ? wind.at(aircraft.position, aircraft.time, windTmp).y : null);
   }
@@ -1300,6 +1316,7 @@ window.sim = {
   },
   world,
   snowTracks,
+  aiInSnow,
   smoke,
   renderer,
   rig,
