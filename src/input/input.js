@@ -17,7 +17,7 @@ const DEFAULT_CONFIG = {
     throttle: { index: 2, invert: false, min: -1, max: 1, center: 0 },
     yaw: { index: 3, invert: false, min: -1, max: 1, center: 0 },
   },
-  buttons: { reset: null, camera: null, assist: null, smoke: null },
+  buttons: { reset: null, camera: null, assist: null, smoke: null, flaps: null },
   expo: { roll: 0.35, pitch: 0.3, yaw: 0.2 },
   rates: { roll: 1.0, pitch: 1.0, yaw: 1.0 },
   version: 2,
@@ -153,6 +153,7 @@ export class Input {
           if (i === cfg.buttons.camera) this.onAction('KeyC');
           if (i === cfg.buttons.smoke) this.onAction('KeyB');
           if (i === cfg.buttons.assist) this.onAction('KeyG');
+          if (i === cfg.buttons.flaps) this.onAction('KeyQ');
         }
         this._prevButtons[i] = b.pressed;
       });

@@ -143,10 +143,12 @@ export class Aircraft {
     this.controls = { roll: 0, pitch: 0, yaw: 0, throttle: 0 };
     /** Control positions actually sent to the servos (after flight assist). */
     this.command = { roll: 0, pitch: 0, yaw: 0 };
-    this.servo = { roll: 0, pitch: 0, yaw: 0 };
+    this.servo = { roll: 0, pitch: 0, yaw: 0, flap: 0 };
+    /** Flap switch, 0 (up) .. 1 (full), on a model with def.flaps. */
+    this.flaps = 0;
     const spec = servoSpec(def);
     this.servoRate = 4000 / spec.ms; // ±15° horn motion, time specified per 60°
-    this.servoLoad = { roll: 0, pitch: 0, yaw: 0 };
+    this.servoLoad = { roll: 0, pitch: 0, yaw: 0, flap: 0 };
     this.links = linkServos(this.surfaces, spec);
     /** 'off' | 'as3x' (rate damping) | 'safe' (self-levelling with angle limits) */
     this.assistMode = def.assist ? 'as3x' : 'off';
@@ -185,6 +187,13 @@ export class Aircraft {
     this.wingStall = 0; // area-weighted stall fraction of the wing, 0..1
     this.onGround = false;
     this.lastForces = { aero: new Vector3(), moment: new Vector3() };
+  }
+
+  /** The flap switch's next position: up, half, full, then up again. */
+  cycleFlaps() {
+    const steps = this.def.flaps?.steps;
+    if (!steps) return;
+    this.flaps = steps[(steps.indexOf(this.flaps) + 1) % steps.length];
   }
 
   /** Place the aircraft at rest on the ground in its three-point attitude. */
@@ -269,6 +278,9 @@ export class Aircraft {
     this.impacts.length = 0;
     this._impactAt = {};
     for (const axis of AXES) this.servo[axis] = this.servoLoad[axis] = 0;
+    // The flaps stay where the switch is.
+    this.servo.flap = this.def.flaps ? this.flaps : 0;
+    this.servoLoad.flap = 0;
     this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
     this.battery.restFrac = 1;
@@ -504,6 +516,8 @@ export class Aircraft {
         defl *= ratio;
       }
       s.deflection = defl;
+      // A plain flap turns the air less and less for each extra degree.
+      if (s.flap) dAlpha *= 1 - 0.5 * Math.min(1, Math.abs(defl));
       if (speed2 < 1e-6) {
         s.sep = null;
         s.stalled = s.buffet = s.reynolds = 0;
@@ -515,7 +529,10 @@ export class Aircraft {
       if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
       alpha += dAlpha;
       const speed = Math.sqrt(speed2);
-      const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
+      // Flaps raise the most lift a wing can make, but by less than they add
+      // below the stall: it stalls at a lower angle, with more lift.
+      const flapLift = s.flap ? 0.7 * dAlpha : 0;
+      const shift = s.wing ? wingFlow(s, alpha - flapLift, speed, dt) + flapLift : 0;
       const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
       s.alpha = alpha;
       s.buffet = s.wing ? buffet(s, this.time, this.wingSpan) : 0;
@@ -528,6 +545,7 @@ export class Aircraft {
       // (less down-going travel: less adverse yaw).
       const ad = s.aileronDrag ?? AILERON_DRAG;
       let cd = co.cd + (aileron ? (defl > 0 ? ad[0] : ad[1]) : 0.04) * defl * defl;
+      if (s.flap) cd += 0.16 * Math.sin(defl) ** 2; // (plain flap, a fifth of the chord)
       if (s.wing && s.ge < 0.999) {
         const ar = s.foil.ar;
         cl *= liftSlope(ar / s.ge) / liftSlope(ar);
@@ -554,6 +572,8 @@ export class Aircraft {
       if (s.chordLen) {
         _cp.copy(s.pos).addScaledVector(s.chord, -0.25 * s.chordLen * co.stalled);
         _m.add(_r.crossVectors(_cp, _tmp));
+        // The camber a flap adds carries its lift further aft: nose down.
+        if (s.flap) _m.z -= 0.2 * s.foil.cla * dAlpha * (1 - co.stalled) * qa * s.chordLen;
       } else {
         _m.add(_r.crossVectors(s.pos, _tmp));
       }
@@ -667,6 +687,7 @@ export class Aircraft {
         out.pitch += this.def.powerPitchMix * (c.throttle - cruise) / (1 - cruise);
       }
     }
+    if (this.def.flaps?.elevator) out.pitch -= this.def.flaps.elevator * this.servo.flap;
     out.yaw = c.yaw + (trim.yaw || 0);
     if (!a || this.assistMode === 'off' || this.crashed) return out;
     // Surface authority grows with V², so gains fall with 1/V².

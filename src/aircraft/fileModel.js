@@ -6,6 +6,7 @@
 //                  control surfaces: the origin on the hinge line and the
 //                  local X axis along it (either way: the game works out
 //                  which way is trailing edge down)
+//   flap_R, flap_L     flaps, hinged the same way
 //   wheel_R, wheel_L   roll about their local X axis on the ground
 //   tailwheel          steers with the rudder about its local X axis
 //   prop               an empty on the prop shaft: the propeller as set in the
@@ -48,7 +49,7 @@ function addReflections(m) {
   m.needsUpdate = true;
 }
 
-const CONTROLS = ['aileron_R', 'aileron_L', 'elevon_R', 'elevon_L', 'elevator', 'rudder'];
+const CONTROLS = ['aileron_R', 'aileron_L', 'flap_R', 'flap_L', 'elevon_R', 'elevon_L', 'elevator', 'rudder'];
 const PARTS = { wing_R: 'wingR', wing_L: 'wingL', tail: 'tail', gear_R: 'wheelR', gear_L: 'wheelL', canopy: 'canopy', prop: 'prop' };
 
 /** Does a node's name stand for `key`? "aileron_R", "aileron_R.001", "aileron_R001" and "aileron_R_1" all do. */
@@ -109,7 +110,8 @@ function surfaceFor(surfaces, kind) {
   if (kind === 'rudder') return surfaces.find((s) => has(s, 'yaw'));
   if (kind === 'elevator') return surfaces.find((s) => has(s, 'pitch') && !has(s, 'roll') && z(s) >= 0) || surfaces.find((s) => has(s, 'pitch') && !has(s, 'roll'));
   const right = kind.endsWith('_R');
-  return surfaces.find((s) => has(s, 'roll') && (right ? z(s) > 0 : z(s) < 0));
+  const input = kind.startsWith('flap') ? 'flap' : 'roll';
+  return surfaces.find((s) => has(s, input) && (right ? z(s) > 0 : z(s) < 0));
 }
 
 const isBroken = (o) => {
@@ -240,7 +242,7 @@ export function createFileModel(scene, { propFrom = null } = {}) {
       for (const c of controls) {
         const s = surfaceFor(surfaces, c.kind);
         let d = s ? s.deflection : 0;
-        if (!s && c.kind.endsWith('_L')) d = -(surfaceFor(surfaces, c.kind.replace('_L', '_R'))?.deflection || 0);
+        if (!s && c.kind.endsWith('_L') && !c.kind.startsWith('flap')) d = -(surfaceFor(surfaces, c.kind.replace('_L', '_R'))?.deflection || 0);
         _q.setFromAxisAngle(_v.set(1, 0, 0), c.sign * d);
         c.node.quaternion.copy(c.base).multiply(_q);
       }

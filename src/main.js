@@ -263,7 +263,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'flaps', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
@@ -327,6 +327,11 @@ const fpvVideo = new FpvVideo();
 const bodyUp = new Vector3();
 
 let paused = false;
+/** For the screen: 'FLAPS HALF' and so on, or '' with none (or up). */
+function flapLabel(ac) {
+  if (!ac.def.flaps || (!ac.flaps && ac.servo.flap < 0.02)) return '';
+  return ac.flaps ? `FLAPS ${ac.flaps < 1 ? 'HALF' : 'FULL'}` : 'FLAPS UP';
+}
 let assistFlash = 0; // seconds to show the assist-mode banner
 let touchSeen = false; // a real finger touched the screen (auto-enables the sticks)
 
@@ -856,6 +861,9 @@ input.onAction = (code) => {
       if (panel.visible) panel.render();
       break;
     }
+    case 'KeyQ':
+      aircraft.cycleFlaps();
+      break;
     case 'KeyP':
       paused = !paused;
       break;
@@ -1032,6 +1040,7 @@ function frame(now) {
 
   const ctl = input.update(dt);
   touch.setKeepAwake(aircraft.crashed || aircraft.inFoliage);
+  touch.setFlaps(!!aircraft.def.flaps);
   touch.setSticks(!input.gamepadName); // a plugged-in transmitter replaces the thumb sticks
   panel.tick();
 
@@ -1211,6 +1220,7 @@ function frame(now) {
     cameraLabel: CAMERA_LABELS[rig.mode],
     assist: { off: 'MANUAL', as3x: 'AS3X', safe: 'SAFE' }[settings.assist],
     challenge: challenges.active,
+    flaps: flapLabel(aircraft),
     assistFlash: (assistFlash = Math.max(0, assistFlash - dt)) > 0,
     vfov: rig.camera.fov,
     tilt: (settings.fpvTilt * Math.PI) / 180,

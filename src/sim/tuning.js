@@ -272,6 +272,8 @@ export const TUNABLES = [
     note: (d) => `Above ${Math.round((d.cruiseThrottle ?? 0.5) * 100)}% throttle, gradually add elevator up to this amount at full power. Negative values reduce pull-up. Inactive in SAFE.` },
   { group: 'Controls', key: 'rudder', label: 'Rudder throw', unit: '°', min: 0, max: 45, step: 0.5,
     get: (d) => degOrNull(throwOf(d, 'yaw')), set: (d, v) => scaleThrow(d, 'yaw', v) },
+  { group: 'Controls', key: 'flap', label: 'Full flap', unit: '°', min: 0, max: 60, step: 1,
+    get: (d) => degOrNull(throwOf(d, 'flap')), set: (d, v) => scaleThrow(d, 'flap', v) },
   { group: 'Stability', key: 'dihedral', label: 'Effective dihedral', unit: '°', min: -5, max: 15, step: 0.5,
     get: (d) => dihedralOf(d), set: (d, v) => setDihedral(d, v) },
 ];

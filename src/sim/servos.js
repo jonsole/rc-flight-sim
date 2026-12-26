@@ -13,7 +13,9 @@ export function linkServos(surfaces, spec) {
   for (const s of surfaces) {
     if (!s.controls.length) continue;
     const roll = s.controls.some(c => c.input === 'roll');
-    const key = roll ? Math.sign(s.pos.z) : s.controls[0].input;
+    // (Flaps too have a servo each side.)
+    const flap = s.controls[0].input === 'flap';
+    const key = roll ? Math.sign(s.pos.z) : flap ? `flap${Math.sign(s.pos.z)}` : s.controls[0].input;
     if (!groups.has(key)) groups.set(key, { area: 0, panels: [], link: { resistance: 0, axes: s.controls.map(c => c.input) } });
     const group = groups.get(key);
     group.panels.push(s);
@@ -25,7 +27,8 @@ export function linkServos(surfaces, spec) {
       // Hinge moment ≈ q S_control c_control C_hδ δ. Estimate control
       // chord fraction from the flap effectiveness already in each model.
       const chord = s.chordLen ?? Math.sqrt(group.area / s.foil.ar);
-      const fraction = Math.min(.55, .65 * Math.max(...s.controls.map(c => c.tau)));
+      // (s.hingeChord: measured, where a model gives it.)
+      const fraction = s.hingeChord ?? Math.min(.55, .65 * Math.max(...s.controls.map(c => c.tau)));
       s.hingeFactor = 1.15 * s.area * chord * fraction ** 2 / (spec.torque * .0980665);
     }
   }
@@ -49,6 +52,12 @@ export function moveServos(ac, command, dt) {
     const travel = ac.servoRate * dt * Math.max(.15, 1 - drag);
     servo[axis] += Math.max(-travel, Math.min(travel, target - servo[axis]));
     servoLoad[axis] = 0;
+  }
+  // Flaps creep to where the switch is set.
+  if (ac.def.flaps) {
+    const step = dt / ac.def.flaps.time;
+    servo.flap += Math.max(-step, Math.min(step, ac.flaps - servo.flap));
+    servoLoad.flap = 0;
   }
 }
 

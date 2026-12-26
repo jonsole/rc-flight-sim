@@ -712,9 +712,10 @@ export class Panel {
       btnRow('reset', 'Reset aircraft'),
       btnRow('camera', 'Change camera'),
       btnRow('assist', 'Flight assist (cycle)'),
+      btnRow('flaps', 'Flaps (cycle)'),
       btnRow('smoke', 'Toggle smoke')),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · Q: flaps (Super Cub) · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

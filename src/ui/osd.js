@@ -30,7 +30,7 @@ export function controlFlowText(ac) {
     if (link.axes.includes('roll')) {
       wing = link.axes.includes('pitch') ? 'EVN' : 'AIL';
       pair[panels[0].pos.z > 0 ? 1 : 0] = speed;
-    } else labels.push((link.axes[0] === 'pitch' ? 'EL ' : 'RU ') + speed);
+    } else if (link.axes[0] !== 'flap' || panels[0].pos.z > 0) labels.push(({ pitch: 'EL ', flap: 'FL ' }[link.axes[0]] ?? 'RU ') + speed);
   }
   if (wing) labels.unshift(wing + ' ' + pair.join('/'));
   const load = Math.max(ac.servoLoad.roll, ac.servoLoad.pitch, ac.servoLoad.yaw);
@@ -278,7 +278,7 @@ export class OSD {
     this.#text(`THR ${Math.round(ac.controls.throttle * 100)}%`, pad, thrY, 'left', info.touch ? fs * 0.85 : fs);
     const hdg = ((90 + (att.heading * 180) / Math.PI) % 360 + 360) % 360; // compass, north = -z
     this.#text(`${String(Math.round(hdg) % 360).padStart(3, '0')}°`, w / 2, top, 'center', fs);
-    this.#text(info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
+    this.#text(info.flaps ? `${info.assist}  ${info.flaps}` : info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
     if (info.assistFlash) this.#text(`ASSIST: ${info.assist}`, w / 2, h / 2 + 70 * s, 'center', fs * 1.2);
     ctx.globalAlpha = 1;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -314,7 +314,7 @@ export class OSD {
       `SPD ${Math.round(ac.airspeed * 3.6)} km/h` + (this.air == null ? '' : `   AIR ${signed(this.air)} m/s`),
       `ALT ${ac.position.y.toFixed(1)} m` + (this.air == null ? '' : `   V/S ${signed(this.climb)} m/s`),
       `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
-      `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
+      `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}${info.flaps ? `   ${info.flaps}` : ''}   ${info.cameraLabel}`,
     ];
     if (info.wind) {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);
