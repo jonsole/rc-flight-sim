@@ -36,7 +36,7 @@ describe('snow', () => {
   });
 });
 
-describe('tracks in the snow', async () => {
+describe('marks in the snow', async () => {
   const { SnowTracks } = await import('../src/world/snowTracks.js');
   const { Vector3, Quaternion } = await import('three');
   const plane = () => ({
@@ -59,8 +59,13 @@ describe('tracks in the snow', async () => {
   it('a wheel rolling over lying snow leaves a track (a prop strike does not)', () => {
     const t = new SnowTracks();
     roll(t, plane(), { cover: 1, falling: 0 }, 3);
-    expect(t.used).toBeGreaterThan(20); // ~every 6 cm over 3 m, wheel only
-    expect(t.used).toBeLessThan(60);
+    // Pressed in all along it, a bank of snow each side, clean beyond.
+    for (const x of [0.2, 1.1, 2.9]) {
+      expect(t.at(x, 0.1).deep).toBeGreaterThan(0.4);
+      expect(Math.max(t.at(x, 0.14).pile, t.at(x, 0.15).pile)).toBeGreaterThan(0.2);
+      expect(t.at(x, 0.1 + 0.6)).toEqual({ deep: 0, pile: 0 });
+    }
+    expect(t.at(1.3, 0).deep).toBe(0); // (the prop's own line)
     expect(t.mesh.visible).toBe(true);
   });
 
@@ -78,18 +83,74 @@ describe('tracks in the snow', async () => {
     expect(t.used).toBe(0);
   });
 
-  it('a belly leaves a track as wide as the fuselage; a hard touchdown a dent', () => {
+  it('a belly leaves a trough as wide as the fuselage; a hard touchdown a dent', () => {
     const t = new SnowTracks();
     const a = plane();
     a.contacts = [{ type: 'skid', trackWidth: 0.07, pos: new Vector3(0, -0.1, 0), onGround: true, load: 40 }];
-    roll(t, a, { cover: 1, falling: 0 }, 1);
-    // First piece: the dent (touching down at 4x the weight), then the groove.
-    const P = t.pos.array;
-    const width = Math.hypot(P[12 + 0] - P[12 + 3], P[12 + 2] - P[12 + 5]);
-    expect(width).toBeCloseTo(0.07, 3);
-    const T = t.track.array;
-    expect(T[1]).toBe(-1); // the dent's 'along' (a track's is 0)
-    expect(T[16 + 1]).toBe(0);
+    roll(t, a, { cover: 1, falling: 0 }, 2);
+    const width = (x) => {
+      let n = 0;
+      for (let z = -0.3; z < 0.3; z += 0.0025) if (t.at(x, z).deep > 0.4) n++;
+      return n * 0.0025;
+    };
+    expect(width(1.5)).toBeGreaterThan(0.055);
+    expect(width(1.5)).toBeLessThan(0.09);
+    // (Where it came down, at 4x its weight: wider.)
+    expect(width(0.1)).toBeGreaterThan(0.11);
+  });
+
+  it('marks that cross make one surface, across the edges of its tiles', () => {
+    const t = new SnowTracks();
+    t.update(null, 1 / 60, { cover: 1, falling: 0 });
+    // Many lines side by side: one trough, no ridges or gaps left in it.
+    for (let k = 0; k < 6; k++) {
+      const key = {};
+      for (let x = -2; x <= 2; x += 0.1) t.press(key, x, k * 0.03, 0.022, 0.8);
+    }
+    for (let x = -1.9; x < 1.9; x += 0.05) {
+      for (const z of [0.02, 0.05, 0.1]) expect(t.at(x, z).deep).toBeGreaterThan(0.5);
+    }
+    // A tile knows the marks just over its edge (so none shows).
+    const [one, two] = [t.tiles.get('0,0'), t.tiles.get('-1,0')];
+    const texel = (tile, i, j) => t.data[(tile.layer * 128 * 128 + j * 128 + i) * 2];
+    for (let j = 8; j < 24; j++) {
+      for (let i = 0; i < 16; i++) expect(Math.abs(texel(one, i, j) - texel(two, i + 112, j))).toBeLessThan(8);
+    }
+  });
+
+  it('falling snow fills them in; a groomed strip takes less of a mark', () => {
+    const t = new SnowTracks();
+    const a = plane();
+    roll(t, a, { cover: 1, falling: 0 }, 2);
+    const fresh = t.at(1, 0.1).deep;
+    a.contacts = [];
+    for (let i = 0; i < 100; i++) t.update(a, 1, { cover: 1, falling: 1 });
+    const later = t.at(1, 0.1).deep;
+    expect(later).toBeLessThan(fresh - 0.2);
+    expect(later).toBeGreaterThan(0);
+    // The same however much was stored in the meantime.
+    t.press({}, 1, 0.6, 0.02, 0.5);
+    expect(t.at(1, 0.1).deep).toBeCloseTo(later, 1);
+
+    const firm = new SnowTracks();
+    const b = plane();
+    for (let i = 0; i < 20; i++) {
+      b.position.x += 0.1;
+      firm.update(b, 1 / 60, { cover: 1, falling: 0 }, [], 0.4);
+    }
+    expect(firm.at(1, 0.1).deep).toBeLessThan(fresh * 0.5);
+  });
+
+  it('out of room, the longest untouched give way', () => {
+    const t = new SnowTracks({ tiles: 4 });
+    const key = {};
+    for (let x = 0; x < 20; x += 0.1) {
+      t.update(null, 1 / 60, { cover: 1, falling: 0 });
+      t.press(key, x, 0.5, 0.02, 0.8);
+    }
+    expect(t.used).toBe(4);
+    expect(t.at(1, 0.5).deep).toBe(0);
+    expect(t.at(19, 0.5).deep).toBeGreaterThan(0.5);
   });
 
   it('wreckage leaves grooves where it slides, and dents where it lands', () => {
@@ -97,13 +158,13 @@ describe('tracks in the snow', async () => {
     const piece = { touch: null, thud: { x: 1, z: 1 }, markHalf: 0.05 };
     const snow = { cover: 1, falling: 0 };
     t.update(null, 1 / 60, snow, [piece]);
-    expect(t.used).toBe(1);
+    expect(t.at(1, 1).deep).toBeGreaterThan(0.8);
     expect(piece.thud).toBe(null);
     for (let i = 0; i < 20; i++) {
       piece.touch = { x: 1 + i * 0.1, z: 1 };
       t.update(null, 1 / 60, snow, [piece]);
     }
-    expect(t.used).toBeGreaterThan(15);
+    for (const x of [1.5, 2.2, 2.8]) expect(t.at(x, 1).deep).toBeGreaterThan(0.5);
   });
 
   it('a wing dipping into the snow marks it, though no contact touches', async () => {
@@ -119,7 +180,8 @@ describe('tracks in the snow', async () => {
     a.position.set(0, 0, 0);
     a.contacts = [];
     roll(t, a, { cover: 1, falling: 0 }, 1);
-    expect(t.used).toBeGreaterThan(5);
+    expect(t.used).toBeGreaterThan(0);
+    expect(t.at(0.5, 0.3).deep).toBeGreaterThan(0.2);
     // Higher up, clear of the snow: nothing.
     const t2 = new SnowTracks();
     t2.setModel({ root, parts: {} });

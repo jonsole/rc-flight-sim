@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { takeLayer } from '../view/planeShadow.js';
+import { LAYER } from '../world/layers.js';
 
 const RES = 1024;
 const GRID = 48; // ground sheet squares each way
@@ -88,7 +89,7 @@ export class CourseShadow {
     });
     this.sheet = new Mesh(new BufferGeometry(), this.mat);
     this.sheet.frustumCulled = false;
-    this.sheet.renderOrder = 3; // (over paint on the grass too)
+    this.sheet.renderOrder = LAYER.shadow;
     this.sheet.visible = false;
     scene.add(this.sheet);
     this.group = null;

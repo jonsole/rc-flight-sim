@@ -211,8 +211,11 @@ const smoke = new SmokeTrail();
 const smokeLight = world.sun.color.clone();
 world.scene.add(smoke.mesh);
 // Tracks in lying snow from the wheels, skids and airframe.
-const snowTracks = new SnowTracks();
+const snowTracks = new SnowTracks(quality.snowMarks);
 world.scene.add(snowTracks.mesh);
+
+/** Over a groomed strip: firm snow, with only a little loose on top. */
+const onPiste = () => !!LOCATION.data?.ski && bareSurfaceAt(aircraft.position.x, aircraft.position.z) === SURFACES.piste;
 
 /** (Re)build the 3D model, clearing any parts that broke off. */
 function replaceModel() {
@@ -1096,8 +1099,7 @@ function frame(now) {
     // points on the model as its tracks: src/world/snowTracks.js).
     if (aircraft.snowSamples !== snowTracks.samples) aircraft.setSnowPoints(snowTracks.samples);
     // The groomed launch strip has only a thin layer of loose snow.
-    const packed = LOCATION.data?.ski && bareSurfaceAt(aircraft.position.x, aircraft.position.z) === SURFACES.piste;
-    aircraft.snowDepth = snowDepth(world.snow.cover) * (packed ? 0.1 : 1);
+    aircraft.snowDepth = snowDepth(world.snow.cover) * (onPiste() ? 0.1 : 1);
     aircraft.propEffects = settings.propEffects;
     aircraft.wingOverstress = settings.wingOverstress;
     aircraft.update(dt);
@@ -1114,7 +1116,7 @@ function frame(now) {
     }
     debris.update(dt);
     ai.update(dt);
-    snowTracks.update(aircraft, dt, world.snow, debris.items);
+    snowTracks.update(aircraft, dt, world.snow, debris.items, onPiste() ? 0.45 : 1);
     const soaring = wind.thermalStrength > 0 || wind.slopeLift;
     osd.update(dt, aircraft, soaring ? wind.at(aircraft.position, aircraft.time, windTmp).y : null);
   }
@@ -1297,6 +1299,8 @@ window.sim = {
     return entry;
   },
   world,
+  snowTracks,
+  smoke,
   renderer,
   rig,
   mp,

@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { planeShadowUniforms } from '../world/clouds.js';
+import { LAYER } from '../world/layers.js';
 
 const RES = 256;
 const SUN_TAN = Math.tan((0.53 * Math.PI) / 180);
@@ -98,7 +99,7 @@ export class PlaneShadow {
       polygonOffsetUnits: -4,
     });
     this.decal = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.decalMat);
-    this.decal.renderOrder = 2;
+    this.decal.renderOrder = LAYER.shadow;
     this.decal.frustumCulled = false;
     if (!project) scene.add(this.decal);
     this.model = null;

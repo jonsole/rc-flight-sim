@@ -14,6 +14,7 @@ import { heightAt } from '../sim/terrain.js';
 import { addGroundDetail } from './ground.js';
 import { addCloudShadows } from './clouds.js';
 import { addSnowCover } from './snow.js';
+import { LAYER } from './layers.js';
 
 const BED_STEP = 1.25; // m between the bed mesh's points
 
@@ -224,7 +225,7 @@ export function makeLake(groundTexture) {
   mat.customProgramCacheKey = () => 'lakeWater';
   const water = new Mesh(waterGeo, mat);
   water.position.set(LAKE.x, LAKE.level, LAKE.z);
-  water.renderOrder = 1; // after the ground and its bed
+  water.renderOrder = LAYER.water;
   water.userData.kind = 'water';
   return { bed, water };
 }
