@@ -508,8 +508,17 @@ Most transmitters can act as a USB game controller:
 
 Then press **Esc → Transmitter**, move a stick so the browser sees the device,
 and use **Detect** on each channel (move only that stick). Check the direction
-bars, tick *Reverse* where needed, and run **Calibrate sticks**. Switches can
-be assigned to *reset* and *change camera*. Settings are saved in the browser.
+bars, tick *Reverse* where needed, and run **Calibrate sticks**. Settings are
+saved in the browser.
+
+**Switches & knobs** (same tab): press **Detect** beside a job and flip the
+switch. Flaps, smoke, throttle cut, dual rates and flight assist go where the
+switch is (flaps, rates and assist use all three positions of a 3-position
+switch), or step on at each press of a push button; a slider or knob can tilt
+the FPV camera; and a switch can reset, change camera, watch the AI flyers,
+save the start position, pause, mute, and show the HUD, wind arrows or menu.
+The radio has to send the switch: in EdgeTX give it a channel under *Mixes*
+(channels 5–8 arrive as axes, 9 up as buttons; either works).
 
 Keyboard fallback: arrows = aileron/elevator, A/D = rudder, W/S = throttle,
 Hand launch: before throttling up, aileron or rudder turns you round and elevator walks you forward or back, to aim clear of trees.
@@ -757,7 +766,7 @@ src/ml/        neural-network pilot: the network and what it sees (shared with t
 ml/            training harness for neural-network pilots (Node only, see ml/README.md)
 src/world/     sky, terrain, runway, trees, windsock
 src/view/      camera rig (LOS / FPV / chase)
-src/input/     transmitter (Gamepad API) + keyboard, expo & rates
+src/input/     transmitter (Gamepad API) + keyboard, expo & rates, switches
 src/ui/        OSD/HUD, settings panel
 src/game/      challenges: hoops, balloons, limbo, pylon race, streamer cutting, spot landing
 src/audio/     synthesised motor, prop, servo, wheel and airflow sounds

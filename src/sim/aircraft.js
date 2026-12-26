@@ -221,6 +221,12 @@ export class Aircraft {
     this.flaps = steps[(steps.indexOf(this.flaps) + 1) % steps.length];
   }
 
+  /** The flap switch at 0 (up) .. 1 (full): the nearest position these flaps have. */
+  setFlaps(at) {
+    const steps = this.def.flaps?.steps;
+    if (steps) this.flaps = steps.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a));
+  }
+
   /** Place the aircraft at rest on the ground in its three-point attitude. */
   resetOnGround(x, z, headingRad = 0) {
     // Main wheels = front-most gear contact; tail = rear-most (skid or tail wheel).

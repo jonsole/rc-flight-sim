@@ -255,6 +255,7 @@ function loadAircraft(id) {
   replaceModel();
   watching = null;
   rig.setAircraft(entry);
+  input.switches.resend(); // flaps and so on where the transmitter's switches are
 }
 
 /** The tuning changed: rebuild the flight model, carrying on from where it is. */
@@ -331,6 +332,10 @@ let paused = false;
 function flapLabel(ac) {
   if (!ac.def.flaps || (!ac.flaps && ac.servo.flap < 0.02)) return '';
   return ac.flaps ? `FLAPS ${ac.flaps < 1 ? 'HALF' : 'FULL'}` : 'FLAPS UP';
+}
+/** Flaps, throttle cut and dual rates, for the screen. */
+function switchLabels(ac) {
+  return [flapLabel(ac), input.throttleCut && 'THR CUT', ['', 'MID RATES', 'LOW RATES'][input.rateLevel]].filter(Boolean).join('  ');
 }
 let assistFlash = 0; // seconds to show the assist-mode banner
 let touchSeen = false; // a real finger touched the screen (auto-enables the sticks)
@@ -834,6 +839,30 @@ function setMenu(open) {
   if (!open) sound.start();
 }
 
+const ASSISTS = ['off', 'as3x', 'safe'];
+function setAssist(mode) {
+  settings.assist = mode;
+  aircraft.assistMode = mode;
+  saveSettings(settings);
+  assistFlash = 2;
+  if (panel.visible) panel.render();
+}
+
+// A transmitter switch moved (src/input/switches.js): go where it is.
+input.onLevel = (name, level) => {
+  if (name === 'flaps') aircraft.setFlaps(level / 2);
+  else if (name === 'assist') {
+    if (settings.assist !== ASSISTS[level]) setAssist(ASSISTS[level]);
+  } else if (name === 'smoke' && settings.smoke !== level > 0) {
+    settings.smoke = level > 0;
+    saveSettings(settings);
+    if (panel.visible) panel.render();
+  }
+};
+input.onKnob = (name, v) => {
+  if (name === 'tilt') settings.fpvTilt = Math.round(15 + v * 25); // (the menu's range: -10 to 40 degrees)
+};
+
 input.onAction = (code) => {
   if (editor.active) return; // the editor has the keyboard
   sound.start();
@@ -853,12 +882,7 @@ input.onAction = (code) => {
       if (panel.visible) panel.render();
       break;
     case 'KeyG': {
-      const modes = ['off', 'as3x', 'safe'];
-      settings.assist = modes[(modes.indexOf(settings.assist) + 1) % modes.length];
-      aircraft.assistMode = settings.assist;
-      saveSettings(settings);
-      assistFlash = 2;
-      if (panel.visible) panel.render();
+      setAssist(ASSISTS[(ASSISTS.indexOf(settings.assist) + 1) % ASSISTS.length]);
       break;
     }
     case 'KeyQ':
@@ -1220,7 +1244,7 @@ function frame(now) {
     cameraLabel: CAMERA_LABELS[rig.mode],
     assist: { off: 'MANUAL', as3x: 'AS3X', safe: 'SAFE' }[settings.assist],
     challenge: challenges.active,
-    flaps: flapLabel(aircraft),
+    flaps: switchLabels(aircraft),
     assistFlash: (assistFlash = Math.max(0, assistFlash - dt)) > 0,
     vfov: rig.camera.fov,
     tilt: (settings.fpvTilt * Math.PI) / 180,

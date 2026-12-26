@@ -3,6 +3,7 @@ import { canFullscreen, isFullscreen, toggleFullscreen } from './fullscreen.js';
 import { cloudSettingKey } from './settings.js';
 import { CLOUD_TYPES } from '../world/clouds.js';
 import { CHANNELS, rawInput } from '../input/input.js';
+import { SWITCHES, movedInput, readAll } from '../input/switches.js';
 import { CAMERA_LABELS } from '../view/cameras.js';
 import { AIRCRAFT, getAircraft } from '../aircraft/index.js';
 import { formatHours } from '../world/sun.js';
@@ -684,10 +685,20 @@ export class Panel {
       el('span', {}, 'Rate'),
       el('input', { type: 'range', min: 0.3, max: 1, step: 0.05, value: cfg.rates[ch], oninput: (e) => { cfg.rates[ch] = parseFloat(e.target.value); inp.save(); } }));
 
-    const btnRow = (name, label) => el('div', { class: 'chan' },
-      el('span', { class: 'lbl' }, label),
-      el('span', { class: 'val' }, cfg.buttons[name] == null ? 'not set' : `Button ${cfg.buttons[name]}`),
-      el('button', { onclick: (e) => this.#detectButton(name, e.target) }, 'Detect'));
+    const switchRow = ([name, def]) => {
+      const m = cfg.switches[name];
+      const change = (o) => { inp.setSwitch(name, { ...m, ...o }); this.render(); };
+      return el('div', { class: 'chan switch' },
+        el('span', { class: 'lbl' }, def.label),
+        el('span', { class: 'val' }, m ? `${m.kind === 'axis' ? 'Axis' : 'Button'} ${m.index}` : 'not set'),
+        m && el('span', { class: 'val', 'data-switch': name }, ''),
+        el('button', { onclick: (e) => this.#detectSwitch(name, e.target) }, 'Detect'),
+        m && el('button', { title: 'Take this switch off', onclick: () => { inp.setSwitch(name, null); this.render(); } }, 'Clear'),
+        m && el('label', { class: 'inv' }, el('input', { type: 'checkbox', checked: m.invert, onchange: (e) => change({ invert: e.target.checked }) }), 'Reverse'),
+        m && def.kind !== 'follow' ? null : m && el('select', { onchange: (e) => change({ mode: e.target.value }) },
+          el('option', { value: 'follow', selected: m.mode !== 'press' }, 'Follows the switch'),
+          el('option', { value: 'press', selected: m.mode === 'press' }, 'Next at each press')));
+    };
 
     const group = this.#groups('rcsim.txOpen', { Device: true, 'Channel mapping': true });
     return [
@@ -708,12 +719,12 @@ export class Panel {
       el('p', { class: 'hint', id: 'cal-hint' }, this.calibrating ? 'Move every stick to all its extremes, centre the sticks (throttle low), then press Finish.' : '')),
       group('Expo & rates',
       ...['roll', 'pitch', 'yaw'].map(expoRow)),
-      group('Switches',
-      btnRow('reset', 'Reset aircraft'),
-      btnRow('camera', 'Change camera'),
-      btnRow('assist', 'Flight assist (cycle)'),
-      btnRow('flaps', 'Flaps (cycle)'),
-      btnRow('smoke', 'Toggle smoke')),
+      group('Switches & knobs',
+      el('p', { class: 'hint' }, 'Put the switch in its off (or up) position, press Detect, then flip it. Any switch, button, slider or knob will do, as long as your radio sends it: in EdgeTX, give it a channel in the model\'s Mixes. Flaps, dual rates and flight assist use all three positions of a 3-position switch.'),
+      ...Object.entries(SWITCHES).map(switchRow),
+      el('label', { class: 'row' }, el('span', { class: 'lbl' }, 'Low rates'),
+        el('input', { type: 'range', min: 0.3, max: 1, step: 0.05, value: cfg.lowRate, oninput: (e) => { cfg.lowRate = parseFloat(e.target.value); e.target.nextSibling.textContent = `${Math.round(cfg.lowRate * 100)}%`; inp.save(); } }),
+        el('span', { class: 'val' }, `${Math.round(cfg.lowRate * 100)}%`))),
       group('Keyboard',
       el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · Q: flaps (Super Cub) · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
@@ -752,6 +763,9 @@ export class Panel {
       const v = this.input.raw[ch];
       const pos = ch === 'throttle' ? v : (v + 1) / 2;
       f.style.width = `${Math.max(0, Math.min(1, pos)) * 100}%`;
+    }
+    for (const s of this.root.querySelectorAll('[data-switch]')) {
+      s.textContent = this.input.gamepadName ? this.input.switches.describe(s.dataset.switch, this.input.config.switches[s.dataset.switch]) : '';
     }
     const st = this.root.querySelector('#pad-status');
     if (st) st.textContent = this.input.gamepadName ? `Connected: ${this.input.gamepadName} (${this.input.source})` : 'No transmitter detected — keyboard active';
@@ -809,26 +823,43 @@ export class Panel {
     requestAnimationFrame(poll);
   }
 
-  #detectButton(name, btn) {
-    const pad = this.input.getGamepad();
+  #detectSwitch(name, btn) {
+    const inp = this.input;
+    const pad = inp.getGamepad();
     if (!pad) {
       btn.textContent = 'No device';
       return;
     }
-    const base = pad.buttons.map((b) => b.pressed);
+    if (inp.detecting) return;
+    const base = readAll(pad);
     btn.textContent = 'Flip switch…';
+    inp.detecting = true; // (don't reset the plane while finding the reset switch)
     const start = performance.now();
+    let found = null;
+    let foundAt = 0;
+    const done = () => {
+      inp.detecting = false;
+      if (found) inp.setSwitch(name, found);
+      this.render();
+    };
     const poll = () => {
-      const p = this.input.getGamepad();
-      const i = p ? p.buttons.findIndex((b, j) => b.pressed !== base[j]) : -1;
-      if (i >= 0) {
-        this.input.config.buttons[name] = i;
-        this.input.save();
-        this.render();
-        return;
+      const p = inp.getGamepad();
+      const now = performance.now();
+      if (p && !found) {
+        const m = movedInput(base, p);
+        if (m) {
+          // Whichever way it went is on.
+          found = { kind: m.kind, index: m.index, invert: !m.up, mode: 'follow' };
+          foundAt = now;
+          btn.textContent = 'Got it…';
+        }
+      } else if (p && found && found.mode === 'follow' && found.kind === 'button') {
+        // Let go again already: a push button, not a switch.
+        const was = base.find((b) => b[0] === 'button' && b[1] === found.index)[2];
+        if (Math.abs(rawInput(p, 'button', found.index) - was) < 0.4) found.mode = 'press';
       }
-      if (performance.now() - start < 8000) requestAnimationFrame(poll);
-      else btn.textContent = 'Detect';
+      if (found ? now - foundAt > 700 : now - start > 8000) done();
+      else requestAnimationFrame(poll);
     };
     requestAnimationFrame(poll);
   }

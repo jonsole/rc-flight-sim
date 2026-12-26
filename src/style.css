@@ -329,3 +329,10 @@ table.best th { color: #99a; font-weight: 600; }
 @media (max-width: 640px) { .fly { grid-template-columns: 1fr; } }
 /* Transmitter's channel rows and status line inside its groups: indented like the other rows. */
 .weather-group > .chan, .weather-group > .status { margin-left: 12px; margin-right: 12px; }
+
+/* Transmitter switches: what it's on, Detect, and its options. */
+.chan.switch { display: flex; flex-wrap: wrap; }
+.chan.switch { border-top: 1px solid #ffffff12; padding-top: 6px; }
+.chan.switch .lbl { flex: 0 0 170px; }
+.chan.switch .val { min-width: 56px; }
+.chan.switch [data-switch] { color: #8fd6b0; }
