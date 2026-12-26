@@ -321,7 +321,7 @@ const challenges = new Challenges({
   aircraftName: () => entry.name,
   aiFlyers: () => ai.pilots,
 });
-// The FPV goggles' picture: analog, DJI or HDZero, over a radio link.
+// The FPV goggles' picture: analog, DJI, Walksnail or HDZero, over a radio link.
 const videoLink = new VideoLink();
 const fpvVideo = new FpvVideo();
 const bodyUp = new Vector3();

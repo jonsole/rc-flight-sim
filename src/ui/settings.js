@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS = {
   fpvTilt: 4,          // degrees of camera uptilt
   fpvFov: 120,         // horizontal degrees
   fpvShake: true,
-  fpvSystem: 'analog', // 'analog' | 'dji' | 'hdzero' | 'clear' (src/sim/videoLink.js)
+  fpvSystem: 'analog', // 'analog' | 'dji' | 'walksnail' | 'hdzero' | 'clear' (src/sim/videoLink.js)
   fpvPower: '25',      // video transmitter, mW
   // Line of sight
   losFov: 80,          // degrees across the screen

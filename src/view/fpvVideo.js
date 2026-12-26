@@ -6,6 +6,8 @@
 //           and white sparkles, then lines that tear and roll, then snow
 //   dji     sharp; then soft and blocky as the bit rate falls; bands that
 //           stick on an older picture; then it freezes
+//   walksnail  like dji, but a little soft at its best, and its bands stick and
+//           smear for longer before it freezes
 //   hdzero  720 lines that shimmer a little even close by; then fine detail
 //           goes and coloured pixels sprinkle over it, more and more; then nothing
 //
@@ -33,6 +35,10 @@ export const EFFECTS = {
   }),
   dji: (snr) => ({
     grain: 0, sparkle: smooth(7, 2, snr), fade: smooth(14, 4, snr), tear: 0, gone: 0,
+  }),
+  walksnail: (snr) => ({
+    // (Compressed harder: never quite as crisp as DJI.)
+    grain: 0, sparkle: 0.9 * smooth(12, 2, snr) ** 1.3, fade: 0.14 + 0.86 * smooth(17, 4, snr), tear: 0, gone: 0,
   }),
   hdzero: (snr) => ({
     // (Never quite clean: it shimmers and drops the odd pixel right beside you.)
@@ -189,6 +195,8 @@ const BODY = {
   }`,
 };
 
+BODY.walksnail = BODY.dji; // (the same sort of compressed video)
+
 export class FpvVideo {
   constructor() {
     this.scene = new Scene();
@@ -199,7 +207,7 @@ export class FpvVideo {
     this.scene.add(this.quad);
     this.size = new Vector2();
     this.pic = null; // this frame (or the frozen one)
-    this.held = null; // one a little older (DJI's stuck bands)
+    this.held = null; // one a little older (the stuck bands)
     this.roll = 0;
     this.slow = 0;
     this.slowFor = 0;
@@ -245,11 +253,12 @@ export class FpvVideo {
     if (!key) return;
     renderer.getDrawingBufferSize(this.size);
     const stuck = this.stuck(link);
+    const { codec } = link.system;
     if (!stuck) {
       this.pic = this.#texture(this.pic);
       renderer.copyFramebufferToTexture(this.pic);
       this.pic.fresh = false;
-      if (key === 'dji') {
+      if (codec) {
         this.held = this.#texture(this.held);
         this.heldFor += dt;
         if (this.held.fresh || this.heldFor > 0.5) {
@@ -264,13 +273,13 @@ export class FpvVideo {
     const e = EFFECTS[key](link.snr);
     u.uPic.value = this.pic;
     u.uHeld.value = this.held;
-    if (!(stuck && key === 'dji')) u.uSeed.value.set(1 + Math.random() * 97, 1 + Math.random() * 97);
+    if (!(stuck && codec)) u.uSeed.value.set(1 + Math.random() * 97, 1 + Math.random() * 97);
     if ((this.slowFor += dt) > 0.15 && !stuck) {
       this.slowFor = 0;
       this.slow = 1 + Math.floor(Math.random() * 97);
     }
     u.uSlow.value = this.slow;
-    if (!(stuck && key === 'dji')) {
+    if (!(stuck && codec)) {
       u.uGrain.value = e.grain;
       u.uSparkle.value = e.sparkle;
       u.uFade.value = e.fade;

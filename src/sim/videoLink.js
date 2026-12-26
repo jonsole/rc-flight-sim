@@ -26,7 +26,12 @@ export const VIDEO_SYSTEMS = {
   // Static from the first few hundred metres, but never delayed or frozen.
   analog: { name: 'Analog', noise: -95, clear: 26, lost: 0, fade: 0.8, nullDb: -14 },
   // Goes soft and blocky as the bit rate drops, then freezes.
-  dji: { name: 'DJI digital', noise: -100, clear: 14, lost: 2.5, fade: 0.35, nullDb: -9 },
+  // (codec: compressed video, which sticks when packets are lost; `resync`:
+  // how long a whole new picture takes to come, s.)
+  dji: { name: 'DJI digital', codec: true, resync: 0.35, noise: -100, clear: 14, lost: 2.5, fade: 0.35, nullDb: -9 },
+  // Much like DJI, but a bit softer, a bit shorter-ranged, and it smears and
+  // stutters for a good while before it freezes.
+  walksnail: { name: 'Walksnail Avatar', codec: true, resync: 0.2, noise: -98, clear: 17, lost: 2, fade: 0.45, nullDb: -9 },
   // Breaks up into coloured pixels, as gradually as analog, then drops out.
   hdzero: { name: 'HDZero digital', noise: -95, clear: 16, lost: 0.5, fade: 0.6, nullDb: -10 },
 };
@@ -188,18 +193,17 @@ export class VideoLink {
   /** Digital goggles hold the last picture through a gap; analog never does. */
   #picture(dt, sys) {
     if (system(sys, 'analog')) return;
-    const dji = system(sys, 'dji');
     if (this.snr < sys.lost) {
       this.okFor = 0;
       this.outFor += dt;
       // (HDZero shows whatever arrives, until it can't find the picture at all.)
-      if (dji || this.outFor > 0.25) this.frozen = true;
+      if (sys.codec || this.outFor > 0.25) this.frozen = true;
     } else {
       this.okFor += dt;
       if (this.frozen) {
         this.outFor += dt;
-        // DJI has to ask for a whole new picture and wait for it.
-        if (this.okFor > (dji ? 0.35 : 0.08)) this.frozen = false;
+        // Compressed video has to ask for a whole new picture and wait for it.
+        if (this.okFor > (sys.resync ?? 0.08)) this.frozen = false;
       }
       if (!this.frozen) this.outFor = 0;
     }
@@ -214,7 +218,7 @@ export class VideoLink {
   /** Nothing to see: the goggles say so (digital only). */
   get noPicture() {
     if (!this.frozen) return false;
-    return system(this.system, 'hdzero') || this.outFor > 1.5;
+    return !this.system.codec || this.outFor > 1.5;
   }
 
   /** The signal reading, 0..99. */
@@ -222,7 +226,7 @@ export class VideoLink {
     return Math.round(99 * clamp01((this.mean + 2) / 42));
   }
 
-  /** DJI's bit rate, Mbps: it halves and halves again as the signal goes. */
+  /** DJI's and Walksnail's bit rate, Mbps: it halves and halves again as the signal goes. */
   get bitrate() {
     return Math.max(2, Math.round(50 * clamp01((this.mean - 1) / 13) ** 1.3));
   }

@@ -23,7 +23,7 @@ const fly = (system, from, o = {}) => {
 
 describe('the FPV video link', () => {
   it('is clean near you, and gets worse with range, for every system', () => {
-    for (const system of ['analog', 'dji', 'hdzero']) {
+    for (const system of ['analog', 'dji', 'walksnail', 'hdzero']) {
       const [near, mid, far] = [60, 1500, 6000].map((d) => fly(system, at(d, Math.min(60, d / 4), 0)));
       expect(near.q, system).toBeGreaterThan(0.95);
       expect(near.frozen, system).toBe(0);
@@ -49,6 +49,21 @@ describe('the FPV video link', () => {
     const { link } = dji;
     for (let i = 0; i < 60; i++) link.update(1 / 60, { system: 'dji', power: 25, from: at(60, 40, 0), up: { x: 0, y: 1, z: 0 }, speed: 12, to: eye, obstacles: null });
     expect(link.frozen).toBe(false);
+  });
+
+  it('Walksnail sits between DJI and HDZero, shows trouble first, then freezes', () => {
+    const p = at(1000, 80, 0);
+    expect(fly('walksnail', p).q).toBeLessThan(fly('dji', p).q);
+    expect(fly('walksnail', p).q).toBeGreaterThan(fly('hdzero', p).q);
+    const gone = fly('walksnail', at(6000, 60, 0));
+    expect(gone.frozen).toBeGreaterThan(0.8);
+    expect(gone.none).toBeLessThan(gone.frozen);
+    // Its picture is already sticking while DJI's is only soft.
+    expect(EFFECTS.walksnail(8).sparkle).toBeGreaterThan(0.1);
+    expect(EFFECTS.dji(8).sparkle).toBe(0);
+    expect(EFFECTS.walksnail(45).fade).toBeGreaterThan(0.1);
+    expect(EFFECTS.walksnail(45).fade).toBeLessThan(0.25);
+    expect(EFFECTS.walksnail(45).sparkle).toBe(0);
   });
 
   it('is weak along the antenna: a steep bank with the wingtips upright', () => {
@@ -90,7 +105,7 @@ describe('the FPV video link', () => {
     const { link, q } = fly('clear', at(6000, 5, 0));
     expect(q).toBeCloseTo(1);
     expect(link.noPicture).toBe(false);
-    expect(Object.keys(VIDEO_SYSTEMS)).toEqual(['clear', 'analog', 'dji', 'hdzero']);
+    expect(Object.keys(VIDEO_SYSTEMS)).toEqual(['clear', 'analog', 'dji', 'walksnail', 'hdzero']);
   });
 });
 

@@ -581,7 +581,7 @@ export class Panel {
       this.#check('Motor vibration', 'fpvShake'),
       this.#select('Video system', 'fpvSystem', Object.fromEntries(Object.entries(VIDEO_SYSTEMS).map(([k, v]) => [k, v.name]).sort(([a], [b]) => (a === 'clear') - (b === 'clear')))),
       this.#select('Video transmitter power', 'fpvPower', VIDEO_POWERS),
-      el('p', { class: 'hint' }, 'The picture weakens with distance, behind trees, buildings and hills, low over the ground, straight overhead, and in a steep bank that points a wingtip at the sky. Analog fills with static. DJI goes soft and blocky, then freezes. HDZero breaks up into coloured pixels. More power reaches further; 25 mW is the usual licence-free limit in the UK and Europe. Only the video is affected: you never lose control of the model.')),
+      el('p', { class: 'hint' }, 'The picture weakens with distance, behind trees, buildings and hills, low over the ground, straight overhead, and in a steep bank that points a wingtip at the sky. Analog fills with static. DJI goes soft and blocky, then freezes. Walksnail is a little softer and smears and sticks for longer before it freezes. HDZero breaks up into coloured pixels. More power reaches further; 25 mW is the usual licence-free limit in the UK and Europe. Only the video is affected: you never lose control of the model.')),
       group('Line of sight',
       this.#range('Field of view (across)', 'losFov', 30, 170, 1, (v) => `${v}°`),
       this.#select('Auto-zoom', 'losZoom', { 0: 'Off', 1: 'Gentle', 2: 'Strong' }),
