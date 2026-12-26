@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { getAircraft } from '../src/aircraft/index.js';
 import { Aircraft } from '../src/sim/aircraft.js';
 
@@ -148,4 +148,73 @@ it('left at full throttle after collapsing its gear, it stays put on the ground 
     expect(ac.position.y).toBeGreaterThan(-0.5);
   }
   expect(ac.crashed).toBe(true);
+});
+
+describe('hitting trees and other things', () => {
+  // A made-up tree (a ball of leaves) or wall straight ahead, and nothing else.
+  const leaves = { type: 'ellipsoid', name: 'a tree', cx: 10, cy: 20, cz: 0, rx: 3, ry: 3, rz: 3 };
+  const wall = { type: 'box', name: 'a wall', min: [10, 0, -5], max: [11, 40, 5] };
+  const into = (id, shape, speed, z = 0, throttle = 0.5) => {
+    const ac = new Aircraft(getAircraft(id).def, { ground, obstacles: { near: (x, y, r, out = []) => { out.length = 0; out.push(shape); return out; } } });
+    ac.assistMode = 'off';
+    ac.resetInAir(new Vector3(6, 20.3, z), 0, speed);
+    ac.controls.throttle = throttle;
+    ac.update(1.5);
+    return ac;
+  };
+
+  it('a tree at flying speed breaks the prop and damages the airframe', () => {
+    let hurt = 0;
+    const spots = [-1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+    for (const z of spots) {
+      const ac = into('hobbyzone-aeroscout', leaves, 12, z);
+      expect(ac.crashed).toBe(true);
+      expect(ac.propBroken, `${z}`).toBe(true);
+      expect(ac.breakEvents.some((e) => e.part === 'prop')).toBe(true);
+      if (Object.keys(ac.damage).length || [...ac.broken].some((p) => p !== 'prop')) hurt++;
+    }
+    expect(hurt).toBeGreaterThan(spots.length / 2);
+  });
+
+  it('is gentler the slower it goes in, and the same tree every time', () => {
+    const parts = (v) => [-1.5, -1, -0.5, 0, 0.5, 1, 1.5].reduce((n, z) => n + into('fms-super-cub-1300', leaves, v, z).broken.size, 0);
+    expect(parts(16)).toBeGreaterThan(parts(7));
+    expect([...into('fms-super-cub-1300', leaves, 12).broken]).toEqual([...into('fms-super-cub-1300', leaves, 12).broken]);
+  });
+
+  it('the top or side of the prop counts, not just the bottom', () => {
+    // A bar level with the top of the disc, clear of everything else below.
+    const def = getAircraft('fms-super-cub-1300').def;
+    const ac = new Aircraft(def, { ground });
+    const tip = ac.propTips.reduce((a, b) => (b.y > a.y ? b : a));
+    expect(tip.y).toBeGreaterThan(def.motor.position[1] + 0.1);
+    const bar = { type: 'box', name: 'a bar', min: [10, 20 + tip.y - 0.02, tip.z - 0.02], max: [10.1, 20 + tip.y + 0.02, tip.z + 0.02] };
+    ac.env.obstacles = { near: (x, y, r, out) => { out.length = 0; out.push(bar); return out; } };
+    ac.resetInAir(new Vector3(10.05 - tip.x, 20, 0), 0, 0);
+    ac.controls.throttle = 0.5;
+    ac.step(1 / 600);
+    expect(ac.propBroken).toBe(true);
+    expect(ac.crashReason).toBe('Prop hit a bar');
+  });
+
+  it('on its back on the ground, the prop breaks', () => {
+    const ac = new Aircraft(getAircraft('fms-super-cub-1300').def, { ground });
+    ac.resetInAir(new Vector3(0, 0.3, 0), 0, 5);
+    ac.orientation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+    ac.controls.throttle = 0.4;
+    ac.update(1);
+    expect(ac.propBroken).toBe(true);
+  });
+
+  it('a knock on the nose spares a prop behind the wing, and a ducted fan', () => {
+    for (const id of ['multiplex-easystar', 'arrows-hawk-50']) {
+      const ac = new Aircraft(getAircraft(id).def, { ground });
+      expect(ac.contacts.find((c) => c.name === 'nose')?.part ?? null, id).toBeNull();
+    }
+    // (A really hard one still wrecks the fan: tests/flight.test.js.)
+    const jet = into('arrows-hawk-50', wall, 5, 0, 0.2);
+    expect(jet.crashed).toBe(true);
+    expect(jet.propBroken).toBe(false);
+    expect(jet.motorRpm).toBeGreaterThan(500);
+  });
 });

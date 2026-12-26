@@ -106,6 +106,7 @@ export class OSD {
       if (info.video?.noPicture) this.#message('NO VIDEO SIGNAL', y - fs * 1.6, fs);
       else if (info.video?.frozen) this.#message('VIDEO FROZEN', y - fs * 1.6, fs);
       if (ac.crashed) this.#message(`CRASH: ${ac.crashReason.toUpperCase()}`, y, fs);
+      else if (ac.propBroken) this.#message('PROP BROKEN', y, fs);
       else if (ac.inFoliage) this.#message('IN THE TREES', y, fs);
       else if (ac.held) this.#message('STICKS TO AIM, THROTTLE UP TO LAUNCH', y, fs);
       else if (info.paused) this.#message('PAUSED', y, fs);
@@ -115,6 +116,7 @@ export class OSD {
     const y = (info.touch ? 150 : 80) + (info.challenge ? 80 : 0);
     const fs = info.touch ? 18 : 22;
     if (ac.crashed) this.#message(`Crashed: ${ac.crashReason} - ${reset}`, y, fs);
+    else if (ac.propBroken) this.#message(`Prop broken - ${reset}`, y, fs);
     else if (ac.inFoliage) this.#message(`Caught in a tree - ${reset}`, y, fs);
     else if (ac.held) this.#message('Hand launch: sticks turn and walk you, throttle up to throw it', y, fs);
     else if (info.paused) this.#message('PAUSED', y, 22);
@@ -227,7 +229,7 @@ export class OSD {
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
     if (video) {
       const weak = video.rssi < 25;
-      const reading = video.system === VIDEO_SYSTEMS.dji ? `${video.frozen ? 0 : video.bitrate} Mbps` : `RSSI ${video.rssi}`;
+      const reading = video.system.codec ? `${video.frozen ? 0 : video.bitrate} Mbps` : `RSSI ${video.rssi}`;
       this.#text(reading, w - pad, top + fs * 1.3, 'right', fs * 0.85, weak ? '#ffba55' : undefined);
     }
 

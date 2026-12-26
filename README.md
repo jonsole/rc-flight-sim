@@ -569,7 +569,7 @@ streamer or a ball).
 | View | What it is |
 | --- | --- |
 | Line of sight | You stand at the flight line, 1.7 m eye height, and track the model. Optional auto-zoom keeps it visible at range. Pilot position is adjustable. |
-| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration, and the video link: analog static, DJI digital that goes blocky and freezes, HDZero that breaks up into pixels, or a perfect picture. It weakens with distance, behind trees, buildings and hills, and with the angle of the antenna (`src/sim/videoLink.js`, `src/view/fpvVideo.js`). |
+| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration, and the video link: analog static, DJI digital that goes blocky and freezes, Walksnail that smears and sticks before it does, HDZero that breaks up into pixels, or a perfect picture. It weakens with distance, behind trees, buildings and hills, and with the angle of the antenna (`src/sim/videoLink.js`, `src/view/fpvVideo.js`). |
 | Chase | A follow camera, handy while learning. |
 
 ## Flight model
@@ -669,7 +669,10 @@ fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
 A crash doesn't cut the power: the motor, controls and assist keep working
-until the prop breaks or the battery is flat.
+until the prop breaks or the battery is flat. The prop breaks if any part of
+its disc hits something while it's turning: ground, wall, trunk or just leaves.
+Trees have branches scattered through them that dent or break what meets them,
+depending on the speed; the leaves and twigs between only slow the model down.
 
 A hard touchdown or a glancing blow against a solid obstacle can leave
 the aircraft flyable with damage. The HUD identifies the affected side.

@@ -56,6 +56,16 @@ const SNOW_RIDE = 0.12;
  * Which breakable part a contact / collision point belongs to: prop, wingL,
  * wingR, tail, wheelL, wheelR or canopy (null for the fuselage itself).
  */
+/**
+ * How solid the branch is in this half metre of a tree: 0 for just leaves and
+ * twigs (most of it), else 0.3-0.55. By place, so a tree is always the same.
+ */
+export function branchAt(x, y, z) {
+  const h = Math.sin(Math.floor(x * 2) * 127.1 + Math.floor(y * 2) * 311.7 + Math.floor(z * 2) * 74.7) * 43758.5453;
+  const r = h - Math.floor(h);
+  return r < 0.45 ? 0.3 + (r / 0.45) * 0.25 : 0;
+}
+
 export function partOf(name) {
   if (name === 'prop-low' || name === 'nose') return 'prop';
   if (name === 'wheel-L') return 'wheelL';
@@ -96,6 +106,11 @@ export class Aircraft {
     this.wingSpan = def.wingSpan || (wingZ.length ? 2.3 * Math.max(...wingZ) : 1);
     this.groundEffect = 0; // telemetry: 0 = none .. 1 = full
     this.contacts = def.contacts.map((c) => ({ ...c, pos: vec(c.pos), load: 0, rimSpeed: 0, onGround: false, part: partOf(c.name) }));
+    // A knock on the nose breaks a prop that's on it, not one behind the wing
+    // or a fan inside the body.
+    for (const c of this.contacts) {
+      if (c.name === 'nose' && (def.motor.edf || def.motor.position[0] < c.pos.x - 0.1)) c.part = null;
+    }
     // Parts that can break off: lifting surfaces know which part they're on.
     for (const s of this.surfaces) {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
@@ -125,6 +140,16 @@ export class Aircraft {
     // contact plus the leading edge of each wing panel, so a wing can't slice
     // through a trunk between its tip and the fuselage.
     this.collisionPoints = [...this.contacts];
+    // The prop's disc: its middle and points round the rim. (The lowest one is
+    // a contact already, and holds the nose up.)
+    this.propTips = [];
+    const low = this.contacts.find((c) => c.type === 'prop');
+    if (low) {
+      const r = Math.max(0, def.motor.position[1] - low.pos.y);
+      for (const [y, z] of [[0, 0], [1, 0], [0.7, 0.7], [0.7, -0.7], [0, 1], [0, -1], [-0.7, 0.7], [-0.7, -0.7]]) {
+        this.propTips.push(new Vector3(low.pos.x, def.motor.position[1] + y * r, (def.motor.position[2] ?? 0) + z * r));
+      }
+    }
     for (const s of this.surfaces) {
       if (!s.wing) continue;
       const le = s.pos.clone().addScaledVector(s.chord, 0.25 * (s.chordLen || 0));
@@ -274,6 +299,7 @@ export class Aircraft {
     this.broken.clear();
     this.damage = {};
     this.damageLabel = '';
+    for (const c of this.collisionPoints) c.cell = null;
     this.breakEvents.length = 0;
     this.impacts.length = 0;
     this._impactAt = {};
@@ -352,6 +378,27 @@ export class Aircraft {
   breakAt(contact, impactSpeed) {
     this.#detach(contact.part, impactSpeed);
     if (impactSpeed > 2.5 * (contact.crashSpeed || 3)) this.#detach('prop', impactSpeed);
+  }
+
+  /** The turning blades met something: that's the end of the prop. */
+  #propHit(speed) {
+    if (this.broken.has('prop')) return;
+    this.propBroken = true;
+    this.#detach('prop', Math.max(3, speed));
+  }
+
+  get #propTurning() {
+    return !this.propBroken && (this.throttleActual > 0.05 || this.motorRpm > 500);
+  }
+
+  /** Part of the airframe going through a tree at `speed`: is there a branch? */
+  #branch(c, x, y, z, speed) {
+    const cell = `${Math.floor(x * 2)},${Math.floor(y * 2)},${Math.floor(z * 2)}`;
+    if (c.cell === cell) return; // (met this one already)
+    c.cell = cell;
+    const ratio = (speed * branchAt(x, y, z)) / (c.crashSpeed || 3);
+    if (ratio > 1) this.breakAt(c, speed * 0.5);
+    else if (ratio > 0.65) this.setDamage(c.part, (ratio * ratio - 0.65 ** 2) / (1 - 0.65 ** 2));
   }
 
   #detach(part, speed) {
@@ -745,6 +792,8 @@ export class Aircraft {
     const kSolid = 2000 * this.mass;
     const cSolid = 40 * this.mass;
     const cFoliage = 3 * this.mass; // N per (m/s) per point inside the foliage
+    // Blades into anything at all: leaves, twigs, a trunk, a wall.
+    if (this.#propTurning) this.#propInto(near, q);
     for (const c of this.collisionPoints) {
       if (c.part && c.part !== 'prop' && this.broken.has(c.part)) continue; // broken off
       _r.copy(c.pos).applyQuaternion(q);
@@ -763,6 +812,8 @@ export class Aircraft {
           const sparse = hit.sparse ?? 0;
           this.inFoliage = true;
           this.foliageSpeed = Math.max(this.foliageSpeed, _vt.length());
+          if (c.type === 'prop' && this.#propTurning) this.#propHit(_vt.length());
+          if (_vt.length() > 4) this.#branch(c, px, py, pz, _vt.length());
           if (_vt.length() > 4 * (1 + 1.5 * sparse)) {
             if (!this.crashed) this.#impact('twigs', _vt.length());
             this.crash(`Flew into ${s.name}`);
@@ -796,9 +847,36 @@ export class Aircraft {
     }
   }
 
+  /** The rest of the prop's disc against the obstacles nearby. */
+  #propInto(near, q) {
+    for (const tip of this.propTips) {
+      _r.copy(tip).applyQuaternion(q).add(this.position);
+      for (const s of near) {
+        const hit = Obstacles.test(s, _r.x, _r.y, _r.z);
+        if (!hit) continue;
+        const speed = this.velocity.length();
+        this.#propHit(speed);
+        if (!hit.soft || speed > 4) this.crash(`Prop hit ${s.name}`);
+        return;
+      }
+    }
+  }
+
   #groundContacts(fWorld, mBody, q, qi, dt) {
     this.rollingPower = 0;
     const ground = this.env.ground;
+    // Nose down, on its side or upside down, other parts of the prop's disc
+    // reach the ground first.
+    if (this.#propTurning && this.position.y - ground.heightAt(this.position.x, this.position.z) < this.reach) {
+      for (const tip of this.propTips) {
+        _r.copy(tip).applyQuaternion(q).add(this.position);
+        if (_r.y > ground.heightAt(_r.x, _r.z)) continue;
+        const speed = this.velocity.length();
+        this.#propHit(speed);
+        if (speed > 2 || this.throttleActual > 0.3) this.crash('Prop strike');
+        break;
+      }
+    }
     let any = false;
     for (const c of this.contacts) {
       if (c.part && c.part !== 'prop' && this.broken.has(c.part)) {
