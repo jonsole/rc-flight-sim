@@ -240,6 +240,7 @@ export function addSnowCover(material, opts = {}) {
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float snowMask = 0.0;
+        vec3 bareColour = diffuseColor.rgb; // (light glows through leaves, not snow: trees.js)
         // (After every change to the normal: the distant trees' pictures
         // set theirs in normal_fragment_maps.)
         if (uSnow > 0.0 || uSnowLine < 9e4) {
@@ -271,6 +272,23 @@ export function addSnowCover(material, opts = {}) {
           float v = clump + 0.4 * up;
           float s = smoothstep(-0.05, 0.05, v - (1.0 - 0.55 * snowHere * ${amount})) * ${strength};
           vec3 snowCol = vec3(1.1, 1.13, 1.19) * (0.9 + 0.1 * clump);
+          #ifdef FLUFFY
+          // Whole boughs (a spruce's): it lies along the top of each, deep in
+          // the middle, and weighs on every one much the same.
+          if (boughSnow >= 0.0) {
+            // (Far off the pictures have averaged it: less sharp, a grey-green mix.)
+            #ifdef IMPOSTOR
+              float need = mix(1.2, 0.61, smoothstep(0.0, 0.8, snowHere));
+              s = smoothstep(need - 0.3, need + 0.3, boughSnow + 0.2 * (clump - 0.5)) * 0.9;
+            #else
+              float need = mix(1.05, 0.54, smoothstep(0.0, 0.8, snowHere));
+              s = smoothstep(need - 0.13, need + 0.13, boughSnow + 0.5 * (clump - 0.5)) * 0.95;
+            #endif
+            normal = normalize(mix(normal, upV, 0.35 * s));
+            // Shaded among the boughs as the needles are.
+            snowCol *= mix(0.5, 1.0, boughLit);
+          }
+          #endif
           #else
           // (Either face of a double-sided surface.)
           float facing = abs(dot(normal, upV));

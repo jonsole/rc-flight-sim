@@ -333,7 +333,9 @@ function treeMatrices(t, o, trunkM, crownM) {
   o.position.set(t.x, t.y - 0.15, t.z);
   // Thicker or slimmer for its species (src/world/species.js).
   const th = trunkThickness(t);
-  o.scale.set(t.h * th, t.h, t.h * th);
+  // (A spruce's trunk above its lowest boughs is drawn with its crown.)
+  const bough = t.conifer && CONIFER[speciesOf(t).name];
+  o.scale.set(t.h * th, t.h * (bough?.fronds ? bough.base + 0.1 : 1), t.h * th);
   o.updateMatrix();
   trunkM.copy(o.matrix);
   const c = crownOf(t);
@@ -1522,8 +1524,8 @@ export class World {
     const shapes = [
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
-      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR })) : [null, null]),
-      ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
+      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, thin: 0.4 })) : [null, null]),
+      ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, CONIFER[sp].fronds ? 2 : this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
     const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
     this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_FAR_TREES : SNOW_FAR_TREES), atlas), true);
