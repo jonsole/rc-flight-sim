@@ -15,7 +15,8 @@ export const DEFAULT_SETTINGS = {
   fpvTilt: 4,          // degrees of camera uptilt
   fpvFov: 120,         // horizontal degrees
   fpvShake: true,
-  fpvAnalog: true,     // analog video noise effect
+  fpvSystem: 'analog', // 'analog' | 'dji' | 'hdzero' | 'clear' (src/sim/videoLink.js)
+  fpvPower: '25',      // video transmitter, mW
   // Line of sight
   losFov: 80,          // degrees across the screen
   losFovAcross: true,  // (older saves measured it top to bottom: converted on load)
@@ -84,6 +85,11 @@ export function loadSettings() {
       const v = (Number(s.losFov) * Math.PI) / 180;
       s.losFov = Math.round((2 * Math.atan(Math.tan(v / 2) * (16 / 9)) * 180) / Math.PI);
       s.losFovAcross = true;
+    }
+    if (s && 'fpvAnalog' in s) {
+      // The video effect used to be only on or off.
+      if (s.fpvAnalog === false) s.fpvSystem ??= 'clear';
+      delete s.fpvAnalog;
     }
     if (s) return { ...DEFAULT_SETTINGS, ...s };
   } catch {

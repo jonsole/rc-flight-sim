@@ -1,0 +1,262 @@
+// What the FPV goggles show: the finished picture, copied back off the screen
+// and drawn again the way each video system would deliver it over the link
+// (src/sim/videoLink.js).
+//
+//   analog  soft, with colour that smears and fades first; grain, then black
+//           and white sparkles, then lines that tear and roll, then snow
+//   dji     sharp; then soft and blocky as the bit rate falls; bands that
+//           stick on an older picture; then it freezes
+//   hdzero  sharp; then fine detail goes and coloured pixels sprinkle over
+//           it, more and more; then nothing
+//
+// (Copying keeps the screen's own smoothing and colours, and costs nothing
+// in the other views, which never come here.)
+
+import {
+  FramebufferTexture, LinearFilter, Mesh, NoColorSpace, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2,
+} from 'three';
+import { VIDEO_SYSTEMS } from '../sim/videoLink.js';
+
+const smooth = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** How strongly each effect shows (0..1) at a signal to noise ratio, dB. */
+export const EFFECTS = {
+  analog: (snr) => ({
+    grain: 0.05 + 0.5 * smooth(30, 8, snr),
+    sparkle: smooth(15, 2, snr) ** 1.5,
+    fade: smooth(14, 5, snr), // of the colour
+    tear: smooth(9, 0, snr),
+    gone: smooth(6, -3, snr),
+  }),
+  dji: (snr) => ({
+    grain: 0, sparkle: smooth(7, 2, snr), fade: smooth(14, 4, snr), tear: 0, gone: 0,
+  }),
+  hdzero: (snr) => ({
+    grain: smooth(16, 3, snr), sparkle: smooth(10, 0, snr) ** 1.5, fade: smooth(14, 4, snr), tear: smooth(5, 0, snr), gone: 0,
+  }),
+};
+
+const COMMON = /* glsl */ `
+precision highp float;
+uniform sampler2D uPic;
+uniform sampler2D uHeld;
+uniform vec2 uSeed;   // (new every frame)
+uniform float uSlow;  // (new a few times a second)
+uniform float uGrain, uSparkle, uFade, uTear, uGone, uRoll;
+varying vec2 vUv;
+float h21(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+vec3 h23(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yxz + 33.33);
+  return fract((q.xxy + q.yzz) * q.zyx);
+}
+float wave(float x) { // smooth noise along the lines
+  float i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(h21(vec2(i, uSeed.x)), h21(vec2(i + 1.0, uSeed.x)), f);
+}
+vec3 pic(vec2 uv) { return texture2D(uPic, uv).rgb; }
+`;
+
+const BODY = {
+  analog: /* glsl */ `
+  const vec2 LINES = vec2(500.0, 288.0);
+  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  void main() {
+    vec2 uv = vUv;
+    // Losing the sync: lines slip sideways, and the picture rolls.
+    uv.y = fract(uv.y + uRoll);
+    float line = floor(uv.y * LINES.y);
+    float slip = wave(line / 22.0) - 0.5;
+    uv.x += uTear * (0.35 * slip * slip * slip * 4.0 + 0.012 * (h21(vec2(line, uSeed.y)) - 0.5));
+    uv.x += 0.0008 * (h21(vec2(line, uSeed.x)) - 0.5);
+    float inside = step(0.0, uv.x) * step(uv.x, 1.0);
+    // Brightness is soft, colour much softer and a little late.
+    vec2 px = vec2(1.0 / LINES.x, 0.0);
+    vec3 a = pic(uv - px * 0.7), b = pic(uv), c = pic(uv + px * 0.7);
+    float y = dot(0.3 * a + 0.4 * b + 0.3 * c, LUMA);
+    y += 0.25 * (2.0 * dot(b, LUMA) - dot(a, LUMA) - dot(c, LUMA)); // (the camera's sharpening)
+    vec3 wide = 0.25 * (pic(uv - px * 5.0) + pic(uv - px * 2.5) + pic(uv) + pic(uv + px * 2.0));
+    vec3 chroma = wide - dot(wide, LUMA);
+    // Its reflection off something, late.
+    y += 0.10 * uFade * (dot(pic(uv - vec2(0.018, 0.0)), LUMA) - 0.4);
+    vec2 cell = floor(uv * LINES * vec2(1.0, 1.0));
+    float n = h21(cell + uSeed * 91.0) - 0.5;
+    y += uGrain * n * 0.55;
+    chroma += (h23(floor(uv * LINES * vec2(0.16, 0.5)) + uSeed * 57.0) - 0.5) * uGrain * 0.22 * (1.0 - uFade * 0.6);
+    // Sparkles: short dashes along the lines, white or black, with a tail.
+    float run = uv.x * 46.0 + h21(vec2(line, uSeed.x + 3.0)) * 46.0;
+    vec2 dash = vec2(floor(run), line);
+    float hit = h21(dash + uSeed * 23.0);
+    float tail = max(0.0, 1.0 - fract(run) * (1.5 + 9.0 * h21(dash + 7.7)));
+    y = mix(y, step(0.35, h21(dash + 3.1)), step(1.0 - 0.75 * uSparkle, hit) * tail);
+    vec3 col = y * vec3(0.96) + 0.03 + chroma * 1.05 * (1.0 - uFade);
+    // Snow.
+    float snow = h21(cell + uSeed * 37.0 + 5.0);
+    snow = 0.08 + 0.75 * snow * snow + 0.12 * (wave(line / 40.0) - 0.5);
+    col = mix(col, vec3(snow), max(uGone, uTear * (1.0 - inside)));
+    col *= 0.96 + 0.04 * step(0.5, fract(vUv.y * LINES.y));
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  }`,
+  dji: /* glsl */ `
+  const vec2 GRID = vec2(80.0, 45.0); // 16 px blocks of 1280 x 720
+  void main() {
+    vec2 block = floor(vUv * GRID);
+    vec2 uv = vUv;
+    vec2 px = 1.0 / vec2(1280.0, 720.0);
+    // Few bits: fine detail smears, within each block (so their edges show),
+    // and here and there a block is left with next to none.
+    vec2 lo = block / GRID + px, hi = (block + 1.0) / GRID - px;
+    float pick = h21(block + 11.0 * uSlow);
+    float r = uFade * (pick < uFade * 0.12 ? 14.0 : 3.0 + 3.0 * pick);
+    vec3 sharp = pic(uv);
+    vec3 low = 0.2 * sharp;
+    low += 0.1 * (pic(clamp(uv + px * vec2(r, 0.0), lo, hi)) + pic(clamp(uv - px * vec2(r, 0.0), lo, hi)) + pic(clamp(uv + px * vec2(0.0, r), lo, hi)) + pic(clamp(uv - px * vec2(0.0, r), lo, hi)));
+    low += 0.1 * (pic(clamp(uv + px * r * 0.6, lo, hi)) + pic(clamp(uv - px * r * 0.6, lo, hi)) + pic(clamp(uv + px * vec2(r, -r) * 0.6, lo, hi)) + pic(clamp(uv + px * vec2(-r, r) * 0.6, lo, hi)));
+    vec3 col = mix(sharp, low, smoothstep(0.0, 0.25, uFade));
+    // (Colours in fewer steps.)
+    float steps = mix(255.0, 28.0, uFade * uFade);
+    col = floor(col * steps + 0.5) / steps;
+    // Lost packets: from somewhere along a row of blocks, the old picture stays.
+    float row = floor(block.y / 2.0);
+    float bad = step(1.0 - 0.8 * uSparkle, h21(vec2(row, uSlow * 13.0)));
+    float from = h21(vec2(row + 40.0, uSlow * 17.0)) * GRID.x * 0.8;
+    float len = (0.2 + h21(vec2(row + 80.0, uSlow * 19.0))) * GRID.x;
+    bad *= step(from, block.x) * step(block.x, from + len);
+    vec3 off = h23(block + uSlow * 7.0) - 0.5;
+    vec3 held = texture2D(uHeld, uv + off.xy * px * 40.0 * step(0.75, off.z + 0.5)).rgb;
+    col = mix(col, held, bad);
+    gl_FragColor = vec4(mix(col, vec3(0.015), uGone), 1.0);
+  }`,
+  hdzero: /* glsl */ `
+  const vec2 SIZE = vec2(1280.0, 720.0);
+  void main() {
+    vec2 uv = vUv;
+    // Groups of lines arrive shifted when it can hardly find them.
+    float band = floor(uv.y * 90.0);
+    uv.x = fract(uv.x + uTear * step(0.72, h21(vec2(band, uSeed.x))) * (h21(vec2(band, uSeed.y)) - 0.5) * 0.12);
+    vec2 px = 1.0 / SIZE;
+    vec3 sharp = pic(uv);
+    // The coarse picture gets through when the fine detail doesn't.
+    vec2 b8 = (floor(uv * SIZE / 8.0) + 0.5) * 8.0 * px;
+    vec3 coarse = 0.4 * pic(uv) + 0.15 * (pic(b8 + px * 3.0) + pic(b8 - px * 3.0) + pic(b8 + px * vec2(3.0, -3.0)) + pic(b8 + px * vec2(-3.0, 3.0)));
+    vec3 col = mix(sharp, coarse, uFade * 0.85);
+    // Coloured pixels: fine, all over, and more where there is detail.
+    vec2 cell = floor(uv * SIZE / 2.0);
+    vec3 n = h23(cell + uSeed * 71.0) - 0.5;
+    float detail = min(1.0, length(sharp - coarse) * 5.0);
+    col += n * uGrain * (0.16 + 0.35 * detail);
+    // Dropped ones: dots and short dashes of the wrong colour.
+    vec2 dot2 = floor(uv * SIZE / vec2(h21(vec2(band, uSeed.y + 9.0)) > 0.6 ? 14.0 : 4.0, 2.0));
+    float hit = h21(dot2 + uSeed * 43.0);
+    vec3 wrong = h23(dot2 + uSeed * 29.0);
+    wrong = mix(vec3(wrong.x), wrong, 0.6);
+    col = mix(col, wrong, step(1.0 - 0.42 * uSparkle, hit) * 0.8);
+    // Nothing left: near black, with a few specks.
+    vec3 none = vec3(0.02) + 0.05 * step(0.995, h21(cell + uSeed * 13.0));
+    gl_FragColor = vec4(clamp(mix(col, none, uGone), 0.0, 1.0), 1.0);
+  }`,
+};
+
+export class FpvVideo {
+  constructor() {
+    this.scene = new Scene();
+    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.materials = {};
+    this.quad = new Mesh(new PlaneGeometry(2, 2));
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
+    this.size = new Vector2();
+    this.pic = null; // this frame (or the frozen one)
+    this.held = null; // one a little older (DJI's stuck bands)
+    this.roll = 0;
+    this.slow = 0;
+    this.slowFor = 0;
+    this.heldFor = 0;
+  }
+
+  #texture(old) {
+    if (old && old.image.width === this.size.x && old.image.height === this.size.y) return old;
+    old?.dispose();
+    const t = new FramebufferTexture(this.size.x, this.size.y);
+    t.minFilter = t.magFilter = LinearFilter;
+    t.colorSpace = NoColorSpace; // (the screen's own values, passed straight on)
+    t.generateMipmaps = false;
+    t.fresh = true;
+    return t;
+  }
+
+  #material(key) {
+    return (this.materials[key] ??= new ShaderMaterial({
+      uniforms: Object.fromEntries(['uPic', 'uHeld', 'uSlow', 'uGrain', 'uSparkle', 'uFade', 'uTear', 'uGone', 'uRoll'].map((k) => [k, { value: k === 'uPic' || k === 'uHeld' ? null : 0 }])
+        .concat([['uSeed', { value: new Vector2() }]])),
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: COMMON + BODY[key],
+      depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+    }));
+  }
+
+  /** Is the goggles' picture stuck? (Then the scene needn't be drawn.) */
+  stuck(link) {
+    return link.frozen && this.pic != null && !this.pic.fresh;
+  }
+
+  /** Call when not in FPV: gives the textures back. */
+  release() {
+    this.pic?.dispose();
+    this.held?.dispose();
+    this.pic = this.held = null;
+  }
+
+  /** After the scene is drawn: what comes out of the goggles. */
+  draw(renderer, link, dt) {
+    const key = Object.keys(BODY).find((k) => VIDEO_SYSTEMS[k] === link.system);
+    if (!key) return;
+    renderer.getDrawingBufferSize(this.size);
+    const stuck = this.stuck(link);
+    if (!stuck) {
+      this.pic = this.#texture(this.pic);
+      renderer.copyFramebufferToTexture(this.pic);
+      this.pic.fresh = false;
+      if (key === 'dji') {
+        this.held = this.#texture(this.held);
+        this.heldFor += dt;
+        if (this.held.fresh || this.heldFor > 0.5) {
+          renderer.copyFramebufferToTexture(this.held);
+          this.held.fresh = false;
+          this.heldFor = 0;
+        }
+      }
+    }
+    const m = this.#material(key);
+    const u = m.uniforms;
+    const e = EFFECTS[key](link.snr);
+    u.uPic.value = this.pic;
+    u.uHeld.value = this.held;
+    if (!(stuck && key === 'dji')) u.uSeed.value.set(1 + Math.random() * 97, 1 + Math.random() * 97);
+    if ((this.slowFor += dt) > 0.15 && !stuck) {
+      this.slowFor = 0;
+      this.slow = 1 + Math.floor(Math.random() * 97);
+    }
+    u.uSlow.value = this.slow;
+    if (!(stuck && key === 'dji')) {
+      u.uGrain.value = e.grain;
+      u.uSparkle.value = e.sparkle;
+      u.uFade.value = e.fade;
+      u.uTear.value = e.tear;
+    }
+    u.uGone.value = link.noPicture ? 1 : e.gone;
+    // Rolls while the sync is lost, and settles back when it's found.
+    this.roll = e.tear > 0.75 ? (this.roll + dt * 1.3 * e.tear) % 1 : this.roll * Math.exp(-dt * 12);
+    u.uRoll.value = this.roll;
+    this.quad.material = m;
+    renderer.render(this.scene, this.camera);
+  }
+}

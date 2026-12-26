@@ -22,6 +22,8 @@ import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
 import { Shadows, useShadowLayers } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
+import { FpvVideo } from './view/fpvVideo.js';
+import { VideoLink } from './sim/videoLink.js';
 import { Peers } from './view/peers.js';
 import { addNavLights } from './view/navlights.js';
 import { Multiplayer } from './net/multiplayer.js';
@@ -319,21 +321,10 @@ const challenges = new Challenges({
   aircraftName: () => entry.name,
   aiFlyers: () => ai.pilots,
 });
-const analog = document.getElementById('analog');
-{
-  // Static noise tile for the analog-video effect.
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const img = g.createImageData(128, 128);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = Math.random() * 255;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  analog.style.setProperty('--noise', `url(${c.toDataURL()})`);
-}
+// The FPV goggles' picture: analog, DJI or HDZero, over a radio link.
+const videoLink = new VideoLink();
+const fpvVideo = new FpvVideo();
+const bodyUp = new Vector3();
 
 let paused = false;
 let assistFlash = 0; // seconds to show the assist-mode banner
@@ -1032,7 +1023,6 @@ paused = true; // until the splash is dismissed
 let last = performance.now();
 const windTmp = new Vector3();
 const windsockPos = new Vector3(obstacles.windsock?.x ?? 0, obstacles.windsock?.height ?? 5, obstacles.windsock?.z ?? 0);
-let rssi = 99;
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1175,9 +1165,22 @@ function frame(now) {
 
   const eye = rig.pilotEye();
   const dist = eye.distanceTo(aircraft.position);
-  // Fake RSSI / video quality falls off with range and when low behind terrain.
-  rssi = Math.max(0, Math.min(99, Math.round(99 - dist / 8)));
-  analog.style.opacity = fpv && settings.fpvAnalog ? String(0.06 + Math.max(0, (dist - 250) / 900)) : '0';
+  // The FPV video: from the plane you're riding in to the goggles on your head.
+  const goggles = fpv && !editor.active && settings.fpvSystem !== 'clear';
+  if (goggles) {
+    const ac = watched ? watched.pilot.ac : aircraft;
+    if (videoLink.from !== ac) {
+      videoLink.reset();
+      videoLink.from = ac;
+    }
+    videoLink.update(paused ? 0 : dt, {
+      system: settings.fpvSystem, power: Number(settings.fpvPower) || 25, from: ac.position, to: eye,
+      up: bodyUp.set(0, 1, 0).applyQuaternion(ac.orientation), speed: ac.velocity.length(), obstacles,
+    });
+  } else if (videoLink.from) {
+    videoLink.from = null;
+    fpvVideo.release();
+  }
 
   // Only uniform falling snow limits visibility in every direction.
   {
@@ -1188,8 +1191,11 @@ function frame(now) {
     }
   }
   glare.update(rig.camera, world, obstacles, dt, settings.sunGlare !== false && !editor?.active);
-  world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
-  renderer.render(world.scene, rig.camera);
+  if (!goggles || !fpvVideo.stuck(videoLink)) {
+    world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
+    renderer.render(world.scene, rig.camera);
+  }
+  if (goggles) fpvVideo.draw(renderer, videoLink, dt);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
     stall,
@@ -1198,7 +1204,7 @@ function frame(now) {
     showControlFlow: settings.showControlFlow,
     wind: showWind ? windArrows.local : null,
     home: eye,
-    rssi,
+    video: goggles ? videoLink : null,
     paused,
     inputSource: input.source,
     touch: touch.visible,

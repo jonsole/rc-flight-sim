@@ -1,6 +1,8 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
 import { stallBand, STALL_COLOURS } from '../view/stallView.js';
+import { VIDEO_SYSTEMS } from '../sim/videoLink.js';
+import { EFFECTS } from '../view/fpvVideo.js';
 
 function signed(v) {
   return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
@@ -100,6 +102,9 @@ export class OSD {
       const s = Math.min(1.4, Math.max(0.8, this.h / 720));
       const fs = 18 * s * 1.3;
       const y = this.h / 2 - 60 * s;
+      // (Digital goggles say when the picture is stuck or gone.)
+      if (info.video?.noPicture) this.#message('NO VIDEO SIGNAL', y - fs * 1.6, fs);
+      else if (info.video?.frozen) this.#message('VIDEO FROZEN', y - fs * 1.6, fs);
       if (ac.crashed) this.#message(`CRASH: ${ac.crashReason.toUpperCase()}`, y, fs);
       else if (ac.inFoliage) this.#message('IN THE TREES', y, fs);
       else if (ac.held) this.#message('STICKS TO AIM, THROTTLE UP TO LAUNCH', y, fs);
@@ -167,6 +172,14 @@ export class OSD {
     // Touch screens: keep clear of the button bar on top and the sticks below.
     const top = pad + (info.touch ? 40 : 0);
     const att = ac.attitude();
+    // Analog: the flight controller draws this into the picture it sends, so
+    // the static eats it too. Digital goggles draw it themselves.
+    const video = info.video;
+    if (video && video.system === VIDEO_SYSTEMS.analog) {
+      const e = EFFECTS.analog(video.snr);
+      ctx.globalAlpha = Math.max(0, 1 - 0.35 * e.sparkle * Math.random() - e.gone);
+      ctx.translate(e.tear * 40 * (Math.random() - 0.5), 0);
+    }
 
     // Artificial horizon, scaled to match the real horizon for this FOV.
     const ppr = h / 2 / Math.tan(((info.vfov || 60) * Math.PI) / 360); // px per radian (small-angle)
@@ -210,7 +223,11 @@ export class OSD {
     this.#text(`${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
     const t = this.flightTime;
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
-    this.#text(`RSSI ${info.rssi}`, w - pad, top + fs * 1.3, 'right', fs * 0.85);
+    if (video) {
+      const weak = video.rssi < 25;
+      const reading = video.system === VIDEO_SYSTEMS.dji ? `${video.frozen ? 0 : video.bitrate} Mbps` : `RSSI ${video.rssi}`;
+      this.#text(reading, w - pad, top + fs * 1.3, 'right', fs * 0.85, weak ? '#ffba55' : undefined);
+    }
 
     if (info.stall) this.#stall(info.stall, pad, top + fs * (info.showLoads ? 5.2 : 3.9), Math.min(15, fs * .85));
     if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
@@ -263,6 +280,8 @@ export class OSD {
     this.#text(`${String(Math.round(hdg) % 360).padStart(3, '0')}°`, w / 2, top, 'center', fs);
     this.#text(info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
     if (info.assistFlash) this.#text(`ASSIST: ${info.assist}`, w / 2, h / 2 + 70 * s, 'center', fs * 1.2);
+    ctx.globalAlpha = 1;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.#alerts(ac, info, true);
   }
 

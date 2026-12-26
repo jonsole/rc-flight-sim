@@ -556,7 +556,7 @@ streamer or a ball).
 | View | What it is |
 | --- | --- |
 | Line of sight | You stand at the flight line, 1.7 m eye height, and track the model. Optional auto-zoom keeps it visible at range. Pilot position is adjustable. |
-| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration and an optional analog-video effect. |
+| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration, and the video link: analog static, DJI digital that goes blocky and freezes, HDZero that breaks up into pixels, or a perfect picture. It weakens with distance, behind trees, buildings and hills, and with the angle of the antenna (`src/sim/videoLink.js`, `src/view/fpvVideo.js`). |
 | Chase | A follow camera, handy while learning. |
 
 ## Flight model
