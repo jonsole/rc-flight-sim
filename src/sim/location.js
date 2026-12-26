@@ -207,6 +207,8 @@ const GLOCKNERHOF = {
     // (the LIDAR took it for a tree).
     tents: [{ x: -4, z: 30, r: 7.5, wall: 0.18, h: 7.5, sides: 12, colors: ['#f9faf3', '#27aa58'], marquee: true }],
     noTrees: [{ x: -4, z: 30, r: 8 }],
+    // The Drau valley's own conifers (no English park cedars or stone pines).
+    coniferMix: [['spruce', 70], ['larch', 15], ['scotsPine', 15]],
     // Amenities across the road and nine assembly stations behind the net.
     // Locations estimated from https://glocknerhof.at/modellfliegen/flugplaetze/
     hut: { x: -49.5, z: 24, w: 7, d: 6, wall: 2.6, ridge: 4.2, cabin: true },

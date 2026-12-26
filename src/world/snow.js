@@ -277,10 +277,10 @@ export function addSnowCover(material, opts = {}) {
           if (boughSnow >= 0.0) {
             // (Far off the pictures have averaged it: less sharp, a grey-green mix.)
             #ifdef IMPOSTOR
-              float need = mix(1.2, 0.62, smoothstep(0.0, 0.8, snowHere));
+              float need = mix(1.25, 0.66, smoothstep(0.0, 0.8, snowHere));
               s = smoothstep(need - 0.3, need + 0.3, boughSnow + 0.2 * (clump - 0.5)) * 0.9;
             #else
-              float need = mix(1.05, 0.46, smoothstep(0.0, 0.8, snowHere));
+              float need = mix(1.05, 0.54, smoothstep(0.0, 0.8, snowHere));
               s = smoothstep(need - 0.13, need + 0.13, boughSnow + 0.5 * (clump - 0.5)) * 0.95;
             #endif
             normal = normalize(mix(normal, upV, 0.35 * s));

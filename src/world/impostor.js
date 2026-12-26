@@ -156,13 +156,14 @@ export function bakeImpostors(renderer, shapes, size = 128) {
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       uniform sampler2D uBig;
+      uniform float uThin;
       varying vec2 vUv;
       void main() {
         vec2 px = 1.0 / vec2(textureSize(uBig, 0));
-        gl_FragColor = 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
+        gl_FragColor = uThin * 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
                              + texture2D(uBig, vUv + px * vec2(1.0, -1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, -1.0)));
       }`,
-    uniforms: { uBig: { value: big.texture } },
+    uniforms: { uBig: { value: big.texture }, uThin: { value: 1 } },
     depthTest: false,
     depthWrite: false,
     blending: NoBlending,
@@ -187,6 +188,8 @@ export function bakeImpostors(renderer, shapes, size = 128) {
       // (Its own leaves: a row of the leaf atlas; broadleaf crowns, beech.)
       mat.uniforms.uLeafRow.value = s.leafRow ?? LEAF_ROWS.indexOf('beech');
       mat.uniforms.uBoughs.value = BOUGH_ROWS.includes(LEAF_ROWS[s.leafRow]) ? 1 : 0;
+      // (A bush's many twigs, drawn thinner: they'd run together into a solid lump.)
+      shrink.uniforms.uThin.value = leafy ? 1 : s.thin ?? 1;
       const R = s.stretch ?? 1; // its height for its width, typically
       mat.uniforms.uStretch.value = R;
       const mesh = new Mesh(leafy ? s.leafy : s.twigs, mat);
@@ -286,7 +289,8 @@ export function makeImpostor(material, atlas) {
         varying vec2 vImpUv;
         flat out float vImpShape;
         flat out float vImpRow;
-        flat out float vImpAz;`)
+        flat out float vImpAz;
+        flat out float vImpBelow;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           // Face the camera, kept upright (as the pictures were drawn).
@@ -298,6 +302,8 @@ export function makeImpostor(material, atlas) {
           right = length(right) < 1e-3 ? vec3(1.0, 0.0, 0.0) : normalize(right);
           vec3 up = cross(toCam, right);
           float el = asin(clamp(toCam.y, -1.0, 1.0));
+          // (Seen from below, up a hillside, there's less snow to see.)
+          vImpBelow = smoothstep(0.0, 0.45, -el);
           // Which pictures (heights) to blend.
           vImpRow = clamp(degrees(el) / 35.0, 0.0, ${ROWS.length - 1}.0 - 0.001);
           // ... and sides: the camera's direction in the tree's own (turned) frame.
@@ -328,6 +334,7 @@ export function makeImpostor(material, atlas) {
         flat in float vImpShape;
         flat in float vImpRow;
         flat in float vImpAz;
+        flat in float vImpBelow;
         flat in float vBare;
         flat in float vSpecies;
         uniform vec3 uImpBarkCol[${LEAF_ROWS.length}];
@@ -357,7 +364,7 @@ export function makeImpostor(material, atlas) {
         // Leaves still on at this time of year (as on the leafy cards).
         float fallAt = nrm.a / max(alb.a, 0.01);
         bool ofBoughs = ${BOUGH_ROWS.map((n) => `abs(vSpecies - ${LEAF_ROWS.indexOf(n)}.0) < 0.5`).join(' || ')};
-        float boughSnow = ofBoughs ? clamp(fallAt * 2.0 - 1.0, 0.0, 1.0) : -1.0;
+        float boughSnow = ofBoughs ? clamp(fallAt * 2.0 - 1.0 - 0.4 * vImpBelow, 0.0, 1.0) : -1.0;
         float boughLit = clamp(alb.g / max(alb.a, 0.01) * 1.1, 0.0, 1.0);
         // Soft edges: how much of this pixel is leaf (or twig), from the
         // picture's coverage, drawn with the screen's anti-aliasing
