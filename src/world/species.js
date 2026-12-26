@@ -95,12 +95,14 @@ export const WOOD = {
  * of boughs (0: none, a dense mass), how they `droop`, `open` (gaps between
  * the tiers' sprays), and the boughs' `up` angle (radians, + up); `crownW`
  * its crown's radius (x height), `cards` and `size` more and bigger sprays.
+ * `fronds`: whole boughs, a feathery frond each, whose slope goes from `rise`
+ * at the top of the tree to `-droop` at the bottom.
  */
 export const CONIFER = {
   scotsPine: { base: 0.5, crownW: 0.27, width: 1, profile: (y) => Math.pow(Math.sin(Math.PI * Math.min(1, 0.08 + y)), 0.5) * (1 - 0.3 * y), tiers: 0, droop: 0, open: 0.3, up: 0.3, clumpy: 0.75, cards: 1.1, size: 1.25 },
-  spruce: { base: 0.06, crownW: 0.22, width: 1, profile: (y) => Math.pow(1 - y, 1.05), tiers: 11, droop: 0.22, open: 0.2, up: -0.05, clumpy: 0.1 },
+  spruce: { base: 0.04, crownW: 0.22, width: 1, profile: (y) => Math.pow(1 - y, 0.8), tiers: 25, fronds: true, rise: 0.6, droop: 0.6, open: 0, up: 0, clumpy: 0 },
   leyland: { base: 0.06, crownW: 0.19, width: 1, profile: (y) => Math.pow(1 - y, 0.6) * (0.85 + 0.15 * Math.sin(Math.PI * y)), tiers: 0, droop: 0, open: 0, up: 0.6, clumpy: 0.15, cards: 2.4, size: 1.3 },
-  larch: { base: 0.12, crownW: 0.2, width: 1, profile: (y) => Math.pow(1 - y, 1.1), tiers: 9, droop: 0.3, open: 0.4, up: 0.1, clumpy: 0.15 },
+  larch: { base: 0.12, crownW: 0.2, width: 1, profile: (y) => Math.pow(1 - y, 0.9), tiers: 20, fronds: true, rise: 0.5, droop: 0.25, open: 0, up: 0, clumpy: 0 },
   // Corsican pine: straighter, darker, a narrower crown high up.
   corsicanPine: { base: 0.42, crownW: 0.2, width: 1, profile: (y) => Math.pow(Math.sin(Math.PI * Math.min(1, 0.1 + y * 0.95)), 0.55) * (1 - 0.45 * y), tiers: 0, droop: 0, open: 0.3, up: 0.35, clumpy: 0.65, cards: 1.1, size: 1.2 },
   // Stone pine: a flat umbrella on a bare trunk.
@@ -108,7 +110,7 @@ export const CONIFER = {
   // Cedar of Lebanon: very broad, flat, level layers.
   cedar: { base: 0.18, crownW: 0.45, width: 1, profile: (y) => Math.pow(1 - y, 0.55), tiers: 6, droop: -0.04, open: 0.55, up: 0.0, clumpy: 0.1, cards: 1.4 },
   // Douglas fir: a tall soft cone of drooping tiers.
-  douglasFir: { base: 0.08, crownW: 0.2, width: 1, profile: (y) => Math.pow(1 - y, 1.0), tiers: 12, droop: 0.14, open: 0.25, up: 0.02, clumpy: 0.1 },
+  douglasFir: { base: 0.06, crownW: 0.2, width: 1, profile: (y) => Math.pow(1 - y, 0.85), tiers: 24, fronds: true, rise: 0.6, droop: 0.3, open: 0, up: 0, clumpy: 0 },
   // Lawson cypress: a dense narrow cone.
   lawson: { base: 0.04, crownW: 0.16, width: 1, profile: (y) => Math.pow(1 - y, 0.85), tiers: 0, droop: 0, open: 0, up: 0.6, clumpy: 0.1, cards: 2.3, size: 1.25 },
   yew: { base: 0.1, crownW: 0.36, width: 1, profile: (y) => Math.pow(Math.sin(Math.PI * (0.1 + 0.75 * y)), 0.8) * (1 - 0.35 * y), tiers: 0, droop: 0, open: 0.05, up: 0.4, clumpy: 0.25, cards: 3, size: 1.25, fill: 0.7 },

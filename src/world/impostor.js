@@ -14,9 +14,9 @@
 //   bark    branch colour, alpha = branch there
 import {
   WebGLRenderTarget, OrthographicCamera, Scene, Mesh, ShaderMaterial, BufferGeometry,
-  Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace,
+  Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace, NoBlending, PlaneGeometry,
 } from 'three';
-import { bendGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
+import { bendGLSL, boughGLSL, boughSnowGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
 import { leafLighting, leafUniforms } from './trees.js';
 
@@ -24,10 +24,18 @@ import { leafLighting, leafUniforms } from './trees.js';
 export const ROWS = [0, 35, 70];
 /** Sides drawn (azimuths, a quarter turn apart), so a tree turned any way shows the side you see. */
 export const AZ = 4;
+/** The species drawn as whole boughs (species.js CONIFER fronds). */
+const BOUGH_ROWS = ['spruce'];
+/** Pictures are this many times as tall as wide (trees are)... */
+const TALL = 2;
+/** ... and drawn this many times finer first. */
+const FINE = 4;
 /** The card's half-size, in unit crowns (the leaf cards reach ~1.35). */
 const FRAME = 1.45;
 
 const BAKE_VERT = /* glsl */ `
+  ${boughGLSL}
+  varying float vBough;
   attribute vec2 aCorner;
   attribute vec3 aCard;
   attribute vec3 aFlat;
@@ -40,6 +48,7 @@ const BAKE_VERT = /* glsl */ `
   uniform float uStretch;
   void main() {
     vUp = 0.5;
+    vBough = -1.0;
     // The crown stretched to its typical height (its leaf tufts kept round,
     // as the leafy trees draw them).
     vec3 transformed = position * vec3(1.0, uStretch, 1.0);
@@ -51,10 +60,15 @@ const BAKE_VERT = /* glsl */ `
       vec3 off = camR * cr.x + camU * cr.y;
       if (dot(aFlat, aFlat) > 1e-6) {
         // (Flat sprays along their boughs, as on the leafy conifers.)
-        vec3 along = normalize(aFlat);
-        vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), along) + vec3(1e-4, 0.0, 0.0));
+        vec3 across;
+        vec3 along = boughAlong(aFlat, uStretch, across);
         vec2 cf = aCorner * aCard.x;
         off = along * cf.y * 1.2 + across * cf.x * 0.85;
+        if (length(aFlat) > 1.5) {
+          vec3 over = cross(along, across);
+          over *= sign(over.y + 1e-5);
+          vBough = smoothstep(-0.06, 0.1, dot(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]), over));
+        }
       }
       transformed += off;
       vUp = clamp((transformed.y / uStretch + 0.6) / 1.3, 0.0, 1.0); // (as the leafy cards: up the crown)
@@ -66,10 +80,13 @@ const BAKE_VERT = /* glsl */ `
     gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
   }`;
 const BAKE_FRAG = /* glsl */ `
+  ${boughSnowGLSL}
+  varying float vBough;
   #define LEAF_GRID vec2(4.0, ${LEAF_ROWS.length}.0)
   uniform sampler2D uLeaf;
   uniform float uMode; // 0 colour, 1 normal and when
   uniform float uLeafRow;
+  uniform float uBoughs;
   uniform float uLeafy;
   varying vec2 vUv;
   varying vec3 vCol;
@@ -91,6 +108,8 @@ const BAKE_FRAG = /* glsl */ `
       float tint = t.b / t.a - 0.5; // each leaf's own tint (as on the leafy cards)
       c *= vec3(1.0 + tint * 0.36, 1.0 + tint * 0.07, 1.0 - tint * 0.45) * (1.0 + tint * 0.06);
       fallAt = clamp((t.g / t.a) / 1.02 / (1.0 + 0.8 * (1.0 - vWhen)), 0.0, 1.0);
+      // (An evergreen's never fall: that's where its boughs' snow is kept.)
+      if (uBoughs > 0.5) fallAt = 0.5 + 0.5 * max(0.0, boughSnowAt(vBough, vUv));
     }
     // (Bark is drawn at half brightness: its colours go over 1.)
     if (uMode < 0.5) gl_FragColor = vec4(uLeafy > 0.5 ? c : c * 0.5, 1.0);
@@ -101,11 +120,19 @@ const BAKE_FRAG = /* glsl */ `
  * Draw the atlases.
  * @param {import('three').WebGLRenderer} renderer
  * @param {{ leafy: BufferGeometry, twigs: BufferGeometry }[]} shapes  unit crowns
- * @param {number} tile  pixels per picture
+ * @param {number} size  pixels across a picture (more where there are only a
+ *   few shapes, as in a spruce wood: it's no bigger an atlas)
  */
-export function bakeImpostors(renderer, shapes, tile = 128) {
-  const W = shapes.length * tile;
-  const H = ROWS.length * AZ * tile;
+export function bakeImpostors(renderer, shapes, size = 128) {
+  // (Only the shapes this site has get a column.)
+  const column = [];
+  let columns = 0;
+  for (const s of shapes) column.push(s ? columns++ : 0);
+  columns = Math.max(1, columns);
+  const tile = columns <= 4 ? Math.min(160, size * 2) : size;
+  const tileH = tile * TALL;
+  const W = columns * tile;
+  const H = ROWS.length * AZ * tileH;
   const target = () => {
     // Mipmaps for the distance: the pictures' edges are clear (and the
     // colours are divided by coverage when read), so they don't bleed.
@@ -118,11 +145,32 @@ export function bakeImpostors(renderer, shapes, tile = 128) {
   const mat = new ShaderMaterial({
     vertexShader: BAKE_VERT,
     fragmentShader: BAKE_FRAG,
-    uniforms: { uLeaf: { value: leafTexture() }, uMode: { value: 0 }, uLeafy: { value: 1 }, uLeafRow: { value: LEAF_ROWS.indexOf('beech') }, uStretch: { value: 1 } },
+    uniforms: { uLeaf: { value: leafTexture() }, uMode: { value: 0 }, uLeafy: { value: 1 }, uLeafRow: { value: LEAF_ROWS.indexOf('beech') }, uStretch: { value: 1 }, uBoughs: { value: 0 } },
     vertexColors: true,
     side: DoubleSide,
   });
   const scene = new Scene();
+  // Each picture is drawn big, then shrunk: soft edges, thin twigs kept.
+  const big = new WebGLRenderTarget(tile * FINE, tileH * FINE, { depthBuffer: true, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter });
+  const shrink = new ShaderMaterial({
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uBig;
+      varying vec2 vUv;
+      void main() {
+        vec2 px = 1.0 / vec2(textureSize(uBig, 0));
+        gl_FragColor = 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
+                             + texture2D(uBig, vUv + px * vec2(1.0, -1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, -1.0)));
+      }`,
+    uniforms: { uBig: { value: big.texture } },
+    depthTest: false,
+    depthWrite: false,
+    blending: NoBlending,
+  });
+  const quad = new Mesh(new PlaneGeometry(2, 2), shrink);
+  quad.frustumCulled = false;
+  const flat = new Scene();
+  flat.add(quad);
   const cam = new OrthographicCamera(-FRAME, FRAME, FRAME, -FRAME, 0.1, 20);
   const prev = { target: renderer.getRenderTarget(), color: renderer.getClearColor(new Color()), alpha: renderer.getClearAlpha(), auto: renderer.autoClear, xr: renderer.xr.enabled, shadow: renderer.shadowMap.autoUpdate };
   renderer.xr.enabled = false;
@@ -133,10 +181,12 @@ export function bakeImpostors(renderer, shapes, tile = 128) {
     renderer.clear(true, true, true);
     mat.uniforms.uMode.value = mode;
     mat.uniforms.uLeafy.value = leafy;
-    shapes.forEach((s, col) => {
+    shapes.forEach((s, index) => {
+      const col = column[index];
       if (!s) return; // (a shape this site doesn't have: left empty)
       // (Its own leaves: a row of the leaf atlas; broadleaf crowns, beech.)
       mat.uniforms.uLeafRow.value = s.leafRow ?? LEAF_ROWS.indexOf('beech');
+      mat.uniforms.uBoughs.value = BOUGH_ROWS.includes(LEAF_ROWS[s.leafRow]) ? 1 : 0;
       const R = s.stretch ?? 1; // its height for its width, typically
       mat.uniforms.uStretch.value = R;
       const mesh = new Mesh(leafy ? s.leafy : s.twigs, mat);
@@ -157,13 +207,15 @@ export function bakeImpostors(renderer, shapes, tile = 128) {
           cam.far = 20 * Math.max(1, R);
           cam.updateProjectionMatrix();
           cam.updateMatrixWorld();
-          const y = (row * AZ + az) * tile;
-          rt.viewport.set(col * tile, y, tile, tile);
-          rt.scissor.set(col * tile, y, tile, tile);
+          renderer.setRenderTarget(big);
+          renderer.clear(true, true, false);
+          renderer.render(scene, cam);
+          const y = (row * AZ + az) * tileH;
+          rt.viewport.set(col * tile, y, tile, tileH);
+          rt.scissor.set(col * tile, y, tile, tileH);
           rt.scissorTest = true;
           renderer.setRenderTarget(rt);
-          renderer.clearDepth();
-          renderer.render(scene, cam);
+          renderer.render(flat, cam);
         }
       });
       scene.remove(mesh);
@@ -176,7 +228,10 @@ export function bakeImpostors(renderer, shapes, tile = 128) {
   renderer.autoClear = prev.auto;
   renderer.xr.enabled = prev.xr;
   mat.dispose();
-  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns: shapes.length };
+  shrink.dispose();
+  quad.geometry.dispose();
+  big.dispose();
+  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns, column };
 }
 
 /** The impostor card for shape `index` (a quad, -1..1, that knows its shape). */
@@ -207,6 +262,7 @@ export function makeImpostor(material, atlas) {
     uImpNormal: { value: atlas.normal },
     uImpBark: { value: atlas.bark },
     uImpCols: { value: atlas.columns },
+    uImpColumn: { value: atlas.column },
     uImpBarkCol: { value: LEAF_ROWS.map((n) => new Color().setHSL(...(SPECIES[n]?.bark ?? BARK), SRGBColorSpace)) },
   };
   const prev = material.onBeforeCompile;
@@ -222,6 +278,7 @@ export function makeImpostor(material, atlas) {
         // corrupting the automatic mip level and leaving horizontal gaps.
         flat out float vBend;
         attribute float aShape;
+        uniform float uImpColumn[${atlas.column.length}];
         attribute float aBare;
         attribute float aSpecies;
         flat out float vBare;
@@ -255,7 +312,7 @@ export function makeImpostor(material, atlas) {
           // Project the droop into the picture, fading it from overhead.
           vBend = crownBend(aSpecies) * cos(el) / (2.0 * ${FRAME.toFixed(2)});
           vImpUv = position.xy * 0.5 + 0.5;
-          vImpShape = aShape;
+          vImpShape = uImpColumn[int(aShape + 0.5)];
           vBare = aBare;
           vSpecies = aSpecies;
         }`);
@@ -299,6 +356,9 @@ export function makeImpostor(material, atlas) {
         vec4 brk = impPick(uImpBark, r0, rt, a0, a1, at);
         // Leaves still on at this time of year (as on the leafy cards).
         float fallAt = nrm.a / max(alb.a, 0.01);
+        bool ofBoughs = ${BOUGH_ROWS.map((n) => `abs(vSpecies - ${LEAF_ROWS.indexOf(n)}.0) < 0.5`).join(' || ')};
+        float boughSnow = ofBoughs ? clamp(fallAt * 2.0 - 1.0, 0.0, 1.0) : -1.0;
+        float boughLit = clamp(alb.g / max(alb.a, 0.01) * 1.1, 0.0, 1.0);
         // Soft edges: how much of this pixel is leaf (or twig), from the
         // picture's coverage, drawn with the screen's anti-aliasing
         // (alpha to coverage) rather than a hard cut-out.

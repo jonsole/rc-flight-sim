@@ -57,6 +57,25 @@ export const bendGLSL = `float crownBend(float row) {
 }`;
 
 /**
+ * Which way a flat spray lies: the way along it (aFlat, in the crown's
+ * space, stretched `tall`) and across it. A whole bough's aFlat is 3 + its
+ * roll about that way (radians) long: its two halves hang down either side.
+ */
+export const boughGLSL = `
+vec3 boughAlong(vec3 way, float tall, out vec3 across) {
+  float l = length(way);
+  vec3 along = normalize(way * vec3(1.0, tall, 1.0));
+  across = normalize(cross(vec3(0.0, 1.0, 0.0), along) + vec3(1e-4, 0.0, 0.0));
+  if (l > 1.5) {
+    along = way / l; // (its slope is given as it's seen)
+    float roll = l - 3.0;
+    across = across * cos(roll) + cross(along, across) * sin(roll);
+  }
+  return along;
+}
+`;
+
+/**
  * Each species' leaf: how big against the 16 cm average, how many more to
  * cover as much (open, compound leaves need more), and its outline, drawn
  * tip up from (0, -len) to the stalk at (0, len).
@@ -94,14 +113,8 @@ const LEAF_FORMS = {
   scotsPine: { size: 1.5, more: 1.3, draw: (g, len) => {
     for (let k = 0; k < 12; k++) needle(g, 0, len * 0.6, ((k / 11) - 0.5) * 2.2, len * 1.5, len * 0.07);
   } },
-  // Spruce: bottlebrush twigs of short stiff needles.
-  spruce: { size: 1.1, more: 1.1, draw: (g, len) => {
-    g.fillRect(-len * 0.04, -len, len * 0.08, len * 2);
-    for (let k = 0; k < 14; k++) {
-      const y = -len * 0.9 + (k / 13) * len * 1.8;
-      for (const sd of [-1, 1]) needle(g, 0, y, sd * 0.9, len * 0.38, len * 0.06);
-    }
-  } },
+  // Spruce: a whole bough to a picture (see boughPicture).
+  spruce: { bough: true },
   // Leyland cypress: flat feathery fronds of tiny scale-leaves.
   leyland: { size: 1.1, more: 1.05, draw: (g, len) => {
     for (let k = -2; k <= 2; k++) {
@@ -112,10 +125,8 @@ const LEAF_FORMS = {
       }
     }
   } },
-  // Larch: soft rosettes of short needles.
-  larch: { size: 0.7, more: 1.2, draw: (g, len) => {
-    for (let k = 0; k < 16; k++) needle(g, 0, 0, (k / 16) * Math.PI * 2, len * 0.75, len * 0.07);
-  } },
+  // Larch: a whole bough too, airier.
+  larch: { bough: true, airy: true },
   // Cedar: dense little rosettes of short stiff needles.
   cedar: { size: 0.8, more: 1.3, draw: (g, len) => {
     for (let k = 0; k < 22; k++) needle(g, 0, 0, (k / 22) * Math.PI * 2 + 0.1, len * 0.55, len * 0.09);
@@ -129,6 +140,46 @@ const LEAF_FORMS = {
     }
   } },
 };
+
+/**
+ * A spruce bough, from its foot at the bottom of the picture (T across) to
+ * its tip at the top: twigs to either side, longest a third of the way out,
+ * brushes of short needles, dark along the middle and bright at the tips. A
+ * larch's (`airy`) has fewer, in soft tufts that fall one by one in autumn.
+ */
+function boughPicture(g, T, rnd, airy = false) {
+  const twigs = [];
+  const N = airy ? 14 : 19;
+  for (let i = 0; i < N; i++) {
+    for (const sd of [-1, 1]) {
+      const t = Math.min(0.97, (i + 0.25 * sd + 0.3 + (rnd() - 0.5) * 0.5) / N);
+      const long = Math.pow(Math.min(1, (t + 0.08) / 0.32), 0.7) * Math.pow(1 - t, 0.7) + 0.05;
+      twigs.push([T / 2, T * (0.985 - 0.93 * t), sd * (1.12 - 0.5 * t + (rnd() - 0.5) * 0.22), T * 0.49 * long * (0.72 + rnd() * 0.36), t]);
+    }
+  }
+  twigs.push([T / 2, T * 0.985, 0, T * 0.96, 0.5]);
+  for (const [x, y, a, l, t] of twigs) {
+    const fall = Math.round(5 + rnd() * 250);
+    const tint = clampByte(70 + rnd() * 120);
+    const at = (k) => `rgb(${clampByte(k * LEAF_K)},${fall},${tint})`;
+    const w = Math.min(T * 0.03, l * 0.2);
+    const bright = 0.85 + rnd() * 0.3;
+    g.fillStyle = at(135 * bright);
+    // (Solid along its middle, so it holds together far off.)
+    needle(g, x, y, a, l, w * (airy ? 0.6 : 1.5));
+    const n = Math.max(3, Math.round(l / (T * 0.013)));
+    for (let k = 0; k < n; k++) {
+      const u = k / n;
+      const px = x + Math.sin(a) * l * u;
+      const py = y - Math.cos(a) * l * u;
+      const len = w * (1.25 - 0.6 * u) * (0.8 + rnd() * 0.4);
+      const k2 = clampByte((140 + 75 * u + 20 * t + rnd() * 35) * bright * LEAF_K);
+      g.fillStyle = airy ? `rgb(${k2},${Math.round(5 + rnd() * 250)},${tint})` : `rgb(${k2},${fall},${tint})`;
+      if (airy) for (const turn of [-1.7, 1.7]) needle(g, px, py, a + turn, len * 0.9, Math.max(0.9, T * 0.009));
+      for (const sd of [-1, 1]) needle(g, px, py, a + sd * (0.75 + rnd() * 0.2), len, Math.max(0.9, T * 0.0085));
+    }
+  }
+}
 
 /** A needle from (x, y), pointing at angle a (0 up), l long, w wide. */
 function needle(g, x, y, a, l, w) {
@@ -405,6 +456,12 @@ export function leafTexture() {
       g.beginPath();
       g.rect(ox, oy, T, T); // (leaves stay in their own picture)
       g.clip();
+      if (form.bough) {
+        g.translate(ox, oy);
+        boughPicture(g, T, rnd, form.airy);
+        g.restore();
+        return;
+      }
       // The leaves grow in sprigs: little bunches (the same few per picture
       // whatever the leaf size) with gaps between, so a crown of small
       // leaves still shows tufts, not an even fuzz.
@@ -929,6 +986,7 @@ export function crownBranches(seed, opts = {}) {
 const LEAF_FALL = 'clamp(aBare * (1.0 + 0.8 * (1.0 - aCard.y)), 0.0, 1.0)';
 const CARD_VERTEX = /* glsl */ `
   {
+    vBough = -1.0;
     transformed.y += crownBend(aSpecies) * min(1.0, dot(position.xz, position.xz));
     vLeafDrop = ${LEAF_FALL};
     float grow = vLeafDrop < 0.995 ? 1.0 : 0.0;
@@ -963,12 +1021,27 @@ const CARD_VERTEX = /* glsl */ `
       h *= isc;
     #endif
     if (dot(aFlat, aFlat) > 1e-6) {
-      // A flat spray (conifer boughs): lying along its bough (aFlat, in the
-      // crown's space), not turned to the camera.
-      vec3 along = normalize(aFlat);
-      vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), along) + vec3(1e-4, 0.0, 0.0));
+      // A flat spray (conifer boughs), not turned to the camera.
+      #ifdef USE_INSTANCING
+        float tall = sqrt(is2.y) / isc;
+      #else
+        float tall = 1.0;
+      #endif
+      vec3 across;
+      vec3 along = boughAlong(aFlat, tall, across);
       vec2 cf = aCorner * aCard.x * grow;
-      transformed += along * cf.y * 1.2 + across * cf.x * 0.85;
+      transformed += (along * cf.y * 1.2 + across * cf.x * 0.85) / vec3(1.0, tall, 1.0);
+      if (length(aFlat) > 1.5) {
+        // A whole bough: is it seen from above, where the snow lies?
+        vec3 over = cross(along, across);
+        over *= sign(over.y + 1e-5);
+        #ifdef USE_INSTANCING
+          vec3 eye = (transpose(im) * (cameraPosition - (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz)) / isc;
+        #else
+          vec3 eye = cameraPosition - position;
+        #endif
+        vBough = smoothstep(-0.06, 0.1, dot(normalize(eye), over));
+      }
     } else {
       #ifdef USE_INSTANCING
         transformed += (transpose(im) * (off * isc)) / is2;
@@ -1000,8 +1073,19 @@ const CARD_VERTEX = /* glsl */ `
 `;
 /** Leaf cards facing the camera's position (1, upright) or its screen (0, the old way). */
 export const cardUniforms = { uFacePos: { value: 1 } };
-const CARD_DECLS = bendGLSL + '\nattribute vec2 aCorner;\nattribute vec3 aCard;\nattribute vec3 aFlat;\nattribute float aBare;\nattribute float aSpecies;\nuniform float uBare;\nuniform float uCardTypical;\nuniform float uFacePos;\nvarying float vNearFade;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;';
-const CARD_FRAG_DECLS = 'varying float vNearFade;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;';
+const CARD_DECLS = bendGLSL + boughGLSL + '\nvarying float vBough;\nattribute vec2 aCorner;\nattribute vec3 aCard;\nattribute vec3 aFlat;\nattribute float aBare;\nattribute float aSpecies;\nuniform float uBare;\nuniform float uCardTypical;\nuniform float uFacePos;\nvarying float vNearFade;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;';
+/**
+ * How much snow a bough holds here (0-1; -1: not a whole bough): on its upper
+ * side, deepest along the middle, the tips poking out.
+ */
+export const boughSnowGLSL = `
+float boughSnowAt(float side, vec2 uv) {
+  if (side < -0.5) return -1.0;
+  float e = abs(uv.x - 0.5) * 2.0;
+  return side * (1.0 - 0.75 * e) * smoothstep(1.0, 0.8, uv.y);
+}
+`;
+const CARD_FRAG_DECLS = boughSnowGLSL + 'varying float vBough;\nvarying float vNearFade;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;';
 
 /**
  * Read the leaf picture (see leafTexture): its brightness (as colour) into
@@ -1010,11 +1094,14 @@ const CARD_FRAG_DECLS = 'varying float vNearFade;\nvarying float vLeafDrop;\nvar
  * leaf pixels with clear ones.
  */
 export const LEAF_FRAGMENT = /* glsl */ `
+  float boughSnow = boughSnowAt(vBough, vMapUv);
+  float boughLit = 1.0;
   {
     vec4 tx = texture2D(map, (vMapUv + vLeafCell) / ${LEAF_GRID});
     float cov = max(tx.a, 0.01);
     float kk = pow(tx.r / cov / ${LEAF_K.toFixed(3)}, 2.2);
     diffuseColor.rgb *= vec3(kk, kk, kk * 0.83);
+    boughLit = clamp(kk * 0.9, 0.0, 1.0);
     // Each leaf's own tint: yellower or bluer-green.
     float tint = tx.b / cov - 0.5;
     diffuseColor.rgb *= vec3(1.0 + tint * 0.36, 1.0 + tint * 0.07, 1.0 - tint * 0.45) * (1.0 + tint * 0.06);
@@ -1065,6 +1152,9 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
     // straight edges where leaves shade leaves; softened, the crowns keep
     // their darker hollows without the blocks.
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', leafLighting(0.45));
+    // (A whole bough is lit from outside the tree whichever face you see.)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      if (vBough > -0.5) normal *= faceDirection;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       #ifdef SOFT_DEPTH
       {
@@ -1217,12 +1307,13 @@ export function detailedBranches(seed, opts = {}) {
 /** A card's data, pushed onto the arrays (as fluffyCrown's cards). */
 function cardPusher() {
   const a = { pos: [], nrm: [], col: [], uv: [], corner: [], card: [], flat: [], index: [] };
-  a.push = (p, n, shade, size, when, spin, flat = null) => {
+  a.push = (p, n, shade, size, when, spin, flat = null, foot = 1) => {
     const base = a.pos.length / 3;
     for (const [ax, ay] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       a.pos.push(p.x, p.y, p.z);
       a.nrm.push(n.x, n.y, n.z);
-      a.col.push(shade, shade * 1.02, shade * 0.9);
+      const k = ay < 0 ? shade * foot : shade;
+      a.col.push(k, k * 1.02, k * 0.9);
       a.uv.push(ax * 0.5 + 0.5, ay * 0.5 + 0.5);
       a.corner.push(ax, ay);
       a.card.push(size, when, spin);
@@ -1247,6 +1338,33 @@ function cardPusher() {
 }
 
 /**
+ * A spruce's or fir's boughs, whorl by whorl: where each leaves the trunk
+ * (y, unit crown), its bearing, length (in crown radii) and slope.
+ */
+function boughs(c, seed) {
+  const rnd = rng(seed);
+  const whorls = c.tiers;
+  const out = [];
+  for (let i = 0; i < whorls; i++) {
+    // (Closer together towards the top.)
+    const yn = 1 - Math.pow(1 - (i + 0.15) / whorls, 1.3);
+    const R = c.profile(yn) * c.width;
+    const nb = 5 + (rnd() < 0.4 ? 1 : 0);
+    const turn = rnd() * Math.PI * 2;
+    const slope = -c.droop + (c.rise + c.droop) * Math.pow(yn, 1.7);
+    for (let b = 0; b < nb; b++) {
+      out.push({
+        y: yn - 0.5 + ((rnd() - 0.5) * 1.1) / whorls,
+        a: turn + ((b + (rnd() - 0.5) * 0.45) / nb) * Math.PI * 2,
+        len: Math.max(0.1, R * (0.8 + rnd() * 0.34)),
+        slope: slope + (rnd() - 0.5) * 0.22,
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * A conifer's crown of needle cards (unit space, see above).
  * @param {object} c  its shape (species.js CONIFER)
  */
@@ -1266,7 +1384,30 @@ export function fluffyConifer(c, seed, detail = 2) {
     const shade = (0.62 + 0.38 * out) * (0.86 + 0.14 * yn) * (0.9 + 0.2 * noise3(x * 5, y * 5, z * 5 + seed));
     A.push(p, n, shade, size * sizeK * (0.85 + rnd() * 0.3), Math.min(0.999, rnd() * 0.85 + out * 0.15), rnd(), flat);
   };
-  if (c.tiers) {
+  if (c.fronds) {
+    const tall = (1 - c.base) / c.crownW;
+    // (The same boughs at every detail, as the wood has: only their sprays differ.)
+    for (const { y, a, len, slope } of boughs(c, seed)) {
+      const cos = 1 / Math.hypot(1, slope);
+      const size = (len / 2.4) * 1.06;
+      // Its twigs hang down either side, like a steep roof (and a level
+      // spray along the ridge).
+      const rolls = detail === 'blob' || detail === 0 ? [-0.85, 0.85] : [-1.05, 1.05, 0.1];
+      for (const roll of rolls) {
+        const mid = len * 0.5 * cos;
+        p.set(Math.cos(a) * mid, y + (mid * slope) / tall - (Math.abs(roll) * size * 0.35) / tall, Math.sin(a) * mid);
+        // Lit from its own side, up and out.
+        const side = Math.abs(roll) > 0.5 ? Math.sign(roll) * 0.6 : 0;
+        n.set(Math.cos(a) - Math.sin(a) * side, 0.45, Math.sin(a) + Math.cos(a) * side).normalize();
+        const flat = new Vector3(Math.cos(a) * cos, slope * cos, Math.sin(a) * cos).multiplyScalar(3 + roll);
+        A.push(p, n, (0.86 + 0.2 * (y + 0.5)) * (0.9 + rnd() * 0.2), size, 0.5 + rnd() * 0.49, rnd(), flat, 0.6);
+      }
+    }
+    // The leader: a last thin upright shoot (two crossed sprays).
+    const tip = 0.11;
+    p.set(0, 0.5 - tip / tall, 0);
+    for (const roll of [0, 1.57]) A.push(p, n.set(0, 1, 0), 1, tip, 0.9, 0, new Vector3(0, 3 + roll, 0));
+  } else if (c.tiers) {
     // Tiers of boughs, a whorl at each, sprays of needles along them (more
     // out towards their tips), drooping or lifting.
     for (let i = 0; i < c.tiers; i++) {
@@ -1324,7 +1465,14 @@ export function coniferWood(c, seed, { close = false, wood = {} } = {}) {
   const T = close ? roundTube : (pts, r0, r1, radial, segs) => tube(pts, r0, r1, Math.max(3, radial - 3), Math.max(2, segs - 2));
   const th = wood.thick ?? 1;
   parts.push(T([new Vector3(0, -0.55, 0), new Vector3(0, 0, 0), new Vector3(0, 0.48, 0)], 0.045 * th, 0.004, 8, 6));
-  const tiers = c.tiers || 6;
+  if (c.fronds) {
+    const tall = (1 - c.base) / c.crownW;
+    for (const { y, a, len, slope } of boughs(c, seed)) {
+      const pts = [0, 0.35, 0.7].map((t) => new Vector3(Math.cos(a) * len * t, y + (len * t * (slope - 0.2)) / tall, Math.sin(a) * len * t));
+      parts.push(T(pts, 0.011 * th * (0.4 + 0.6 * len), 0.002, 5, 4));
+    }
+  }
+  const tiers = c.fronds ? 0 : c.tiers || 6;
   for (let i = 0; i < tiers; i++) {
     const yn = (i + 0.5) / tiers;
     const R = c.profile(yn) * c.width;

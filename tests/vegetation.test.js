@@ -85,3 +85,31 @@ it('keeps the trunk and root flare but drops duplicate limbs under leafy crowns'
     expect(stem.boundingBox.max.y).toBeCloseTo(WOOD.oak.trunk.top, 2);
   }
 });
+
+it.each(['spruce', 'douglasFir', 'larch'])('hangs a full, tapering crown of whole boughs on a %s', (name) => {
+  const c = CONIFER[name];
+  const boughCards = (detail) => {
+    const { position, aFlat } = fluffyConifer(c, 11, detail).attributes;
+    const out = [];
+    for (let i = 0; i < position.count; i += 4) {
+      const way = new Vector3().fromBufferAttribute(aFlat, i);
+      // A whole bough's direction is 3 + its roll long (the shader reads it back).
+      expect(way.length()).toBeGreaterThan(1.5);
+      expect(way.length()).toBeLessThan(4.6);
+      out.push({ y: position.getY(i) + 0.5, r: Math.hypot(position.getX(i), position.getZ(i)) });
+    }
+    return out;
+  };
+  for (const detail of [2, 1, 0, 'blob']) {
+    const cards = boughCards(detail);
+    const mean = (lo, hi) => {
+      const at = cards.filter((k) => k.y >= lo && k.y < hi);
+      expect(at.length).toBeGreaterThan(4); // no bare stretch of trunk
+      return at.reduce((a, k) => a + k.r, 0) / at.length;
+    };
+    const widths = [0.05, 0.25, 0.45, 0.65, 0.85].map((y) => mean(y, y + 0.1));
+    for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeLessThan(widths[i - 1]);
+  }
+  // Light enough for phones.
+  expect(boughCards('blob').length).toBeLessThan(320);
+});

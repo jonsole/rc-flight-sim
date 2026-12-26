@@ -34,14 +34,14 @@ it('applies leaf transmission once after directional shadows in Three.js', () =>
 it('keeps distant bark and snow out of backlighting and reuses the baked leaf sample', () => {
   const material = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), { foliage: true });
   const shader = { ...ShaderLib.lambert, uniforms: {} };
-  makeImpostor(material, { columns: 1 }).onBeforeCompile(shader);
+  makeImpostor(material, { columns: 1, column: [0] }).onBeforeCompile(shader);
   const src = shader.fragmentShader;
   expect(src.match(/impPick\(uImpAlbedo/g)).toHaveLength(1);
   expect(src).toContain('float leafExposure');
   expect(src).toContain('float snowMask = 0.0');
   expect(src).toContain('snowMask = s;');
   expect(src).toMatch(/#ifdef IMPOSTOR\s+if \(leaf\)\s+#endif\s+\{\s+float facing/);
-  expect(src.indexOf('scatter * (1.0 - snowMask)')).toBeGreaterThan(src.indexOf('snowMask = s;'));
+  expect(src.indexOf('scatter * pow(1.0 - snowMask, 4.0)')).toBeGreaterThan(src.indexOf('snowMask = s;'));
   expect(src.indexOf('float leafExposure')).toBeLessThan(src.indexOf('float through'));
 });
 
