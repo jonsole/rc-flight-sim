@@ -48,3 +48,9 @@ describe('sun by UK clock time', () => {
     expect(Math.abs(sunPosition(solarHours(11.95, 355), 355).azimuth - 180)).toBeLessThan(3);
   });
 });
+
+it('is higher in the Alps than in England, and due south by Austrian clocks', () => {
+  const alps = (clock, day) => sunPosition(solarHours(clock, day, 13.6 - 15), day, 47.4);
+  expect(alps(12.25, 15).elevation - sunPosition(solarHours(12.15, 15), 15).elevation).toBeCloseTo(4.6, 0);
+  expect(Math.abs(alps(12.25, 15).azimuth - 180)).toBeLessThan(2);
+});

@@ -9,6 +9,7 @@
 //
 // Types (setType): fair-weather cumulus, towering cumulus, stratocumulus,
 // cirrus only, or cumulus with cirrus above.
+import { HILL_VERTEX, hillUniforms } from './hillShade.js';
 import { Mesh, PlaneGeometry, ShaderMaterial, Color, Vector2, Vector3, Vector4, DoubleSide, ShaderChunk } from 'three';
 import { fog4, FIELD_GLSL } from './volfog.js';
 
@@ -405,23 +406,24 @@ ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
 
 /**
  * Let a MeshStandardMaterial show cloud shadows: direct sunlight is dimmed
- * where a cloud lies between the point and the sun.
+ * where a cloud (or a hill) lies between the point and the sun.
  */
 export function addCloudShadows(material) {
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
-    Object.assign(shader.uniforms, cloudUniforms, planeShadowUniforms);
+    Object.assign(shader.uniforms, cloudUniforms, planeShadowUniforms, hillUniforms);
     // CLOUD_PER_VERTEX (leaf cards, the distant trees' pictures: small next
     // to a cloud's shadow): worked out once per vertex, not per pixel, as
     // their many overlapping layers would make it costly.
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vCloudWorld;\n#ifdef CLOUD_PER_VERTEX\n${UNIFORM_DECLS}\nvarying float vCloudShade;\n${NOISE}\n#endif`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vCloudWorld;\n${HILL_VERTEX}\n#ifdef CLOUD_PER_VERTEX\n${UNIFORM_DECLS}\nvarying float vCloudShade;\n${NOISE}\n#endif`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vCloudWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
         #ifdef USE_INSTANCING
           vCloudWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
         #endif
+        vHillSun = hillSun(vCloudWorld);
         #ifdef CLOUD_PER_VERTEX
         {
           float up = max(cloudSunDir.y, 0.08);
@@ -430,7 +432,7 @@ export function addCloudShadows(material) {
         }
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${UNIFORM_DECLS}\n${PLANE_DECLS}\nvarying vec3 vCloudWorld;\n#ifdef CLOUD_PER_VERTEX\nvarying float vCloudShade;\n#endif\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\n${UNIFORM_DECLS}\n${PLANE_DECLS}\nvarying vec3 vCloudWorld;\nvarying float vHillSun;\n#ifdef CLOUD_PER_VERTEX\nvarying float vCloudShade;\n#endif\n${NOISE}`)
       .replace('#include <lights_fragment_begin>', `
         #define SUN_SHADE
         float sunShade;
@@ -453,7 +455,8 @@ export function addCloudShadows(material) {
               shade *= 1.0 - texture2D(psMask, uv).r * smoothstep(-0.02, 0.03, beyond);
             }
           }
-          sunShade = shade;
+          // The hills between here and the sun (hillShade.js).
+          sunShade = shade * smoothstep(-1.0, 0.0, vHillSun);
         }
         #include <lights_fragment_begin>`);
   };

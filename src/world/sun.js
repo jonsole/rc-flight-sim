@@ -29,7 +29,9 @@ export function isBST(day, year = new Date().getFullYear()) {
  * Local solar time (12 = the sun due south) for a UK clock time on a day of
  * the year: an hour back in British Summer Time, and the equation of time
  * (the sun runs up to ~16 minutes ahead of or behind the clock through the
- * year), at a field near Cambridge (0.1° E).
+ * year), at a field near Cambridge (0.1° E). (Summer time is the same days
+ * all over Europe: elsewhere, `longitude` is counted from its time zone's own,
+ * 15° for Austria's.)
  */
 export function solarHours(clock, day, longitude = 0.1) {
   const B = ((2 * Math.PI) / 365) * (day - 81);
@@ -60,8 +62,8 @@ export function sunPosition(hours, day = 172, latitude = LATITUDE) {
  * The moon, simply: opposite the sun in the sky (a full moon), a little
  * higher, so there is moonlight all night.
  */
-export function moonPosition(hours, day) {
-  const s = sunPosition((hours + 12) % 24, day);
+export function moonPosition(hours, day, latitude = LATITUDE) {
+  const s = sunPosition((hours + 12) % 24, day, latitude);
   return { elevation: s.elevation + 8, azimuth: s.azimuth };
 }
 

@@ -190,6 +190,7 @@ const GLOCKNERHOF = {
   name: 'Austrian Valley Flying Club',
   summary: 'A mown grass runway in an Austrian valley, with a river, a railway and mountains all round.',
   dataUrl: () => import('../locations/glocknerhof.json?url'),
+  zone: 1, // (its clocks are an hour ahead of England's)
   layout: {
     // The 200 m mown grass runway runs along the valley floor between the
     // access road (west) and a maize field (east), about 11° west of
@@ -256,6 +257,7 @@ const REITERALM = {
   name: 'Ski Resort',
   summary: 'High in the Alps at the top of a gondola: take off down the meadow below the station, facing the mountains, with the gondola passing on your left. Pistes, chairlifts and huts all round. Snow from about late November to mid-April; green alpine meadow in the summer.',
   dataUrl: () => import('../locations/reiteralm.json?url'),
+  zone: 1,
   layout: {
     // Down the meadow, a little east of north, between the gondola and the trees.
     angle: -82,

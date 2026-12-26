@@ -295,7 +295,9 @@ export function coniferTrunk() {
 // Add light transmitted through backlit foliage after cloud and terrain
 // shadows attenuate the directional light. Distant cards also contain bark.
 export function leafLighting(shadow = 1) {
-  return ShaderChunk.lights_fragment_begin
+  const chunk = shadow > 0 ? ShaderChunk.lights_fragment_begin
+    : ShaderChunk.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*;/, '');
+  return chunk
     .replace('directionalLightShadow.shadowIntensity,',
       `directionalLightShadow.shadowIntensity * ${shadow.toFixed(2)},`)
     .replace(/(getDirectionalLightInfo\([\s\S]*?)(RE_Direct\()/, `$1

@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rng, noise3, crownShape, CROWN_SEEDS } from '../sim/treeShapes.js';
 import { SPECIES } from './species.js';
 import { leafLighting, leafUniforms } from './trees.js';
+import { TREE_SUN_VERTEX, treeSunLight } from './treeSun.js';
 import { Sprays } from './twigs.js';
 
 /** Cards per clump for a detail level (2 full, 1, 0, 'blob' for far away). */
@@ -143,41 +144,89 @@ const LEAF_FORMS = {
 };
 
 /**
- * A spruce bough, from its foot at the bottom of the picture (T across) to
- * its tip at the top: twigs to either side, longest a third of the way out,
- * brushes of short needles, dark along the middle and bright at the tips. A
- * larch's (`airy`) has fewer, in soft tufts that fall one by one in autumn.
+ * A spruce's spray, from its foot at the bottom of the picture (T across) to
+ * its tip at the top. As a real one grows: a stem that wanders a little, side
+ * shoots at uneven distances, of uneven lengths, curving forward, with
+ * shoots of their own, each a brush of short needles; dark inside, bright at
+ * the tips. A larch's (`airy`) has fewer, in soft tufts that fall one by one
+ * in autumn.
  */
 function boughPicture(g, T, rnd, airy = false) {
-  const twigs = [];
-  const N = airy ? 14 : 19;
-  for (let i = 0; i < N; i++) {
-    for (const sd of [-1, 1]) {
-      const t = Math.min(0.97, (i + 0.25 * sd + 0.3 + (rnd() - 0.5) * 0.5) / N);
-      const long = Math.pow(Math.min(1, (t + 0.08) / 0.32), 0.7) * Math.pow(1 - t, 0.7) + 0.05;
-      twigs.push([T / 2, T * (0.985 - 0.93 * t), sd * (1.12 - 0.5 * t + (rnd() - 0.5) * 0.22), T * 0.49 * long * (0.72 + rnd() * 0.36), t]);
+  const shoots = [];
+  const wander = (rnd() - 0.5) * 0.12;
+  const stem = (t) => [T * (0.5 + wander * Math.sin(t * Math.PI) + 0.03 * Math.sin(t * 7 + wander * 40)), T * (0.99 - 0.95 * t)];
+  // A shoot: from (x, y) at angle a (0 up), l long, bending by `bend`.
+  const grow = (x, y, a, l, bend, t, order) => {
+    const pts = [[x, y]];
+    const N = order ? 3 : 5;
+    for (let k = 1; k <= N; k++) {
+      const h = a + bend * (k / N);
+      x += (Math.sin(h) * l) / N;
+      y -= (Math.cos(h) * l) / N;
+      pts.push([x, y]);
+    }
+    shoots.push({ pts, l, t, order });
+    return pts;
+  };
+  shoots.push({ pts: Array.from({ length: 9 }, (_, k) => stem(k / 8)), l: T * 0.95, t: 0.5, order: 0 });
+  let sd = rnd() < 0.5 ? -1 : 1;
+  for (let t = 0.05; t < 0.94; t += (airy ? 0.055 : 0.044) * (0.6 + rnd() * 0.8)) {
+    sd = rnd() < 0.8 ? -sd : sd;
+    if (rnd() < 0.07) continue; // (one lost)
+    const wide = Math.pow(Math.min(1, (t + 0.12) / 0.45), 0.8) * Math.pow(1 - t, 0.62);
+    const l = T * (0.06 + 0.5 * wide * (0.55 + rnd() * 0.6));
+    const [x, y] = stem(t);
+    const a = sd * (1.02 - 0.42 * t + (rnd() - 0.5) * 0.4);
+    const pts = grow(x, y, a, l, -sd * (0.15 + rnd() * 0.45), t, 0);
+    // Its own shoots, shorter towards its tip.
+    const n = Math.floor(l / (T * (airy ? 0.075 : 0.066)));
+    for (let k = 1; k <= n; k++) {
+      const u = (k - 0.3 + (rnd() - 0.5) * 0.5) / (n + 0.4);
+      const i = Math.min(pts.length - 2, Math.floor(u * (pts.length - 1)));
+      const f = u * (pts.length - 1) - i;
+      const px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f;
+      const py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f;
+      const along = Math.atan2(pts[i + 1][0] - pts[i][0], pts[i][1] - pts[i + 1][1]);
+      const s2 = (k % 2 ? 1 : -1) * (rnd() < 0.85 ? 1 : -1);
+      grow(px, py, along + s2 * (0.6 + rnd() * 0.35), l * (0.42 - 0.24 * u) * (0.7 + rnd() * 0.6), -s2 * 0.3, t, 1);
     }
   }
-  twigs.push([T / 2, T * 0.985, 0, T * 0.96, 0.5]);
-  for (const [x, y, a, l, t] of twigs) {
+  // (The inner ones first: the bright tips lie over them.)
+  const LAYERS = 3;
+  for (const { pts, l, t, order } of shoots.sort((p, q) => p.order - q.order)) {
     const fall = Math.round(5 + rnd() * 250);
     const tint = clampByte(70 + rnd() * 120);
-    const at = (k) => `rgb(${clampByte(k * LEAF_K)},${fall},${tint})`;
-    const w = Math.min(T * 0.03, l * 0.2);
-    const bright = 0.85 + rnd() * 0.3;
-    g.fillStyle = at(135 * bright);
-    // (Solid along its middle, so it holds together far off.)
-    needle(g, x, y, a, l, w * (airy ? 0.6 : 1.5));
-    const n = Math.max(3, Math.round(l / (T * 0.013)));
-    for (let k = 0; k < n; k++) {
-      const u = k / n;
-      const px = x + Math.sin(a) * l * u;
-      const py = y - Math.cos(a) * l * u;
-      const len = w * (1.25 - 0.6 * u) * (0.8 + rnd() * 0.4);
-      const k2 = clampByte((140 + 75 * u + 20 * t + rnd() * 35) * bright * LEAF_K);
-      g.fillStyle = airy ? `rgb(${k2},${Math.round(5 + rnd() * 250)},${tint})` : `rgb(${k2},${fall},${tint})`;
-      if (airy) for (const turn of [-1.7, 1.7]) needle(g, px, py, a + turn, len * 0.9, Math.max(0.9, T * 0.009));
-      for (const sd of [-1, 1]) needle(g, px, py, a + sd * (0.75 + rnd() * 0.2), len, Math.max(0.9, T * 0.0085));
+    const bright = 0.78 + rnd() * 0.36;
+    const needleL = T * (airy ? 0.026 : 0.03) * (order ? 0.9 : 1);
+    const wide = Math.max(0.8, T * 0.0075);
+    const n = Math.max(4, Math.round(l / (T * (airy ? 0.02 : 0.0095))));
+    for (let layer = 0; layer < LAYERS; layer++) {
+      const from = layer / LAYERS;
+      const k2 = clampByte((118 + 96 * from + 24 * order + 18 * t + rnd() * 18) * bright * LEAF_K);
+      g.fillStyle = `rgb(${k2},${airy ? Math.round(5 + rnd() * 250) : fall},${tint})`;
+      g.beginPath();
+      for (let k = Math.floor(from * n); k < ((layer + 1) / LAYERS) * n; k++) {
+        const u = (k / n) * (pts.length - 1);
+        const i = Math.min(pts.length - 2, Math.floor(u));
+        const [x0, y0] = pts[i];
+        const [x1, y1] = pts[i + 1];
+        const d = Math.hypot(x1 - x0, y1 - y0) || 1;
+        const [ux, uy] = [(x1 - x0) / d, (y1 - y0) / d];
+        const x = x0 + (x1 - x0) * (u - i);
+        const y = y0 + (y1 - y0) * (u - i);
+        const len = needleL * (0.75 + rnd() * 0.5) * (1 - 0.35 * (k / n));
+        // The stem between them, and a needle to each side and one along.
+        for (const turn of [-(0.75 + rnd() * 0.3), 0.75 + rnd() * 0.3, (rnd() - 0.5) * 0.5]) {
+          const c = Math.cos(turn);
+          const s = Math.sin(turn);
+          const nx = ux * c - uy * s;
+          const ny = ux * s + uy * c;
+          g.moveTo(x - ny * wide, y + nx * wide);
+          g.lineTo(x + nx * len, y + ny * len);
+          g.lineTo(x + ny * wide, y - nx * wide);
+        }
+      }
+      g.fill();
     }
   }
 }
@@ -1100,7 +1149,8 @@ const CARD_VERTEX = /* glsl */ `
         #else
           vec3 eye = cameraPosition - position;
         #endif
-        vBough = smoothstep(-0.06, 0.1, dot(normalize(eye), over));
+        // (Gradually: from just below, the snow still shows between the shoots.)
+        vBough = smoothstep(-0.45, 0.22, dot(normalize(eye), over));
       }
     } else {
       #ifdef USE_INSTANCING
@@ -1136,13 +1186,14 @@ export const cardUniforms = { uFacePos: { value: 1 } };
 const CARD_DECLS = bendGLSL + boughGLSL + '\nvarying float vBough;\nattribute vec2 aCorner;\nattribute vec3 aCard;\nattribute vec3 aFlat;\nattribute float aBare;\nattribute float aSpecies;\nuniform float uBare;\nuniform float uCardTypical;\nuniform float uFacePos;\nvarying float vNearFade;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;';
 /**
  * How much snow a bough holds here (0-1; -1: not a whole bough): on its upper
- * side, deepest along the middle, the tips poking out.
+ * side, deepest along the middle, the tips poking out. From underneath, only
+ * where it hangs over the edges.
  */
 export const boughSnowGLSL = `
 float boughSnowAt(float side, vec2 uv) {
   if (side < -0.5) return -1.0;
   float e = abs(uv.x - 0.5) * 2.0;
-  return side * (1.0 - 0.75 * e) * smoothstep(1.0, 0.8, uv.y);
+  return max(side * (1.0 - 0.75 * e), 0.62 * smoothstep(0.1, 0.55, e)) * smoothstep(1.0, 0.8, uv.y);
 }
 `;
 const CARD_FRAG_DECLS = boughSnowGLSL + 'varying float vBough;\nvarying float vNearFade;\nvarying float vLeafDrop;\nvarying vec2 vLeafCell;\nvarying float vCardUp;\nvarying vec2 vCardXY;\nvarying float vCardR;';
@@ -1204,14 +1255,25 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
     shader.uniforms.uFacePos = cardUniforms.uFacePos;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${CARD_DECLS}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CARD_VERTEX}`);
+      .replace('#include <common>', '#include <common>\nvarying float vTreeSun;')
+      .replace('#include <shadowmap_pars_vertex>', `#include <shadowmap_pars_vertex>\n${TREE_SUN_VERTEX}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CARD_VERTEX}
+        // What its neighbours, and all else, leave it of the sun.
+        vTreeSun = 1.0;
+        #if defined( TREE_SUN ) && defined( USE_INSTANCING )
+        {
+          vec3 stem = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+          stem.y = (modelMatrix * instanceMatrix * vec4(position, 1.0)).y;
+          vTreeSun = treeSunAt(stem, length(instanceMatrix[0].xyz));
+        }
+        #endif`);
     // Far away the texture's smaller copies (mipmaps) blur the leaves'
     // edges and the cards would fade away: keep them solid.
     // Shadows on the leaves at part strength: the scenery shadow map is
     // coarse (most of a metre a texel), fine on the ground but blocky with
     // straight edges where leaves shade leaves; softened, the crowns keep
     // their darker hollows without the blocks.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', leafLighting(0.45));
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', `${treeSunLight('vTreeSun')}\n${leafLighting(0.45)}`);
     // (A whole bough is lit from outside the tree whichever face you see.)
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       if (vBough > -0.5) normal *= faceDirection;`);
@@ -1225,7 +1287,7 @@ export function makeFluffy(material, { smooth = true, detail = 2, softDepth = fa
         gl_FragDepth = (cp.z / cp.w) * 0.5 + 0.5;
       }
       #endif`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vTreeSun;\nuniform mat4 projectionMatrix;\n${CARD_FRAG_DECLS}`).replace('#include <map_fragment>', `${LEAF_FRAGMENT}
       ${LEAF_EXPOSURE}
       {
         vec2 tsz = vec2(textureSize(map, 0));
@@ -1398,31 +1460,36 @@ function cardPusher() {
 }
 
 /**
- * A spruce's or fir's boughs, whorl by whorl: where each leaves the trunk
- * (y, unit crown), its bearing, length (in crown radii) and slope.
+ * A spruce's or fir's boughs, up the trunk: where each leaves it (y, unit
+ * crown), its bearing, length (in crown radii) and slope. Not in even
+ * whorls (they'd look like stacked plates): round and up in uneven steps,
+ * some shorter or longer than their neighbours (`ragged`).
  */
 function boughs(c, seed) {
   const rnd = rng(seed);
-  const whorls = c.tiers;
+  const n = Math.round(c.tiers * 5.9);
+  const ragged = c.ragged ?? 1;
   const out = [];
-  for (let i = 0; i < whorls; i++) {
+  // A tree leans its weight to one side, a little.
+  const lean = rnd() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
     // (Closer together towards the top.)
-    const yn = 1 - Math.pow(1 - (i + 0.15) / whorls, 1.3);
-    const R = c.profile(yn) * c.width;
-    const nb = 5 + (rnd() < 0.4 ? 1 : 0);
-    const turn = rnd() * Math.PI * 2;
-    const slope = -c.droop + (c.rise + c.droop) * Math.pow(yn, 1.7);
-    for (let b = 0; b < nb; b++) {
-      out.push({
-        y: yn - 0.5 + ((rnd() - 0.5) * 1.1) / whorls,
-        a: turn + ((b + (rnd() - 0.5) * 0.45) / nb) * Math.PI * 2,
-        len: Math.max(0.1, R * (0.8 + rnd() * 0.34)),
-        slope: slope + (rnd() - 0.5) * 0.22,
-      });
-    }
+    const yn = Math.min(0.985, Math.max(0.004, 1 - Math.pow(1 - (i + 0.5) / n, 1.4) + ((rnd() - 0.5) * 0.8) / c.tiers));
+    const a = i * 2.39996 + (rnd() - 0.5) * 0.9;
+    let long = 0.86 + ragged * ((rnd() - 0.5) * 0.36 + 0.07 * Math.cos(a - lean) + 0.09 * Math.sin(yn * 23 + seed));
+    if (rnd() < 0.1 * ragged) long *= 0.68;
+    out.push({
+      y: yn - 0.5,
+      a,
+      len: Math.max(0.07, c.profile(yn) * c.width * long),
+      slope: -c.droop + (c.rise + c.droop) * Math.pow(yn, 1.5) + (rnd() - 0.5) * 0.24,
+    });
   }
   return out;
 }
+
+/** How far a bough has risen (radii) at t (0-1) along it: it hangs, then lifts at the tip. */
+const boughRise = ({ len, slope }, t) => len * ((slope - 0.22) * t + 0.22 * t * t * t);
 
 /**
  * A conifer's crown of needle cards (unit space, see above).
@@ -1447,24 +1514,42 @@ export function fluffyConifer(c, seed, detail = 2) {
   if (c.fronds) {
     const tall = (1 - c.base) / c.crownW;
     // (The same boughs at every detail, as the wood has: only their sprays differ.)
-    for (const { y, a, len, slope } of boughs(c, seed)) {
-      const cos = 1 / Math.hypot(1, slope);
-      const size = (len / 2.4) * 1.06;
-      // Its twigs hang down either side, like a steep roof (and a level
-      // spray along the ridge).
-      const rolls = detail === 'blob' || detail === 0 ? [-0.85, 0.85] : [-1.05, 1.05, 0.1];
-      for (const roll of rolls) {
-        const mid = len * 0.5 * cos;
-        p.set(Math.cos(a) * mid, y + (mid * slope) / tall - (Math.abs(roll) * size * 0.35) / tall, Math.sin(a) * mid);
+    // Each bough is a few sprays, overlapping: its inner part, its tip
+    // (lifting), and side sprays that hang, like a curtain. Far off, one of
+    // each.
+    const few = detail === 'blob' || detail === 0;
+    for (const bough of boughs(c, seed)) {
+      const { y, a, len } = bough;
+      const spray = (t, half, turn, roll, foot) => {
+        const slope = (boughRise(bough, Math.min(1, t + half)) - boughRise(bough, Math.max(0, t - half))) / (len * (Math.min(1, t + half) - Math.max(0, t - half)));
+        const cos = 1 / Math.hypot(1, slope);
+        const size = (len * half) / (1.2 * cos);
+        // A side spray leaves the bough at an angle.
+        const [bx, bz] = [Math.cos(a), Math.sin(a)];
+        const [wx, wz] = [Math.cos(a + turn), Math.sin(a + turn)];
+        const at = turn ? t - half * 0.6 : t;
+        const out = turn ? half * 0.6 : 0;
+        p.set(len * (bx * at + wx * out), y + (boughRise(bough, t) - Math.abs(roll) * size * 0.35) / tall, len * (bz * at + wz * out));
         // Lit from its own side, up and out.
-        const side = Math.abs(roll) > 0.5 ? Math.sign(roll) * 0.6 : 0;
-        n.set(Math.cos(a) - Math.sin(a) * side, 0.45, Math.sin(a) + Math.cos(a) * side).normalize();
-        const flat = new Vector3(Math.cos(a) * cos, slope * cos, Math.sin(a) * cos).multiplyScalar(3 + roll);
-        A.push(p, n, (0.86 + 0.2 * (y + 0.5)) * (0.9 + rnd() * 0.2), size, 0.5 + rnd() * 0.49, rnd(), flat, 0.6);
+        const side = Math.sin(roll) * 0.7;
+        n.set(bx - bz * side, 0.45, bz + bx * side).normalize();
+        const flat = new Vector3(wx * cos, slope * cos, wz * cos).multiplyScalar(3 + roll);
+        A.push(p, n, (0.86 + 0.2 * (y + 0.5)) * (0.86 + rnd() * 0.26) * (0.8 + 0.25 * t), size, 0.5 + rnd() * 0.49, rnd(), flat, foot);
+      };
+      const lean = (rnd() - 0.5) * 0.7;
+      const s = rnd() < 0.5 ? -1 : 1;
+      if (few) {
+        spray(0.52, 0.53, 0, lean, 0.55);
+        spray(0.62, 0.42, s * 0.42, s * (0.6 + rnd() * 0.4), 0.7);
+      } else {
+        spray(0.4, 0.42, 0, lean, 0.5);
+        spray(0.72, 0.33, (rnd() - 0.5) * 0.2, -lean, 0.85);
+        spray(0.56, 0.36, s * (0.45 + rnd() * 0.25), s * (0.55 + rnd() * 0.5), 0.7);
+        if (detail === 2 || len > 0.5) spray(0.66, 0.34, -s * (0.4 + rnd() * 0.25), -s * (0.55 + rnd() * 0.5), 0.7);
       }
     }
     // The leader: a last thin upright shoot (two crossed sprays).
-    const tip = 0.11;
+    const tip = 0.075;
     p.set(0, 0.5 - tip / tall, 0);
     for (const roll of [0, 1.57]) A.push(p, n.set(0, 1, 0), 1, tip, 0.9, 0, new Vector3(0, 3 + roll, 0));
   } else if (c.tiers) {
@@ -1527,9 +1612,11 @@ export function coniferWood(c, seed, { close = false, wood = {} } = {}) {
   parts.push(T([new Vector3(0, -0.55, 0), new Vector3(0, 0, 0), new Vector3(0, 0.48, 0)], 0.045 * th, 0.004, 8, 6));
   if (c.fronds) {
     const tall = (1 - c.base) / c.crownW;
-    for (const { y, a, len, slope } of boughs(c, seed)) {
-      const pts = [0, 0.35, 0.7].map((t) => new Vector3(Math.cos(a) * len * t, y + (len * t * (slope - 0.2)) / tall, Math.sin(a) * len * t));
-      parts.push(T(pts, 0.011 * th * (0.4 + 0.6 * len), 0.002, 5, 4));
+    for (const bough of boughs(c, seed)) {
+      const { y, a, len } = bough;
+      // (Under its needles: only its foot shows.)
+      const pts = [0, 0.28, 0.56].map((t) => new Vector3(Math.cos(a) * len * t, y + (boughRise(bough, t) - 0.12 * len * t) / tall - 0.003, Math.sin(a) * len * t));
+      parts.push(T(pts, 0.009 * th * (0.4 + 0.6 * len), 0.002, 5, 4));
     }
   }
   const tiers = c.fronds ? 0 : c.tiers || 6;

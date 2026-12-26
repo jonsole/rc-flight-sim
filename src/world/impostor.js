@@ -21,6 +21,7 @@ import { SPECIES, BARK } from './species.js';
 import { COVER_STEP, twigGLSL, twigTexture } from './twigs.js';
 import { leafLighting, leafUniforms } from './trees.js';
 import { DITHER } from './shadows.js';
+import { TREE_SUN_VERTEX, treeSunLight } from './treeSun.js';
 
 /** Viewing heights drawn (degrees above level). */
 export const ROWS = [0, 35, 70];
@@ -34,6 +35,8 @@ const TALL = 2;
 const FINE = 4;
 /** The card's half-size, in unit crowns (the leaf cards reach ~1.35). */
 const FRAME = 1.45;
+/** ... and up and down for a conifer, which is one unit high, not two. */
+export const CONIFER_FRAME = 0.6;
 
 const BAKE_VERT = /* glsl */ `
   ${boughGLSL}
@@ -72,7 +75,7 @@ const BAKE_VERT = /* glsl */ `
         if (length(aFlat) > 1.5) {
           vec3 over = cross(along, across);
           over *= sign(over.y + 1e-5);
-          vBough = smoothstep(-0.06, 0.1, dot(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]), over));
+          vBough = smoothstep(-0.45, 0.22, dot(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]), over));
         }
       }
       transformed += off;
@@ -131,7 +134,8 @@ const BAKE_FRAG = /* glsl */ `
 /**
  * Draw the atlases.
  * @param {import('three').WebGLRenderer} renderer
- * @param {{ leafy: BufferGeometry, twigs: BufferGeometry }[]} shapes  unit crowns
+ * @param {{ leafy: BufferGeometry, twigs: BufferGeometry, frame?: number }[]} shapes
+ *   unit crowns, and how far up and down their pictures reach
  * @param {number} size  pixels across a picture (more where there are only a
  *   few shapes, as in a spruce wood: it's no bigger an atlas)
  */
@@ -141,7 +145,7 @@ export function bakeImpostors(renderer, shapes, size = 128) {
   let columns = 0;
   for (const s of shapes) column.push(s ? columns++ : 0);
   columns = Math.max(1, columns);
-  const tile = columns <= 4 ? Math.min(160, size * 2) : size;
+  const tile = Math.max(size, Math.floor((4 * Math.min(160, size * 2)) / Math.max(4, columns)));
   const tileH = tile * TALL;
   const W = columns * tile;
   const H = ROWS.length * AZ * tileH;
@@ -220,9 +224,9 @@ export function bakeImpostors(renderer, shapes, size = 128) {
           cam.up.set(0, 1, 0);
           cam.lookAt(0, 0, 0);
           // Framed as the card is drawn (makeImpostor: tall = sy cos + sx sin).
-          const tall = R * Math.cos(e) + Math.sin(e);
-          cam.top = FRAME * tall;
-          cam.bottom = -FRAME * tall;
+          const tall = (s.frame ?? FRAME) * R * Math.cos(e) + FRAME * Math.sin(e);
+          cam.top = tall;
+          cam.bottom = -tall;
           cam.far = 20 * Math.max(1, R);
           cam.updateProjectionMatrix();
           cam.updateMatrixWorld();
@@ -250,7 +254,7 @@ export function bakeImpostors(renderer, shapes, size = 128) {
   shrink.dispose();
   quad.geometry.dispose();
   big.dispose();
-  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns, column };
+  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns, column, frame: shapes.map((s) => s?.frame ?? FRAME) };
 }
 
 /** The impostor card for shape `index` (a quad, -1..1, that knows its shape). */
@@ -273,12 +277,13 @@ export function impostorGeometry(index) {
 export function bareShadowMaterial(atlas) {
   const mat = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uImpBark: { value: atlas.bark }, uImpCols: { value: atlas.columns }, uImpColumn: { value: atlas.column } });
+    Object.assign(shader.uniforms, { uImpBark: { value: atlas.bark }, uImpCols: { value: atlas.columns }, uImpColumn: { value: atlas.column }, uImpFrame: { value: atlas.frame } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aShape;
         attribute float aBare;
         uniform float uImpColumn[${atlas.column.length}];
+        uniform float uImpFrame[${atlas.column.length}];
         uniform float uImpCols;
         varying vec2 vImpUv;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -297,8 +302,8 @@ export function bareShadowMaterial(atlas) {
           vec3 lc = (transpose(im) * toSun) / is2;
           float az = mod(floor(atan(lc.z, lc.x) / 6.2831853 * ${AZ}.0 + 0.5) + ${AZ}.0, ${AZ}.0);
           float sx = sqrt((is2.x + is2.z) * 0.5);
-          float tall = sqrt(is2.y) * cos(el) + sx * sin(el);
-          vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * ${FRAME.toFixed(2)} * tall;
+          float tall = uImpFrame[int(aShape + 0.5)] * sqrt(is2.y) * cos(el) + ${FRAME.toFixed(2)} * sx * sin(el);
+          vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * tall;
           transformed = aBare < 0.02 ? vec3(0.0) : (transpose(im) * off) / is2; // (in full leaf, the crown's own shadow will do)
           vec2 at = position.xy * 0.5 + 0.5;
           vImpUv = vec2((uImpColumn[int(aShape + 0.5)] + at.x) / uImpCols, (row * ${AZ}.0 + az + clamp(at.y, 0.01, 0.99)) / ${ROWS.length * AZ}.0);
@@ -328,6 +333,7 @@ export function makeImpostor(material, atlas) {
     uImpBark: { value: atlas.bark },
     uImpCols: { value: atlas.columns },
     uImpColumn: { value: atlas.column },
+    uImpFrame: { value: atlas.frame },
     uImpBarkCol: { value: LEAF_ROWS.map((n) => new Color().setHSL(...(SPECIES[n]?.bark ?? BARK), SRGBColorSpace)) },
   };
   const prev = material.onBeforeCompile;
@@ -344,6 +350,10 @@ export function makeImpostor(material, atlas) {
         flat out float vBend;
         attribute float aShape;
         uniform float uImpColumn[${atlas.column.length}];
+        uniform float uImpFrame[${atlas.column.length}];
+        varying float vSunUp;
+        flat out vec4 vTreeSun;
+        flat out float vTreeSunTop;
         attribute float aBare;
         attribute float aSpecies;
         flat out float vBare;
@@ -374,8 +384,9 @@ export function makeImpostor(material, atlas) {
           float sx = sqrt((is2.x + is2.z) * 0.5);
           float sy = sqrt(is2.y);
           // A squashed or stretched crown: the picture squashed to match.
-          float tall = sy * cos(max(el, 0.0)) + sx * sin(max(el, 0.0));
-          vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * ${FRAME.toFixed(2)} * tall;
+          float frame = uImpFrame[int(aShape + 0.5)];
+          float tall = frame * sy * cos(max(el, 0.0)) + ${FRAME.toFixed(2)} * sx * sin(max(el, 0.0));
+          vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * tall;
           transformed = (transpose(im) * off) / is2;
           // Project the droop into the picture, fading it from overhead.
           vBend = crownBend(aSpecies) * cos(el) / (2.0 * ${FRAME.toFixed(2)});
@@ -383,9 +394,30 @@ export function makeImpostor(material, atlas) {
           vImpShape = uImpColumn[int(aShape + 0.5)];
           vBare = aBare;
           vSpecies = aSpecies;
-        }`);
+          // What its neighbours, and all else, leave it of the sun: at five
+          // heights up the crown.
+          vTreeSun = vec4(1.0);
+          vTreeSunTop = 1.0;
+          float half1 = (frame < 1.0 ? 0.5 : 0.9) * sy;
+          vSunUp = 0.5 + 0.5 * position.y * frame * sy / half1;
+          #ifdef TREE_SUN
+            vec3 step1 = vec3(0.0, half1 * 0.5, 0.0);
+            vTreeSun = vec4(treeSunAt(org - 1.8 * step1, sx), treeSunAt(org - step1, sx), treeSunAt(org, sx), treeSunAt(org + step1, sx));
+            vTreeSunTop = treeSunAt(org + 2.0 * step1, sx);
+          #endif
+        }`)
+      .replace('#include <shadowmap_pars_vertex>', `#include <shadowmap_pars_vertex>\n${TREE_SUN_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_fragment_begin>', leafLighting())
+      .replace('#include <lights_fragment_begin>', `
+        {
+          float at = clamp(vSunUp, 0.0, 1.0) * 4.0;
+          float sun = mix(vTreeSun.x, vTreeSun.y, min(at, 1.0));
+          sun = mix(sun, vTreeSun.z, clamp(at - 1.0, 0.0, 1.0));
+          sun = mix(sun, vTreeSun.w, clamp(at - 2.0, 0.0, 1.0));
+          sun = mix(sun, vTreeSunTop, clamp(at - 3.0, 0.0, 1.0));
+          ${treeSunLight('sun')}
+        }
+        ${leafLighting(0)}`)
       .replace('#include <common>', `#include <common>
         flat in float vBend;
         uniform sampler2D uImpAlbedo;
@@ -393,6 +425,9 @@ export function makeImpostor(material, atlas) {
         uniform sampler2D uImpBark;
         uniform float uImpCols;
         varying vec2 vImpUv;
+        varying float vSunUp;
+        flat in vec4 vTreeSun;
+        flat in float vTreeSunTop;
         flat in float vImpShape;
         flat in float vImpRow;
         flat in float vImpAz;

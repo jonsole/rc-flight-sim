@@ -323,11 +323,12 @@ export function addSnowCover(material, opts = {}) {
               s = smoothstep(need - 0.3, need + 0.3, boughSnow + 0.2 * (clump - 0.5)) * 0.9;
             #else
               float need = mix(1.05, 0.54, smoothstep(0.0, 0.8, snowHere));
-              s = smoothstep(need - 0.13, need + 0.13, boughSnow + 0.5 * (clump - 0.5)) * 0.95;
+              // (On the shoots, not in the dark between them.)
+              s = smoothstep(need - 0.13, need + 0.13, boughSnow + 0.5 * (clump - 0.5) + 0.9 * (boughLit - 0.42)) * 0.95;
             #endif
             normal = normalize(mix(normal, upV, 0.35 * s));
             // Shaded among the boughs as the needles are.
-            snowCol *= mix(0.5, 1.0, boughLit);
+            snowCol *= mix(0.42, 1.0, smoothstep(0.1, 0.75, boughLit));
           }
           #endif
           #ifdef IMPOSTOR

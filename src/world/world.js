@@ -23,6 +23,7 @@ import { sunPosition, moonPosition, solarHours } from './sun.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
 import { addLandingShadows } from './landing.js';
+import { updateHillShade } from './hillShade.js';
 import { addStripGrass, addGroundDetail, groundUniforms } from './ground.js';
 import { seasonFor } from './seasons.js';
 import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, addLeafShading, leafUniforms } from './trees.js';
@@ -40,7 +41,7 @@ import { drawGoals, drawPower } from './power.js';
 import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
-import { bareShadowMaterial, bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
+import { bareShadowMaterial, bakeImpostors, impostorGeometry, makeImpostor, CONIFER_FRAME } from './impostor.js';
 import { addTwigs, setTwigDetail, twigDepthMaterial, twigUniforms } from './twigs.js';
 import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
@@ -362,6 +363,16 @@ const KEEP_OVER_GOOGLE = new Set(['tree', 'bush', 'fence']);
 
 /** The conifer species (src/world/species.js CONIFER), one shape each. */
 const CONIFER_NAMES = Object.keys(CONIFER);
+/** The conifers' shapes: one per species first, then the others some have (species.js `also`). */
+const CONIFER_SHAPES = [
+  ...CONIFER_NAMES.map((sp) => ({ sp, seed: 11, c: CONIFER[sp] })),
+  ...CONIFER_NAMES.flatMap((sp) => (CONIFER[sp].also ?? []).map((d, k) => ({ sp, seed: 23 + 24 * k, c: { ...CONIFER[sp], ...d } }))),
+];
+function coniferShape(t) {
+  const sp = speciesOf(t).name;
+  const all = CONIFER_SHAPES.flatMap((s, k) => (s.sp === sp ? [k] : []));
+  return all[t.pick % all.length] ?? 0;
+}
 /** The plain near trunks' designs (trunk seeds), picked by tree. */
 const TRUNK_SEEDS = [3, 41, 67];
 /** The bush shapes' seeds (src/world/props.js). */
@@ -609,9 +620,11 @@ export class World {
    * @param {number} day    day of the year (1-366)
    */
   setTime(hours, day) {
-    const solar = solarHours(hours, day);
-    const sun = sunPosition(solar, day);
-    const moon = moonPosition(solar, day);
+    // (As at the site: the Alps' winter sun is five degrees higher than England's.)
+    const { lat, lon } = LOCATION.data?.origin ?? {};
+    const solar = solarHours(hours, day, lon == null ? undefined : lon - 15 * (LOCATION.zone ?? 0));
+    const sun = sunPosition(solar, day, lat);
+    const moon = moonPosition(solar, day, lat);
     this.hours = hours;
     this.sunElevation = sun.elevation;
     {
@@ -683,6 +696,7 @@ export class World {
     this.clouds.setLight(this.sun.color, this.sun.intensity, this.scene.fog.color, night);
     // Tree shadows: soft in low sun, faint by moonlight.
     this.shadows?.setDirection(this.lightDir);
+    updateHillShade(this.lightDir);
   }
 
   /** Cloud cover, 0 (clear) to 1 (overcast). */
@@ -1409,25 +1423,25 @@ export class World {
           return out.copy(o.matrix);
         },
         color: (t, out) => out.setHSL(t.hue, t.sat, t.light * 1.12 + 0.02),
-        shape: (t) => Math.max(0, CONIFER_NAMES.indexOf(speciesOf(t).name)),
+        shape: coniferShape,
         species: (t) => speciesOf(t),
         bark: (t, out) => barkColor(t, out),
-        leafy: CONIFER_NAMES.map((sp) => fluffyConifer(CONIFER[sp], 11, q.leafy.detail)),
-        solid: CONIFER_NAMES.map((_, k) => impostorGeometry(CROWN_SEEDS.length + 2 + k)),
+        leafy: CONIFER_SHAPES.map((s) => fluffyConifer(s.c, s.seed, q.leafy.detail)),
+        solid: CONIFER_SHAPES.map((_, k) => impostorGeometry(CROWN_SEEDS.length + 2 + k)),
         leafyMat: cardMat,
         solidMat: this.#impostorMat(),
         radius: q.leafy.radius,
         wood: {
           closeRadius: q.leafy.close ?? 0,
-          plain: (k, sp) => this.#wood('coniferPlain', 11, CONIFER_NAMES[k]),
-          close: (k, sp) => this.#wood('coniferClose', 11, CONIFER_NAMES[k]),
+          plain: (k) => this.#wood('coniferPlain', k, CONIFER_SHAPES[k].sp),
+          close: (k) => this.#wood('coniferClose', k, CONIFER_SHAPES[k].sp),
           plainMat: this.#plainWoodMat(),
           closeMat: this.#closeWoodMat(),
         },
         onDraw: (t, mesh, slot) => (t.drawn.crown = [mesh, slot]),
       });
       // (Their boughs always show: evergreens' tiers hang on them.)
-      this.#addLod(lod, CONIFER_NAMES.map(() => new ConeGeometry(1, 1, 8)), 'tree', lodConifers, { woodAlways: true });
+      this.#addLod(lod, CONIFER_SHAPES.map(() => new ConeGeometry(1, 1, 8)), 'tree', lodConifers, { woodAlways: true });
       this.trees.crowns.push(...lod.meshes, ...lod.shadows);
     }
   }
@@ -1473,8 +1487,9 @@ export class World {
     for (const m of [...lod.meshes, ...lod.shadows]) {
       m.castShadow = !lod.solid.includes(m);
       // Leaf cards take shadows too (the dark gaps between tufts); the
-      // pictures don't (their card would cut across them).
-      m.receiveShadow = !lod.solid.includes(m) && !lod.shadows.includes(m);
+      // pictures do too, tree by tree (treeSun.js: not pixel by pixel, as
+      // their own would cut across the card).
+      m.receiveShadow = !lod.shadows.includes(m);
       m.userData.kind = kind;
       if (kind === 'tree') m.userData.trees = list;
       this.scene.add(m);
@@ -1509,7 +1524,7 @@ export class World {
       const w = WOOD[sp] ?? {};
       let geo;
       if (kind === 'trunk') geo = trunk(seed, true, w.trunk, { stemOnly: true });
-      else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER[sp], seed, { close: kind === 'coniferClose' });
+      else if (kind.startsWith('conifer')) geo = coniferWood(CONIFER_SHAPES[seed].c, CONIFER_SHAPES[seed].seed, { close: kind === 'coniferClose' });
       else geo = crownWood(seed, { from, wood: w.crown, bend: SPECIES[sp]?.bend, close: kind === 'close' });
       this.woodCache.set(key, geo);
     }
@@ -1544,7 +1559,7 @@ export class World {
     const treeR = (sd) => avg(broad.filter((t) => CROWN_SEEDS[t.variant] === sd), (t) => crownOf(t).sy / crownOf(t).sx, 1.8);
     const bushR = avg(ob.bushes, (b) => (b.h * 0.55) / b.w, 1);
     const coniferR = (sp) => avg(ob.trees.filter((t) => t.conifer && speciesOf(t).name === sp), (t) => crownOf(t).ch / crownOf(t).r, (1 - CONIFER[sp].base) / CONIFER[sp].crownW);
-    // Columns: the broadleaf crowns, the bushes, then a conifer per species.
+    // Columns: the broadleaf crowns, the bushes, then the conifers.
     // Only the shapes this site has are drawn (no conifer pictures at a
     // site without conifers): the rest are left empty.
     const has = new Set(ob.trees.filter((t) => t.conifer).map((t) => speciesOf(t).name));
@@ -1554,7 +1569,7 @@ export class World {
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
       ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, bold: 1.8 })) : [null, null]),
-      ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, CONIFER[sp].fronds ? 2 : this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
+      ...CONIFER_SHAPES.map(({ sp, c, seed }) => (has.has(sp) ? { leafy: fluffyConifer(c, seed, c.fronds ? 2 : this.quality.leafy.detail), twigs: coniferWood(c, seed), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp), frame: CONIFER_FRAME } : null)),
     ];
     const atlas = this.impAtlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
     this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_FAR_TREES : SNOW_FAR_TREES), atlas), true);

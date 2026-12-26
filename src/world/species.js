@@ -95,12 +95,22 @@ export const WOOD = {
  * of boughs (0: none, a dense mass), how they `droop`, `open` (gaps between
  * the tiers' sprays), and the boughs' `up` angle (radians, + up); `crownW`
  * its crown's radius (x height), `cards` and `size` more and bigger sprays.
- * `fronds`: whole boughs, a feathery frond each, whose slope goes from `rise`
- * at the top of the tree to `-droop` at the bottom.
+ * `fronds`: whole boughs of feathery sprays, whose slope goes from `rise` at
+ * the top of the tree to `-droop` at the bottom, uneven by `ragged` (1);
+ * `vary`: how much wider or narrower some are than others;
+ * `also`: other trees of the kind, as they differ from it.
  */
 export const CONIFER = {
   scotsPine: { base: 0.5, crownW: 0.27, width: 1, profile: (y) => Math.pow(Math.sin(Math.PI * Math.min(1, 0.08 + y)), 0.5) * (1 - 0.3 * y), tiers: 0, droop: 0, open: 0.3, up: 0.3, clumpy: 0.75, cards: 1.1, size: 1.25 },
-  spruce: { base: 0.04, crownW: 0.22, width: 1, profile: (y) => Math.pow(1 - y, 0.8), tiers: 25, fronds: true, rise: 0.6, droop: 0.6, open: 0, up: 0, clumpy: 0 },
+  spruce: {
+    base: 0.04, crownW: 0.22, vary: 0.4, width: 1, profile: (y) => Math.pow(1 - y, 0.82) * Math.min(1, 0.8 + 2.4 * y), tiers: 25, fronds: true, rise: 0.75, droop: 0.5, open: 0, up: 0, clumpy: 0,
+    also: [
+      // Slender, its boughs hanging close.
+      { profile: (y) => 0.82 * Math.pow(1 - y, 0.68) * Math.min(1, 0.75 + 2 * y), droop: 0.95, rise: 0.45, ragged: 0.8 },
+      // Broad below, thin at the top, gaps where boughs have gone.
+      { profile: (y) => 1.08 * Math.pow(1 - y, 1.02), droop: 0.35, rise: 0.7, ragged: 1.7 },
+    ],
+  },
   leyland: { base: 0.06, crownW: 0.19, width: 1, profile: (y) => Math.pow(1 - y, 0.6) * (0.85 + 0.15 * Math.sin(Math.PI * y)), tiers: 0, droop: 0, open: 0, up: 0.6, clumpy: 0.15, cards: 2.4, size: 1.3 },
   larch: { base: 0.12, crownW: 0.2, width: 1, profile: (y) => Math.pow(1 - y, 0.9), tiers: 20, fronds: true, rise: 0.5, droop: 0.25, open: 0, up: 0, clumpy: 0 },
   // Corsican pine: straighter, darker, a narrower crown high up.
@@ -167,7 +177,10 @@ export function coniferBase(t) {
 
 /** A conifer's crown radius (m) for its species and height (yew broad, Leyland narrow). */
 export function coniferWidth(t) {
-  return t.h * (CONIFER[speciesOf(t).name]?.crownW ?? 0.22);
+  const c = CONIFER[speciesOf(t).name];
+  // (By its number, not its shape, which goes by the same: world.js.)
+  const some = ((((t.pick ?? 500) * 0.618) % 1) - 0.4) * (c?.vary ?? 0);
+  return t.h * (c?.crownW ?? 0.22) * (1 + some);
 }
 
 const _a = new Color();
