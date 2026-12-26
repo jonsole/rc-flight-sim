@@ -7,7 +7,7 @@
     "units": "Units: metres, kilograms, newtons, seconds; angles in degrees where the name ends in 'Deg'. 'tuning' holds built-in changes in the Tuning tab's terms (paste an Export's \"tuning\" here).",
     "published": "Span, length, wing area, weight, motor (3536-850Kv), ESC, prop, battery, CG (60-70 mm behind the leading edge) and surface throws: FMS's manual MAN-G0191 and product page.",
     "throws": "The manual's high rates (18 mm each) as angles. Full flap is an estimate: the manual gives no figure.",
-    "prop": "Loaded rpm, static thrust and current at full throttle are estimates from typical 11x7 prop data and the motor's Kv.",
+    "prop": "Static thrust, and how it fades with speed, are from APC's published figures for the 11x7E (PER3_11x7E.dat); loaded rpm and current are where that prop's torque meets an 850Kv motor's on 3S (about 75 milliohms all told, an estimate).",
     "defaultAssist": "AS3X stands in for its Reflex gyro's stabilised mode: it damps gusts and wobbles. G cycles off / AS3X / SAFE."
   },
   "span": 1.3,
@@ -18,7 +18,7 @@
   "tailIncidenceDeg": 1,
   "downThrustDeg": 6,
   "throwsDeg": { "aileron": 25, "elevator": 19, "rudder": 20, "flap": 40 },
-  "prop": { "diameterIn": 11, "pitchIn": 7, "blades": 2, "rpm": 8000, "staticThrust": 14.6, "current": 32 },
+  "prop": { "diameterIn": 11, "pitchIn": 7, "blades": 2, "rpm": 8400, "staticThrust": 16.4, "current": 26 },
   "battery": { "cells": 3, "capacity": 2200 },
   "defaultAssist": "as3x",
   "colors": { "main": "#f2f3f5", "dark": "#17181c", "grey": "#7f8896", "pale": "#a9b2c1" }

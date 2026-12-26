@@ -53,9 +53,11 @@ CG and high-rate throws in FMS's manual, with its outline measured off their
 side and top photographs. The flaps take 1.6 s over their full 40° and have
 some down elevator mixed in, as you would set on a transmitter, so the nose
 stays put. Full flap adds lift and a lot of drag: a shorter take-off run and a
-slower, steeper approach. The manual gives no flap angle, thrust or stall
-speed; those, the inertia and the wing section are estimates. The markings are
-our own.
+slower, steeper approach. Its thrust, and how that fades with speed, follow
+APC's published figures for the 11x7E (`motor.advance`; the other models'
+thrust falls in a straight line to their pitch speed). The manual gives no
+flap angle or stall speed; those, the inertia and the wing section are
+estimates. The markings are our own.
 
 The Mini F-22 (`src/aircraft/f22.js`) is traced off the FT plan sheets: 508 mm
 span, 667 mm long, 14.2 dm², 211 g all up, 3S 800 mAh. This one has a 2204

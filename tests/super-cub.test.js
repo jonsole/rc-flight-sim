@@ -88,12 +88,12 @@ describe('FMS Super Cub', () => {
     };
     expect(run(1)).toBeLessThan(run(0) - 1);
     // Lowered in level flight, hands off: no zoom, no dive.
-    const ac = flying(0, 0.62);
+    const ac = flying(0, 0.45);
     ac.update(3);
     ac.flaps = 1;
     for (let i = 0; i < 200; i++) {
       ac.update(0.02);
-      expect(Math.abs(ac.attitude().pitch)).toBeLessThan(20 * deg);
+      expect(Math.abs(ac.attitude().pitch)).toBeLessThan(12 * deg);
     }
   });
 
@@ -124,5 +124,49 @@ describe('FMS Super Cub', () => {
     expect(low()).toBeLessThan(up - 0.015); // trailing edge down
     const left = ac.surfaces.filter((s) => s.controls.length).findIndex((s) => s.flap);
     expect(encodeState(ac).d[left]).toBeCloseTo(40 * deg, 1);
+  });
+});
+
+describe('its power', () => {
+  // Thrust at a forward speed, at full throttle on a fresh pack.
+  const thrust = (v, d = def) => {
+    const ac = new Aircraft(d, { ground });
+    ac.resetInAir(new Vector3(0, 150, 0), 0, v);
+    ac.assistMode = 'off';
+    ac.controls.throttle = 1;
+    for (let i = 0; i < 120; i++) {
+      ac.velocity.set(v, 0, 0);
+      ac.omega.set(0, 0, 0);
+      ac.orientation.identity();
+      ac.step(0.005);
+    }
+    return ac.thrust;
+  };
+  it('fades with speed as APC give it for an 11x7E', () => {
+    // PER3_11x7E.dat at 8000 rpm: 14.86 N standing, then this fraction of it.
+    // (The motor speeds up a little as the prop unloads, so a bit more here.)
+    const still = thrust(0);
+    expect(still).toBeGreaterThan(15.5);
+    expect(still).toBeLessThan(17);
+    for (const [v, frac] of [[7.5, 0.92], [12.6, 0.79], [16.7, 0.66], [22, 0.48]]) {
+      expect(thrust(v) / still, `${v} m/s`).toBeGreaterThan(frac - 0.04);
+      expect(thrust(v) / still, `${v} m/s`).toBeLessThan(frac + 0.13);
+    }
+    expect(thrust(36)).toBeLessThan(0.5);
+  });
+  it('cruises at about half throttle and climbs well at full', () => {
+    const climb = (t) => {
+      const ac = flying(0, t, 12);
+      let from = 0;
+      for (let i = 0; i < 1000; i++) {
+        ac.controls.roll = Math.max(-1, Math.min(1, -2 * ac.attitude().roll));
+        ac.update(0.02);
+        if (i === 500) from = ac.position.y;
+      }
+      return (ac.position.y - from) / 10;
+    };
+    expect(climb(0.38)).toBeLessThan(0);
+    expect(climb(0.55)).toBeGreaterThan(0);
+    expect(climb(1)).toBeGreaterThan(6);
   });
 });

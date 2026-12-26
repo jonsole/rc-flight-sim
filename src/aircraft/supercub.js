@@ -86,7 +86,7 @@ export function buildSuperCub(o) {
     stallWidth: 0.03,
     stallDrop: 1.1,
     stallHysteresis: 3 * deg,
-    cd0: 0.03, // moulded foam, hinges, servo arms, vortex generators
+    cd0: 0.022, // moulded foam, hinges, servo arms, vortex generators
     ar: AR,
     e: 0.78,
   };
@@ -122,7 +122,7 @@ export function buildSuperCub(o) {
   const T = L.tail;
   const tailArea = o.tailArea ?? 0.051;
   const tailAr = (2 * T.half) ** 2 / tailArea;
-  const tailFoil = { cla: liftSlope(tailAr), alpha0: 0, alphaStall: 17 * deg, cd0: 0.03, ar: tailAr, e: 0.75 };
+  const tailFoil = { cla: liftSlope(tailAr), alpha0: 0, alphaStall: 17 * deg, cd0: 0.022, ar: tailAr, e: 0.75 };
   const tail = [-1, 1].map((side) => ({
     name: `stab-${side > 0 ? 'R' : 'L'}`,
     pos: [T.leX - 0.042, T.y, side * T.half * 0.45],
@@ -177,7 +177,7 @@ export function buildSuperCub(o) {
     // changes gently). `elevator`: down elevator mixed in with full flap, as
     // pilots set on the transmitter, against the nose rising.
     flaps: { steps: [0, 0.5, 1], time: 1.6, elevator: 0.16 },
-    cruiseThrottle: 0.62,
+    cruiseThrottle: 0.47,
     servoTorque: 1.8, // 9 g servos
     motor: {
       prop: { diameterIn: P.diameterIn, pitchIn: P.pitchIn, blades: P.blades, tip: P.tip },
@@ -185,6 +185,9 @@ export function buildSuperCub(o) {
       noLoadCurrent: 1.2,
       staticThrust: P.staticThrust,
       pitchSpeed: (P.pitchIn * 0.0254 * P.rpm) / 60,
+      // How the thrust fades with speed, fitted to APC's figures for the
+      // 11x7E (PER3_11x7E.dat): none left at 1.23 x the pitch speed.
+      advance: { zero: 1.23, curve: 1.55 },
       spoolTime: 0.09,
       torqueFactor: 0.003,
       downThrust: o.downThrust,
