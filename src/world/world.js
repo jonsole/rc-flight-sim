@@ -39,6 +39,7 @@ import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
 import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
+import { addTwigs, setTwigDetail, twigDepthMaterial, twigUniforms } from './twigs.js';
 import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
 import { fieldCabin, assemblyArea, fieldMarquee } from './fieldPits.js';
@@ -1081,6 +1082,7 @@ export class World {
     // Reveal the seasonal brushwood as leaves fall.
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
+    twigUniforms.uTwigs.value = this.twigsOn ? 1 : 0;
     if (this.fluffy && Math.abs(s.bare - (this.shadowBare ?? -1)) > 0.04) {
       this.shadowBare = s.bare;
       if (this.shadows) this.shadows.dirty = true;
@@ -1457,6 +1459,7 @@ export class World {
     const addWood = (m) => {
       const role = m.userData.role;
       m.castShadow = role === 'twigs'; // (the plain ones cast the shadows)
+      if (role === 'twigs') m.customDepthMaterial = twigDepthMaterial();
       m.receiveShadow = true;
       m.userData.kind = kind;
       if (kind === 'tree') m.userData.trees = list;
@@ -1489,7 +1492,7 @@ export class World {
 
   /** The plain branches: bark coloured, fading with their crowns, away from the camera. */
   #plainWoodMat() {
-    return (this.twigMat ||= addCloseSwitch(addLodFade(addSnowCover(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), SNOW_TWIGS), false), false));
+    return (this.twigMat ||= addCloseSwitch(addLodFade(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), this.quality.leafy.smooth), SNOW_TWIGS), false), false));
   }
 
   #syncTwigs(lod) {
@@ -1501,7 +1504,7 @@ export class World {
 
   /** Close-up branches: bark coloured, only near the camera. */
   #closeWoodMat() {
-    return (this.closeWoodMat ||= addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), SNOW_WOOD), true));
+    return (this.closeWoodMat ||= addCloseSwitch(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), this.quality.leafy.smooth), SNOW_WOOD), true));
   }
 
   /** The distant trees' material: pictures of the leafy crowns, drawn once. */

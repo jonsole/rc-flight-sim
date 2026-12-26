@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rng, noise3, crownShape, CROWN_SEEDS } from '../sim/treeShapes.js';
 import { SPECIES } from './species.js';
 import { leafLighting, leafUniforms } from './trees.js';
+import { Sprays } from './twigs.js';
 
 /** Cards per clump for a detail level (2 full, 1, 0, 'blob' for far away). */
 const CARDS = { 2: 16, 1: 10, 0: 6, blob: 4 };
@@ -812,6 +813,11 @@ export const DEFAULT_WOOD = {
   twigUp: [0.4, 1.0], // their angle up (radians)
   twigDroop: 0, // hanging (x length)
   twigThick: 1,
+  sprays: 3, // sprays of fine twigs (twigs.js) per side branch
+  sprayLen: [0.75, 1.1], // their length (x r)
+  sprayUp: 0.25, // turned up (+) or hanging (-)
+  sprayForm: 'spread',
+  sprayShade: 0.8, // their colour (x the bark's)
   twigDark: 0, // twigs darker than the trunk out towards the tips (birch: dark twigs on a white tree)
 };
 
@@ -882,6 +888,14 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
   const rx = rng(seed * 29 + 11);
   const bush = from != null;
   const parts = [];
+  // (The same plain or close up, so again their own random choices.)
+  const sprays = new Sprays(seed * 41 + 7, W.sprayForm);
+  const spray = (at, along, r) => {
+    const k = sprays.rnd;
+    const d = along.clone().add(new Vector3(k() - 0.5, (k() - 0.5) * 0.7, k() - 0.5).multiplyScalar(1.5));
+    d.y += W.sprayUp;
+    sprays.add(at, d.normalize(), r * between(k, W.sprayLen));
+  };
   // Keep the same branching paths. Thin hedge twigs only span a few
   // pixels, so use fewer sides and samples along their curves.
   const T = (pts, r0, r1, radial, segs) => {
@@ -898,6 +912,16 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
   if (!bush) {
     parts.push(T([new Vector3(0, -0.65, 0), new Vector3(0, top, 0)],
       0.026 * W.thick, (W.leader ? 0.003 : 0.012) * W.thick, 7, 8));
+  }
+  if (W.leader && twigs && !bush) {
+    // Short shoots all round the stem to its tip.
+    const k = sprays.rnd;
+    for (let j = 0; j < 7; j++) {
+      const a = j * 2.4 + k();
+      const y = top * (0.35 + 0.65 * ((j + k() * 0.5) / 7));
+      spray(new Vector3(0, y, 0), new Vector3(Math.cos(a) * 1.4, 1.1, Math.sin(a) * 1.4), 0.24);
+    }
+    spray(new Vector3(0, top * 0.97, 0), new Vector3(0, 4, 0), 0.26);
   }
   const boughs = [];
   for (let i = 0; i < clumps.length - 1; i++) {
@@ -929,6 +953,8 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
       parts.push(T(crooked(rx, end, tipEnd, 2, 0.05, 0.2), 0.0042 * Math.sqrt(W.thick), 0.0009, 5, 4));
     }
     if (!twigs) continue;
+    spray(end, end.clone().sub(limb[limb.length >> 1]).normalize(), r);
+    if (!bush) spray(curve.getPointAt(0.72), end.clone().sub(start).normalize(), r);
     // Side branches along the limb (the same plain or close up), and close
     // up their twigs.
     const forks = bush ? null : limbForks(seed, i, clumps[i], lo, hi);
@@ -946,6 +972,12 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
       const side = path(at, tip, 3, 0.08 + W.sideDroop * 0.25, W.sideCrook);
       const taper = fork ? 1.65 * Math.sqrt(W.thick) : 1;
       parts.push(T(side, 0.0048 * taper, 0.0018 * taper, 5, 5));
+      const nSpray = bush ? 1 : W.sprays;
+      for (let j = 0; j < nSpray; j++) {
+        // Along it to its tip.
+        const u = (j + 1) / nSpray;
+        spray(u === 1 ? tip : at.clone().lerp(tip, u), d, r);
+      }
       if (!close) continue;
       const sc = new CatmullRomCurve3(side);
       const nTwig = intBetween(rx, W.twigs);
@@ -959,7 +991,8 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
       }
     }
   }
-  const geo = mergeGeometries(close ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+  let geo = mergeGeometries(close ? parts : parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+  geo = withSprays(geo, sprays);
   if (bend) {
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -968,7 +1001,34 @@ export function crownWood(seed, { from, wood = DEFAULT_WOOD, close = false, twig
     }
   }
   if (!close || bend) geo.computeVertexNormals();
-  return barkShade(geo, W.twigDark);
+  const solid = geo.attributes.position.count - sprays.pos.length / 3;
+  geo.attributes.normal.array.set(sprays.nrm, solid * 3);
+  barkShade(geo, W.twigDark);
+  // Towards the tips, darker and a little redder than the bark.
+  const col = geo.attributes.color;
+  for (let i = solid; i < col.count; i++) {
+    const k = W.sprayShade * (sprays.twig[(i - solid) * 2 + 1] > 1.5 ? 0.8 : 1);
+    col.setXYZ(i, col.getX(i) * k, col.getY(i) * k * 0.95, col.getZ(i) * k * 0.88);
+  }
+  return geo;
+}
+
+/** The wood with its sprays of twigs added at the end (aTwig: twigs.js). */
+function withSprays(wood, sprays) {
+  const solid = wood.attributes.position.count;
+  const n = sprays.pos.length / 3;
+  const join = (a, b) => {
+    const out = new Float32Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+  };
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(join(wood.attributes.position.array, sprays.pos), 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(join(wood.attributes.normal.array, sprays.nrm), 3));
+  geo.setAttribute('aTwig', new Float32BufferAttribute(join(new Float32Array(solid * 2), sprays.twig), 2));
+  if (wood.index) geo.setIndex([...wood.index.array, ...Array.from({ length: n }, (_, i) => solid + i)]);
+  return geo;
 }
 
 /** The plain bare branches (middle distance): see crownWood. */

@@ -204,7 +204,9 @@ export function trunk(seed, detailed = false, tp = {}, { stemOnly = false } = {}
       new Vector3(lean * 0.3 + (rnd() - 0.5) * 0.006, top * 0.35, (rnd() - 0.5) * 0.006),
       new Vector3(lean * 0.7, top * 0.7, (rnd() - 0.5) * 0.01),
       new Vector3(lean, top, 0),
-    ], 0.024, 0.009, 7, 6),
+      // (No thicker at its end than the limbs that take over; a stem that runs
+      // on up to the top, as thin as a twig.)
+    ], 0.024, top > 0.7 ? 0.0035 : 0.0055, 7, 6),
     // Root flare.
     detailed
       ? new CylinderGeometry(0.022, 0.036, 0.04, 14, 2, true).translate(0, 0.02, 0).deleteAttribute('uv')

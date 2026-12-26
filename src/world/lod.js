@@ -25,7 +25,7 @@ export const lodFadeUniforms = { uLodTime: { value: 0 } };
  */
 export const closeUniforms = { uCloseR: { value: 0 } };
 /** The plain and detailed wood fade into each other over this either side of uCloseR (m). */
-const CLOSE_BAND = 4;
+const CLOSE_BAND = 1.5;
 
 /**
  * Draw a material's instances only near the camera (`near` true: the

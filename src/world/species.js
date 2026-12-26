@@ -59,12 +59,12 @@ export const WOOD = {
   // Silver birch: a slender leader to the top, many short limbs angled up
   // then drooping, long fine hanging twigs.
   birch: {
-    crown: { leader: true, start: [-0.45, 0.55], bow: 0.05, crook: 0.05, thick: 0.55, sides: [3, 6], sideLen: [0.6, 1.1], sideUp: [0.35, 0.75], sideDroop: 0.35, sideCrook: 0.08, twigs: [3, 6], twigLen: [0.4, 0.7], twigUp: [-0.3, 0.2], twigDroop: 0.6, twigThick: 0.6, twigDark: 0.9 },
+    crown: { leader: true, start: [-0.45, 0.55], bow: 0.05, crook: 0.05, thick: 0.55, sides: [3, 6], sideLen: [0.6, 1.1], sideUp: [0.35, 0.75], sideDroop: 0.35, sideCrook: 0.08, twigs: [3, 6], twigLen: [0.4, 0.7], twigUp: [-0.3, 0.2], twigDroop: 0.6, twigThick: 0.6, twigDark: 0.9, sprayUp: -0.9, sprayLen: [0.9, 1.4], sprayForm: 'hang', sprayShade: 0.55 },
     trunk: { barkRelief: -1, top: 0.85, limbs: [6, 8], y0: [0.35, 0.75], up: [0.6, 0.95], len: [0.07, 0.13], limbR: 0.6 },
   },
   // Ash: tall and straight, few steeply rising limbs, stout upturned twigs.
   ash: {
-    crown: { leader: true, start: [-0.4, 0.3], bow: 0.2, crook: 0.08, sides: [1, 3], sideLen: [0.6, 0.9], sideUp: [0.8, 1.2], twigs: [0, 2], twigLen: [0.12, 0.22], twigUp: [0.8, 1.3], twigThick: 1.5 },
+    crown: { leader: true, start: [-0.4, 0.3], bow: 0.2, crook: 0.08, sides: [1, 3], sideLen: [0.6, 0.9], sideUp: [0.8, 1.2], twigs: [0, 2], twigLen: [0.12, 0.22], twigUp: [0.8, 1.3], twigThick: 1.5, sprayUp: 0.7, sprayForm: 'stout' },
     trunk: { top: 0.75, limbs: [4, 5], y0: [0.4, 0.62], up: [0.8, 1.1], len: [0.12, 0.2] },
   },
   // Beech: limbs fanning up at about 45 degrees, fine twigs in flat sprays.
@@ -74,7 +74,7 @@ export const WOOD = {
   },
   // Horse chestnut: sturdy, rising limbs, twigs sweeping up at the tips.
   horseChestnut: {
-    crown: { start: [-0.4, 0.0], bow: 0.1, crook: 0.1, thick: 1.15, sides: [2, 4], sideUp: [0.1, 0.5], sideDroop: 0.2, twigs: [1, 3], twigLen: [0.2, 0.35], twigUp: [0.9, 1.3], twigThick: 1.3 },
+    crown: { start: [-0.4, 0.0], bow: 0.1, crook: 0.1, thick: 1.15, sides: [2, 4], sideUp: [0.1, 0.5], sideDroop: 0.2, twigs: [1, 3], twigLen: [0.2, 0.35], twigUp: [0.9, 1.3], twigThick: 1.3, sprayUp: 0.6, sprayForm: 'stout' },
     trunk: { top: 0.5, limbs: [4, 6], y0: [0.3, 0.45], up: [0.5, 0.8], len: [0.18, 0.26], limbR: 1.1 },
   },
   // Sycamore: sturdy, dense rising limbs, many short twigs.
