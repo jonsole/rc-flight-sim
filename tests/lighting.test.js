@@ -40,8 +40,11 @@ it('keeps distant bark and snow out of backlighting and reuses the baked leaf sa
   expect(src).toContain('float leafExposure');
   expect(src).toContain('float snowMask = 0.0');
   expect(src).toContain('snowMask = s;');
+  // Only the leaf's own colour lets light through, however thin the snow on it.
+  expect(src).toContain('BRDF_Lambert(bareColour)');
+  expect(src.indexOf('vec3 bareColour')).toBeLessThan(src.indexOf('snowMask = s;'));
   expect(src).toMatch(/#ifdef IMPOSTOR\s+if \(leaf\)\s+#endif\s+\{\s+float facing/);
-  expect(src.indexOf('scatter * pow(1.0 - snowMask, 4.0)')).toBeGreaterThan(src.indexOf('snowMask = s;'));
+  expect(src.indexOf('scatter * (1.0 - snowMask)')).toBeGreaterThan(src.indexOf('snowMask = s;'));
   expect(src.indexOf('float leafExposure')).toBeLessThan(src.indexOf('float through'));
 });
 

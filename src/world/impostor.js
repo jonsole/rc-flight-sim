@@ -364,7 +364,7 @@ export function makeImpostor(material, atlas) {
         // Leaves still on at this time of year (as on the leafy cards).
         float fallAt = nrm.a / max(alb.a, 0.01);
         bool ofBoughs = ${BOUGH_ROWS.map((n) => `abs(vSpecies - ${LEAF_ROWS.indexOf(n)}.0) < 0.5`).join(' || ')};
-        float boughSnow = ofBoughs ? clamp(fallAt * 2.0 - 1.0 - 0.4 * vImpBelow, 0.0, 1.0) : -1.0;
+        float boughSnow = ofBoughs ? clamp(fallAt * 2.0 - 1.0 - 0.12 * vImpBelow, 0.0, 1.0) : -1.0;
         float boughLit = clamp(alb.g / max(alb.a, 0.01) * 1.1, 0.0, 1.0);
         // Soft edges: how much of this pixel is leaf (or twig), from the
         // picture's coverage, drawn with the screen's anti-aliasing

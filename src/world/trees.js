@@ -313,8 +313,8 @@ export function leafLighting(shadow = 1) {
         vec3 scatter = vec3(1.15, 1.04, 0.65) * through;
         scatter += vec3(1.78, 1.32, 0.32) * sun * lobe
           * (0.58 + 0.66 * back) * leafExposure;
-        reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
-          * scatter * pow(1.0 - snowMask, 4.0); // (snow doesn't glow through)
+        reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(bareColour)
+          * scatter * (1.0 - snowMask);
       }
       $2`);
 }

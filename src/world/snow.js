@@ -240,6 +240,7 @@ export function addSnowCover(material, opts = {}) {
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float snowMask = 0.0;
+        vec3 bareColour = diffuseColor.rgb; // (light glows through leaves, not snow: trees.js)
         // (After every change to the normal: the distant trees' pictures
         // set theirs in normal_fragment_maps.)
         if (uSnow > 0.0 || uSnowLine < 9e4) {
@@ -277,7 +278,7 @@ export function addSnowCover(material, opts = {}) {
           if (boughSnow >= 0.0) {
             // (Far off the pictures have averaged it: less sharp, a grey-green mix.)
             #ifdef IMPOSTOR
-              float need = mix(1.25, 0.66, smoothstep(0.0, 0.8, snowHere));
+              float need = mix(1.2, 0.61, smoothstep(0.0, 0.8, snowHere));
               s = smoothstep(need - 0.3, need + 0.3, boughSnow + 0.2 * (clump - 0.5)) * 0.9;
             #else
               float need = mix(1.05, 0.54, smoothstep(0.0, 0.8, snowHere));
