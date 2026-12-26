@@ -582,9 +582,11 @@ export class Aircraft {
       if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
       alpha += dAlpha;
       const speed = Math.sqrt(speed2);
-      // Flaps raise the most lift a wing can make, but by less than they add
-      // below the stall: it stalls at a lower angle, with more lift.
-      const flapLift = s.flap ? 0.7 * dAlpha : 0;
+      // Flaps raise the most lift a wing can make by about as much as they add
+      // below the stall. (By itself the flapped part would let go a few
+      // degrees early, but the wing beside it holds it up; this way the whole
+      // wing peaks a degree lower, with a fifth more lift at full flap.)
+      const flapLift = s.flap ? dAlpha : 0;
       const shift = s.wing ? wingFlow(s, alpha - flapLift, speed, dt) + flapLift : 0;
       const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
       s.alpha = alpha;

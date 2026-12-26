@@ -70,7 +70,13 @@ describe('FMS Super Cub', () => {
     expect(down.lift).toBeGreaterThan(up.lift * 1.25);
     expect(down.drag).toBeGreaterThan(up.drag * 1.5);
     const most = (f) => Math.max(...[9, 11, 12, 13, 14, 15, 16, 17].map((a) => forces(a, f).lift));
-    expect(most(1)).toBeGreaterThan(most(0) * 1.05);
+    // Stall speed goes with 1 / sqrt(most lift): about 9% lower at full flap,
+    // and half gives a good part of it.
+    const slower = (f) => 1 - Math.sqrt(most(0) / most(f));
+    expect(slower(1)).toBeGreaterThan(0.07);
+    expect(slower(1)).toBeLessThan(0.12);
+    expect(slower(0.5)).toBeGreaterThan(0.04);
+    expect(slower(0.5)).toBeLessThan(slower(1));
   });
 
   it('flaps shorten the take-off, and it stays easy to handle with them down', () => {
