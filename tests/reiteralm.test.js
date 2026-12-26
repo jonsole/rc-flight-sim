@@ -3,6 +3,7 @@ import plane from '../src/aircraft/models/eflite-se5a-900.json';
 import { beforeAll, expect, it } from 'vitest';
 import { clubAngle, clubToWorld, worldToClub, listedLocations, setLocation, LOCATION } from '../src/sim/location.js';
 import { snowLineFor, snowAtHeight } from '../src/world/snow.js';
+import { reliefFromHeights } from '../src/world/snowRelief.js';
 import data from '../src/locations/reiteralm.json';
 import { buildEntry } from '../src/aircraft/defs.js';
 import jet from '../src/aircraft/models/arrows-l39-50.json';
@@ -108,9 +109,10 @@ it('runs the carriers round and round, slowly through the stations', () => {
 
 it('grooms along each run: the lines across it follow its bends', () => {
   const half = data.size / 2;
-  const { n, across, inside } = pisteField(data.ski.pistes, half);
+  const { n, across, inside, along: metres } = pisteField(data.ski.pistes, half);
   const at = (f, x, z) => f[Math.floor((z + half) / 2) * n + Math.floor((x + half) / 2)];
   let along = 0;
+  let measured = 0;
   let count = 0;
   for (const { path } of data.ski.pistes) {
     for (let i = 2; i < path.length - 2; i++) {
@@ -126,10 +128,15 @@ it('grooms along each run: the lines across it follow its bends', () => {
       const over = Math.abs(at(across, x + dz, z - dx) - at(across, x - dz, z + dx)) / 8;
       count++;
       if (down < 0.35 && over > 0.6) along++;
+      // And the way along it counts on, a metre a metre (round again at 64),
+      // for the streaks down it.
+      const went = (at(metres, x + dx, z + dz) - at(metres, x - dx, z - dz) + 128) % 64;
+      if (Math.abs(went - 8) < 3) measured++;
     }
   }
   expect(count).toBeGreaterThan(300);
   expect(along / count).toBeGreaterThan(0.9);
+  expect(measured / count).toBeGreaterThan(0.85);
   // Every run is mapped from its top to its bottom.
   for (const { path, name } of data.ski.pistes) {
     if (path.every(([x, z]) => Math.max(Math.abs(x), Math.abs(z)) < half)) expect(terrain.heightAt(...path[0]), name).toBeGreaterThan(terrain.heightAt(...path.at(-1)) - 4);
@@ -204,3 +211,16 @@ it('has the strip and the climb-out clear of trees, with woods to the right', ()
 });
 
 const crownRadius = (t) => t.h * 0.2;
+
+it("turns the snow scan's heights into slopes that tile", () => {
+  const n = 8;
+  const h = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) h[y * n + x] = 100 + (x === 0 ? 10 : 0);
+  const t = reliefFromHeights(h, n);
+  const slope = (x, y) => t[(y * n + x) * 4] - 128;
+  expect(slope(n - 1, 3)).toBeGreaterThan(0); // up to the ridge at the far edge's other side...
+  expect(slope(1, 3)).toBe(-slope(n - 1, 3)); // ...and down from it
+  expect(slope(4, 3)).toBe(0);
+  expect(t[(3 * n + 4) * 4 + 1]).toBe(128); // level the other way
+  expect(t[2]).toBe(110);
+});

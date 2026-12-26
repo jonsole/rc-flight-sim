@@ -936,7 +936,7 @@ export class World {
     // Matte (no plastic sheen).
     const mat = addSnowCover(addCloudShadows(addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: tex, vertexColors: true })))), { sparkle: true });
     if (LOCATION.data?.ski) {
-      slopeSurface(mat, LOCATION.data.ski, LOCATION.data.size / 2);
+      slopeSurface(mat, LOCATION.data.ski, LOCATION.data.size / 2, this.quality === QUALITY.low ? 1 : this.quality === QUALITY.medium ? 2 : 4);
       this.liftTime = 0;
       this.ski = skiArea(LOCATION.data.ski, this.obstacles.lifts);
       this.scene.add(this.ski);
