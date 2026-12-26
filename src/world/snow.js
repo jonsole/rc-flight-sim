@@ -157,6 +157,23 @@ float snGlint(vec2 p, vec2 dx, vec2 dy, vec3 halfDir) {
 }
 `;
 
+// Light on snow. In sunshine the sun's warm light bounces about in the top of
+// it and comes back brighter than off anything else, and the shade is lit by
+// the blue sky alone. (Under cloud the light is even and grey, as it was.)
+const SNOW_LIGHT = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0
+  if (snowMask > 0.0) {
+    float clearSun = smoothstep(0.5, 2.4, directionalLights[0].color.r);
+    // (The sky is brightest round the sun: lumps show in the shade too.)
+    vec3 skySide = directionalLights[0].direction;
+    float lean = dot(normal, skySide) - dot(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), skySide);
+    lean = clamp(lean, -0.4, 0.5);
+    outgoingLight += snowMask * clearSun * (reflectedLight.directDiffuse * vec3(0.85, 0.87, 0.95)
+                                          + reflectedLight.indirectDiffuse * (vec3(-0.13, -0.05, 0.03) + 0.7 * lean));
+  }
+#endif
+`;
+
 const GLINT_LIGHT = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
   // The direct contribution already includes tree, aeroplane and cloud
@@ -222,7 +239,7 @@ export function addSnowCover(material, opts = {}) {
         ${sparkle ? GLINT_GLSL : ''}
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        ${sparkle || foliage ? 'float snowMask = 0.0;' : ''}
+        float snowMask = 0.0;
         // (After every change to the normal: the distant trees' pictures
         // set theirs in normal_fragment_maps.)
         if (uSnow > 0.0 || uSnowLine < 9e4) {
@@ -274,11 +291,13 @@ export function addSnowCover(material, opts = {}) {
           // A mountain snow line can be active while the valley is dry.
           // The upward-facing bonus alone must never whiten a summer tree.
           s *= smoothstep(0.0, 0.08, snowHere);
-          ${sparkle || foliage ? 'snowMask = s;' : ''}
+          snowMask = s;
+          ${sparkle ? `// Snow fills the turf's hollows: little of its lumps shows.
+          normal = normalize(mix(normal, nonPerturbedNormal, 0.65 * s));` : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);
-    if (sparkle) shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>', `${GLINT_LIGHT}\n#include <opaque_fragment>`);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `${SNOW_LIGHT}\n${sparkle ? GLINT_LIGHT : ''}\n#include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|snow${flat}|${amount}|${strength}|${foliage}|${sparkle}`;

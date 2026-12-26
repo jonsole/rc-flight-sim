@@ -367,8 +367,10 @@ their measured heights, and the buildings' heights. The lifts, with their
 towers, the pistes and the building outlines are where OpenStreetMap has them;
 the strip itself is levelled into the slope and fictional. Towers, stations and
 cables are collision objects. Cabins, chairs, skiers, piste poles, snow lances,
-signs and netting are visual details. The grooming follows each piste
-(`src/world/pisteSnow.js`), and the lifts are drawn by `src/world/lifts.js`.
+signs and netting are visual details. The grooming, the scraped streaks skiers
+leave and the banks along the edges follow each piste (`src/world/pisteSnow.js`);
+the snow's lumps come from a scan, "Snow 03" from [Poly Haven](https://polyhaven.com)
+(CC0: `src/world/snowRelief.js`). The lifts are drawn by `src/world/lifts.js`.
 
 To rebake, run `python3 tools/bake_reiteralm.py /tmp/reiteralm-data` with
 NumPy, SciPy, Pillow, pyproj, tifffile and imagecodecs installed (about ten
