@@ -166,7 +166,9 @@ export class OSD {
   #fpv(ac, info) {
     const ctx = this.ctx;
     const { w, h } = this;
-    const s = Math.min(1.4, Math.max(0.8, h / 720));
+    // Analog: big letters, as the real ones are, to survive its few lines.
+    const analog = info.video?.system === VIDEO_SYSTEMS.analog;
+    const s = Math.min(1.4, Math.max(0.8, h / 720)) * (analog ? 1.35 : 1);
     const fs = 18 * s;
     const pad = 28 * s;
     // Touch screens: keep clear of the button bar on top and the sticks below.
@@ -175,7 +177,7 @@ export class OSD {
     // Analog: the flight controller draws this into the picture it sends, so
     // the static eats it too. Digital goggles draw it themselves.
     const video = info.video;
-    if (video && video.system === VIDEO_SYSTEMS.analog) {
+    if (analog) {
       const e = EFFECTS.analog(video.snr);
       ctx.globalAlpha = Math.max(0, 1 - 0.35 * e.sparkle * Math.random() - e.gone);
       ctx.translate(e.tear * 40 * (Math.random() - 0.5), 0);
@@ -281,8 +283,28 @@ export class OSD {
     this.#text(info.flaps ? `${info.assist}  ${info.flaps}` : info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
     if (info.assistFlash) this.#text(`ASSIST: ${info.assist}`, w / 2, h / 2 + 70 * s, 'center', fs * 1.2);
     ctx.globalAlpha = 1;
+    if (analog) this.#coarsen();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.#alerts(ac, info, true);
+  }
+
+  /** Redraw what's on the overlay as coarsely as an analog picture shows it. */
+  #coarsen() {
+    const { ctx, canvas } = this;
+    const low = (this.low ??= document.createElement('canvas'));
+    const lines = 320;
+    const across = Math.max(1, Math.round((lines * canvas.width) / canvas.height * 0.85));
+    if (low.width !== across || low.height !== lines) {
+      low.width = across;
+      low.height = lines;
+    }
+    const c = low.getContext('2d');
+    c.clearRect(0, 0, across, lines);
+    c.imageSmoothingQuality = 'medium';
+    c.drawImage(canvas, 0, 0, across, lines);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(low, 0, 0, canvas.width, canvas.height);
   }
 
   #controlFlow(ac, x, y, size) {

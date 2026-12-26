@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VideoLink, VIDEO_SYSTEMS, edgeLoss, obstruction, antennaGain } from '../src/sim/videoLink.js';
+import { EFFECTS } from '../src/view/fpvVideo.js';
 import { Obstacles, setLeafiness } from '../src/sim/obstacles.js';
 import { prepareBuilding } from '../src/sim/buildings.js';
 import { heightAt } from '../src/sim/terrain.js';
@@ -90,5 +91,20 @@ describe('the FPV video link', () => {
     expect(q).toBeCloseTo(1);
     expect(link.noPicture).toBe(false);
     expect(Object.keys(VIDEO_SYSTEMS)).toEqual(['clear', 'analog', 'dji', 'hdzero']);
+  });
+});
+
+describe('the goggles\' picture close by', () => {
+  it('HDZero and analog are never quite clean; DJI is', () => {
+    const best = Object.fromEntries(Object.entries(EFFECTS).map(([k, f]) => [k, f(45)]));
+    expect(best.analog.grain).toBeGreaterThan(0.1);
+    expect(best.hdzero.grain).toBeGreaterThan(0.2);
+    expect(best.hdzero.sparkle).toBeGreaterThan(0);
+    expect(best.hdzero.sparkle).toBeLessThan(0.05);
+    expect(best.dji.grain + best.dji.sparkle + best.dji.fade).toBe(0);
+    for (const k of ['analog', 'hdzero']) {
+      expect(EFFECTS[k](8).grain).toBeGreaterThan(best[k].grain);
+      expect(EFFECTS[k](4).sparkle).toBeGreaterThan(best[k].sparkle + 0.2);
+    }
   });
 });
