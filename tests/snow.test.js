@@ -37,8 +37,8 @@ describe('snow', () => {
 });
 
 describe('marks in the snow', async () => {
-  const { SnowTracks } = await import('../src/world/snowTracks.js');
-  const { Vector3, Quaternion } = await import('three');
+  const { modelPoints, SnowTracks } = await import('../src/world/snowTracks.js');
+  const { BoxGeometry, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } = await import('three');
   const plane = () => ({
     position: new Vector3(0, 0.1, 0),
     orientation: new Quaternion(),
@@ -139,6 +139,51 @@ describe('marks in the snow', async () => {
       firm.update(b, 1 / 60, { cover: 1, falling: 0 }, [], 0.4);
     }
     expect(firm.at(1, 0.1).deep).toBeLessThan(fresh * 0.5);
+  });
+
+  it('AI flyers leave theirs too, but never push out the player\'s', () => {
+    const t = new SnowTracks({ tiles: 8 });
+    const me = plane();
+    const it = plane();
+    it.position.z = 5;
+    // (Its 3D model: a wing tip held down in the snow.)
+    const samples = [{ p: new Vector3(0, -0.08, 0.6), area: 0.01 }];
+    const snow = { cover: 1, falling: 0 };
+    t.update(me, 1 / 60, snow);
+    for (let i = 0; i < 20; i++) {
+      it.position.x += 0.1;
+      t.update(null, 1 / 60, snow, [], 1, [{ aircraft: it, samples, firm: 1 }]);
+    }
+    expect(t.at(1, 5.1).deep).toBeGreaterThan(0.4); // its wheel
+    expect(t.at(1, 5.6).deep).toBeGreaterThan(0.2); // its wing
+    for (let i = 0; i < 300; i++) {
+      it.position.x += 0.1;
+      t.update(null, 1 / 60, snow, [], 1, [{ aircraft: it, samples, firm: 1 }]);
+    }
+    expect(t.used).toBe(8);
+    expect(t.at(1, 5.1).deep).toBe(0);
+    expect(t.at(it.position.x, 5.1).deep).toBeGreaterThan(0.4);
+    expect(t.at(0, 0.1).deep).toBeGreaterThan(0.4); // the player's, older than any of them
+    // High above it: nothing.
+    it.position.set(40, 3, 40);
+    it.contacts[0].onGround = false;
+    t.update(null, 1 / 60, snow, [], 1, [{ aircraft: it, samples, firm: 1 }]);
+    expect(t.at(40, 40.6).deep).toBe(0);
+  });
+
+  it('points on a model leave out its wheels and what has broken off', () => {
+    const root = new Group();
+    const box = (z) => {
+      const m = new Mesh(new BoxGeometry(0.1, 0.1, 0.1), new MeshBasicMaterial());
+      m.position.z = z;
+      root.add(m);
+      return m;
+    };
+    const model = { root, parts: { wheelL: [box(1)], wingL: [box(2)], tail: [box(3)] } };
+    const near = (points, z) => points.some((s) => Math.abs(s.p.z - z) < 0.1);
+    const whole = modelPoints(model);
+    expect([1, 2, 3].map((z) => near(whole, z))).toEqual([false, true, true]);
+    expect([1, 2, 3].map((z) => near(modelPoints(model, new Set(['wingL'])), z))).toEqual([false, false, true]);
   });
 
   it('out of room, the longest untouched give way', () => {

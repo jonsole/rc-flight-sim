@@ -24,7 +24,7 @@ import { lakeQ, LAKE } from './lake.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
 import { trunkThickness, coniferBase, coniferWidth } from '../world/species.js';
 import { LOCATION, clubAngle, clubToWorld, inMown } from './location.js';
-import { prepareBuilding, roofAt, insideFootprint, nearestWall } from './buildings.js';
+import { besideBuildings, prepareBuilding, roofAt, insideFootprint, nearestWall } from './buildings.js';
 import { EDITS, applyTreeEdits, applyBushEdits, applyBuildingEdits, applyFenceEdits, treeId } from './edits.js';
 
 const _lp = { x: 0, y: 0, z: 0 };
@@ -92,8 +92,12 @@ function realTrees() {
     // Its species, if the site says (else a natural mix: src/world/species.js).
     const area = (L.treeSpecies ?? []).find((a) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1);
     if (!conifer && (species || area)) t.species = species ?? area.species;
+    t.id = treeId(x, z); // (as surveyed, whatever it's moved by: edits go by it)
     trees.push(t);
   }
+  const stand = besideBuildings(trees.splice(0), d.buildings ?? []);
+  for (const t of stand) t.y = heightAt(t.x, t.z);
+  trees.push(...stand);
   // Woods and hedgerow trees beyond the laser scan, found in the satellite
   // picture (tools/bake_england.py).
   const f = d.farTrees ?? [];
@@ -216,6 +220,7 @@ function makeBushes() {
       if (clear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + w)) continue;
       add(x, z, h, w);
     }
+    out.splice(0, out.length, ...besideBuildings(out, LOCATION.data.buildings ?? []));
     // Belts of tall bushes from the site layout: two staggered rows, 2.5 m apart.
     for (const b of LOCATION.layout.bushBelts ?? []) {
       const [ax, az] = b.from;
