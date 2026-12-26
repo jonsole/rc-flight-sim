@@ -7,6 +7,7 @@ import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
+import { setScanDetail } from './scans.js';
 import {
   Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
@@ -28,6 +29,7 @@ import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, a
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
 import { CrownLod, addLodFade, addCloseSwitch, closeUniforms } from './lod.js';
 import { LowCloud } from './mist.js';
+import { crownDepthMaterial } from './shadows.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
@@ -38,7 +40,7 @@ import { drawGoals, drawPower } from './power.js';
 import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
 import { speciesOf, bushSpeciesAt, barkColor, trunkThickness, SPECIES, WOOD, CONIFER, leafName } from './species.js';
-import { bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
+import { bareShadowMaterial, bakeImpostors, impostorGeometry, makeImpostor } from './impostor.js';
 import { addTwigs, setTwigDetail, twigDepthMaterial, twigUniforms } from './twigs.js';
 import { QUALITY, grassRange } from './quality.js';
 import { CROWN_SEEDS, crownOf } from '../sim/treeShapes.js';
@@ -399,6 +401,7 @@ export class World {
   constructor(obstacles, opts = {}) {
     this.obstacles = obstacles;
     this.quality = opts.quality ?? QUALITY.high;
+    setScanDetail(this.quality.scanPx);
     // The ground, trees, buildings and fences drawn from the site data, which
     // Google's photorealistic tiles replace when they're on.
     this.builtScenery = [];
@@ -1088,16 +1091,21 @@ export class World {
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
     twigUniforms.uTwigs.value = this.twigsOn ? 1 : 0;
-    if (this.fluffy && Math.abs(s.bare - (this.shadowBare ?? -1)) > 0.04) {
-      this.shadowBare = s.bare;
+    // (Each tree by its own year, so by how much they've changed between them.)
+    const bare = (this.lods ?? []).flatMap((l) => Array.from(l.bare));
+    const was = this.shadowBare;
+    const change = was?.length === bare.length ? bare.reduce((a, b, i) => a + Math.abs(b - was[i]), 0) / (bare.length || 1) : 1;
+    if (this.fluffy && change > 0.03) {
+      this.shadowBare = bare;
       if (this.shadows) this.shadows.dirty = true;
     }
     const leafy = s.bare < 0.5;
     if (leafy !== this.leafy) {
       this.leafy = leafy;
       // (Classic crowns only: leafy ones lose their shadow with their leaves.)
-      for (const m of this.trees?.crowns ?? []) if (!m.userData.leafCards) m.castShadow = leafy;
-      for (const o of this.siteObjects ?? []) if (o.userData.kind === 'bush' && !o.userData.leafCards) o.castShadow = leafy;
+      const solid = (m) => !m.userData.leafCards && !m.userData.shadowOnly;
+      for (const m of this.trees?.crowns ?? []) if (solid(m)) m.castShadow = leafy;
+      for (const o of this.siteObjects ?? []) if (o.userData.kind === 'bush' && solid(o)) o.castShadow = leafy;
       if (this.shadows) this.shadows.dirty = true;
     }
   }
@@ -1436,11 +1444,23 @@ export class World {
       m.userData.leafCards = true;
       pickAsBall(m);
     }
-    lod.shadows = lod.solid.map((m, k) => {
-      const sh = new InstancedMesh(shadowShapes[k], this.leafMat, 1);
-      sh.instanceMatrix = m.instanceMatrix;
-      sh.layers.set(1);
-      return sh;
+    // Two for each: its leaves, and its bare branches once they show.
+    lod.shadows = lod.solid.flatMap((m, k) => {
+      const crown = shadowShapes[k].clone();
+      crown.setAttribute('aBare', m.geometry.attributes.aBare);
+      this.bareShadowMat ||= bareShadowMaterial(this.impAtlas);
+      // (The renderer takes which sides cast from the mesh's own material,
+      // whatever its depth material says: a card facing the sun needs both.)
+      this.cardMat ||= new MeshBasicMaterial({ side: DoubleSide });
+      return [[crown, this.leafMat, crownDepthMaterial()], [m.geometry, this.cardMat, this.bareShadowMat]].map(([geo, own, mat]) => {
+        const sh = new InstancedMesh(geo, own, 1);
+        sh.instanceMatrix = m.instanceMatrix;
+        sh.layers.set(1);
+        sh.userData.shadowOnly = true;
+        sh.userData.of = m;
+        sh.customDepthMaterial = mat;
+        return sh;
+      });
     });
     for (const m of lod.leafy) {
       m.userData.leafCards = true;
@@ -1502,8 +1522,8 @@ export class World {
   }
 
   #syncTwigs(lod) {
-    lod.shadows.forEach((sh, k) => {
-      sh.count = lod.solid[k].count;
+    lod.shadows.forEach((sh) => {
+      sh.count = sh.userData.of.count;
       sh.boundingSphere = lod.sphere;
     });
   }
@@ -1533,10 +1553,10 @@ export class World {
     const shapes = [
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
-      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, thin: 0.4 })) : [null, null]),
+      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, bold: 1.8 })) : [null, null]),
       ...CONIFER_NAMES.map((sp) => (has.has(sp) ? { leafy: fluffyConifer(CONIFER[sp], 11, CONIFER[sp].fronds ? 2 : this.quality.leafy.detail), twigs: coniferWood(CONIFER[sp], 11), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp) } : null)),
     ];
-    const atlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
+    const atlas = this.impAtlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);
     this.impMat = addLodFade(makeImpostor(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial())), LOCATION.data?.ski ? ALPINE_FAR_TREES : SNOW_FAR_TREES), atlas), true);
     return this.impMat;
   }

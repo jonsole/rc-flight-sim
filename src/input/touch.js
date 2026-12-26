@@ -111,11 +111,15 @@ export class TouchControls {
         });
       }
       bar.append(b);
+      return b;
     };
     button('CAM', 'Change camera', () => opts.onAction('KeyC'));
     button('VIEW', 'Watch the AI flyers in turn', () => opts.onAction('KeyV'));
     button('RESET', 'Reset aircraft', () => opts.onAction('KeyR'));
     button('ASSIST', 'Flight assist: manual / AS3X / SAFE', () => opts.onAction('KeyG'));
+    // Only on a model that has them (setFlaps).
+    this.flapsButton = button('FLAPS', 'Flaps: up / half / full', () => opts.onAction('KeyQ'));
+    this.setFlaps(false);
     // Full screen on and off (src/ui/fullscreen.js), where the browser can.
     if (canFullscreen()) {
       button(isFullscreen() ? 'WINDOW' : 'FULL', 'Full screen on and off', () => toggleFullscreen(), true);
@@ -154,6 +158,11 @@ export class TouchControls {
     if (this.keepAwake === v) return;
     this.keepAwake = v;
     this.wake();
+  }
+
+  /** Show the flaps button (a model with flaps). */
+  setFlaps(v) {
+    this.flapsButton.style.display = v ? '' : 'none';
   }
 
   /** Hide the thumb sticks (a USB transmitter is plugged in); buttons stay. */

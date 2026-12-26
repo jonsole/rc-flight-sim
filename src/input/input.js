@@ -4,6 +4,10 @@
 // or a USB dongle) appear to the PC as a game controller, so the browser
 // Gamepad API can read them. Channel→axis order varies, so axes are mappable.
 
+import { SwitchReader, fromOldButtons, rawInput } from './switches.js';
+
+export { rawInput };
+
 const STORAGE_KEY = 'rcsim.input.v1';
 
 export const CHANNELS = ['roll', 'pitch', 'yaw', 'throttle'];
@@ -17,10 +21,13 @@ const DEFAULT_CONFIG = {
     throttle: { index: 2, invert: false, min: -1, max: 1, center: 0 },
     yaw: { index: 3, invert: false, min: -1, max: 1, center: 0 },
   },
-  buttons: { reset: null, camera: null, assist: null, smoke: null },
+  // Switches, buttons and knobs (src/input/switches.js): { flaps: { kind:
+  // 'axis' | 'button', index, invert, mode: 'follow' | 'press' }, ... }
+  switches: {},
+  lowRate: 0.6, // the sticks' travel with the dual rates switch on low
   expo: { roll: 0.35, pitch: 0.3, yaw: 0.2 },
   rates: { roll: 1.0, pitch: 1.0, yaw: 1.0 },
-  version: 2,
+  version: 3,
   deadband: 0.02,
 };
 
@@ -44,7 +51,12 @@ export class Input {
     this.source = 'keyboard';
     this.onAction = () => {};
     this.gamepadName = '';
-    this._prevButtons = [];
+    this.switches = new SwitchReader();
+    this.onLevel = () => {}; // (name, level): a switch's new position
+    this.onKnob = () => {}; // (name, -1..1)
+    this.detecting = false; // finding a switch for the menu: don't act on it
+    this.rateLevel = 0; // dual rates: 0 full .. 2 low
+    this.throttleCut = false;
     this._lastGamepadActivity = -Infinity;
     this.useGamepad = false;
 
@@ -69,6 +81,11 @@ export class Input {
           s.rates.roll = 1;
           s.rates.pitch = 1;
         }
+        // v2: buttons only.
+        if (s.buttons) {
+          s.switches ??= fromOldButtons(s.buttons);
+          delete s.buttons;
+        }
         s.version = DEFAULT_CONFIG.version;
         return deepMerge(structuredClone(DEFAULT_CONFIG), s);
       }
@@ -88,7 +105,26 @@ export class Input {
 
   resetConfig() {
     this.config = structuredClone(DEFAULT_CONFIG);
+    this.switches = new SwitchReader();
+    this.rateLevel = 0;
+    this.throttleCut = false;
     this.save();
+  }
+
+  /** Give a switch a job ({ kind, index, invert, mode }), or take it off (null). */
+  setSwitch(name, m) {
+    if (m) this.config.switches[name] = m;
+    else delete this.config.switches[name];
+    this.switches.forget(name);
+    if (name === 'rates') this.rateLevel = 0;
+    if (name === 'throttleCut') this.throttleCut = false;
+    this.save();
+  }
+
+  #level(name, level) {
+    if (name === 'rates') this.rateLevel = level;
+    else if (name === 'throttleCut') this.throttleCut = level > 0;
+    else this.onLevel(name, level);
   }
 
   getGamepad() {
@@ -145,21 +181,21 @@ export class Input {
         const v = this.axisValue(pad, cfg.axes[ch]);
         padVals[ch] = ch === 'throttle' ? (v + 1) / 2 : v;
       }
-      // Buttons (edge-triggered)
-      pad.buttons.forEach((b, i) => {
-        const was = this._prevButtons[i];
-        if (b.pressed && !was) {
-          if (i === cfg.buttons.reset) this.onAction('KeyR');
-          if (i === cfg.buttons.camera) this.onAction('KeyC');
-          if (i === cfg.buttons.smoke) this.onAction('KeyB');
-          if (i === cfg.buttons.assist) this.onAction('KeyG');
-        }
-        this._prevButtons[i] = b.pressed;
-      });
+      if (!this.detecting) {
+        this.switches.update(pad, cfg.switches, {
+          onPress: (key) => this.onAction(key),
+          onLevel: (name, level) => this.#level(name, level),
+          onKnob: (name, v) => this.onKnob(name, v),
+        });
+      }
       this.useGamepad = true;
     } else {
       this.gamepadName = '';
       this.useGamepad = false;
+      // Unplugged: nothing left to switch these back with.
+      this.rateLevel = 0;
+      this.throttleCut = false;
+      this.switches = new SwitchReader();
     }
 
     // A connected transmitter wins, then the on-screen sticks; the keyboard
@@ -172,23 +208,15 @@ export class Input {
       this.raw[ch] = sticks && !kbUsed ? sticks[ch] : this.kb[ch];
     }
 
+    const dual = 1 - (1 - cfg.lowRate) * (this.rateLevel / 2);
     for (const ch of ['roll', 'pitch', 'yaw']) {
       let v = this.raw[ch];
       if (Math.abs(v) < cfg.deadband) v = 0;
-      this.output[ch] = applyExpo(v, cfg.expo[ch]) * cfg.rates[ch];
+      this.output[ch] = applyExpo(v, cfg.expo[ch]) * cfg.rates[ch] * dual;
     }
-    this.output.throttle = clamp(this.raw.throttle, 0, 1);
+    this.output.throttle = this.throttleCut ? 0 : clamp(this.raw.throttle, 0, 1);
     return this.output;
   }
-}
-
-/** Raw value of an axis, or an analog button scaled to -1..1. */
-export function rawInput(pad, kind, index) {
-  if (kind === 'button') {
-    const b = pad.buttons[index];
-    return b ? b.value * 2 - 1 : 0;
-  }
-  return pad.axes[index] ?? 0;
 }
 
 function deepMerge(base, over) {

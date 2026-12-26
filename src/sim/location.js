@@ -30,6 +30,7 @@ import { flightLineMiddle } from './edits.js';
 //                       src/world/species.js); elsewhere a natural mix
 //   treeGrowth          real sites: areas whose trees have grown since the survey:
 //                       { x0, x1, z0, z1, grow, minH } (world frame)
+//   pilot               where you stand, world [x, z] (else the origin)
 //   takeoff             where ground take-offs start, world { x, z, heading (degrees,
 //                       0 north, 90 east) }, instead of along the runway into wind
 //   flat                ground forced level to y = 0 here (rectangle), fading out over `fade` m
@@ -158,14 +159,14 @@ const IMPINGTON = {
   summary: 'A school sports field on the edge of a village, with houses and trees round it.',
   dataUrl: () => import('../locations/impington.json?url'),
   layout: {
-    // You start in the middle of the main playing field; take off east or
-    // west into wind from just in front of you, on the grass.
-    angle: 0,
+    // You stand 5 m south of the big tree clump in the middle of the field,
+    // looking south-east across it; the strip lies across your view, 25 m out.
+    pilot: [-65, -3.75],
+    angle: 135,
     cells: [[512, 8], [1024, 16], [7040, 64]],
-    runway: { x: 0, z: -22, length: 80, width: 20, style: 'none' },
-    // Taking off from the ground: just in front of (south of) the big tree
-    // in the middle of the field, facing south down the long field.
-    takeoff: { x: -66, z: 6, heading: 180 },
+    runway: { x: 43.3, z: 23.6, length: 80, width: 20, style: 'none' },
+    // Taking off from the ground: 7 m in front of you, straight away from you.
+    takeoff: { x: -60, z: 1.2, heading: 135 },
     pilotPad: null,
     // The college's playing field, as mapped in OpenStreetMap.
     field: {
@@ -328,11 +329,11 @@ export function worldToClub(x, z) {
 
 /**
  * Where pilots stand (world x, z): the middle of the flight line set in the
- * editor, else the site's origin. Your own pilot-position setting is added
+ * editor, else the site's own spot (layout.pilot), else its origin. Your own pilot-position setting is added
  * to this.
  */
 export function pilotSpot() {
-  return flightLineMiddle() ?? [0, 0];
+  return flightLineMiddle() ?? LOCATION.layout.pilot ?? [0, 0];
 }
 
 /** Is (x, z) on short-cut grass? */

@@ -9,6 +9,7 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **Buschtrottel ShockCub** | Thomas Buchwald's DIY 6 mm Depron bush plane, 900 mm: high wing, rounded tail. |
 | **Buschtrottel Highlander** | Same airframe with an angular tail and square wing tips. |
 | **Buschtrottel Agro** | Low wing with V-struts to the upper fuselage, full-span ailerons, black canopy block, low tailplane; orange and white; 8x4.5 three-blade prop. |
+| **[FMS Super Cub 1300mm](https://fmshobby.com/products/fms-1300mm-pa-18-with-reflex-v3)** | Foam PA-18 bush plane, 1300 mm span, 1.45 kg, with working flaps (**Q**: up, half, full) and 120 mm balloon tyres. |
 | **Flite Test Mighty Mini F-22** | Foam-board pusher jet, 508 mm: the prop spins in a slot in the middle of the diamond wing; elevons, canted fins, no rudder or wheels. Hand-launched. |
 | **HobbyZone AeroScout S 2 1.1m** | Foam beginner trainer for club training: high wing with dihedral, pusher prop behind the cabin, tricycle gear with the nose wheel on the rudder. Starts in SAFE. |
 | **[Arrows L-39 Albatros 50mm EDF](https://www.arrowshobby.com/products/arrows-50mm-l-39-edf-pnp-with-vector)** | 659 mm span, 808 mm long, 480 g. 11-blade fan on 3S 1300 mAh. Hand launch and belly landing. |
@@ -46,6 +47,17 @@ The Buschtrottels are set up as built here: AT2308 1450Kv,
 100 mm foam wheels on springy wire legs,
 and a rudder-linked tail wheel.
 Plan figures: ~900 mm span, ~22 dm² wing (19.8 g/dm² published loading).
+
+The Super Cub (`src/aircraft/supercub.js`) uses the size, weight, power system,
+CG and high-rate throws in FMS's manual, with its outline measured off their
+side and top photographs. The flaps take 1.6 s over their full 40° and have
+some down elevator mixed in, as you would set on a transmitter, so the nose
+stays put. Full flap adds lift and a lot of drag: a shorter take-off run and a
+slower, steeper approach, stalling at about 7.0 m/s instead of 7.7. Its thrust, and how that fades with speed, follow
+APC's published figures for the 11x7E (`motor.advance`; the other models'
+thrust falls in a straight line to their pitch speed). The manual gives no
+flap angle or stall speed; those, the inertia and the wing section are
+estimates. The markings are our own.
 
 The Mini F-22 (`src/aircraft/f22.js`) is traced off the FT plan sheets: 508 mm
 span, 667 mm long, 14.2 dm², 211 g all up, 3S 800 mAh. This one has a 2204
@@ -182,6 +194,7 @@ not strengthen the spar. These estimates are for the simulator only.
 | F-22 | 6 | −4 |
 | Buschtrottel variants | 7 | −5 |
 | Arrows jets, Habu SS and Futura (estimated) | 8 | −5 |
+| Super Cub | 5.5 | −3.5 |
 | Kestrel | 10 | −10 |
 
 The table uses multiples of the stock model's estimated 1 G wing-root
@@ -477,6 +490,14 @@ of the pilot), ready for `src/sim/location.js`. The conversion is the same
 Helmert WGS84 → OSGB36 shift the baker used for OpenStreetMap, good to about 2 m.
 Phone GPS adds 2–5 m on top, so averaging and open ground matter.
 
+### Real surfaces
+
+Close up, brick, roof tiles, metal sheets, plaster, boards, tarmac, gravel and
+bark are small scans from [Poly Haven](https://polyhaven.com) (CC0), baked by
+`python3 tools/bake_scans.py <folder>` into `src/world/scans/` (about 0.6 MB)
+and drawn by `src/world/scans.js`. They only vary a surface's own colour, so its
+tint still comes from the scenery code, and from far off it looks plain.
+
 ## Flying with your transmitter
 
 Most transmitters can act as a USB game controller:
@@ -487,12 +508,21 @@ Most transmitters can act as a USB game controller:
 
 Then press **Esc → Transmitter**, move a stick so the browser sees the device,
 and use **Detect** on each channel (move only that stick). Check the direction
-bars, tick *Reverse* where needed, and run **Calibrate sticks**. Switches can
-be assigned to *reset* and *change camera*. Settings are saved in the browser.
+bars, tick *Reverse* where needed, and run **Calibrate sticks**. Settings are
+saved in the browser.
+
+**Switches & knobs** (same tab): press **Detect** beside a job and flip the
+switch. Flaps, smoke, throttle cut, dual rates and flight assist go where the
+switch is (flaps, rates and assist use all three positions of a 3-position
+switch), or step on at each press of a push button; a slider or knob can tilt
+the FPV camera; and a switch can reset, change camera, watch the AI flyers,
+save the start position, pause, mute, and show the HUD, wind arrows or menu.
+The radio has to send the switch: in EdgeTX give it a channel under *Mixes*
+(channels 5–8 arrive as axes, 9 up as buttons; either works).
 
 Keyboard fallback: arrows = aileron/elevator, A/D = rudder, W/S = throttle,
 Hand launch: before throttling up, aileron or rudder turns you round and elevator walks you forward or back, to aim clear of trees.
-R = reset, X = save start position, C = camera, G = flight assist, B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
+R = reset, X = save start position, C = camera, G = flight assist, Q = flaps (Super Cub), B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
 
 *Start* (Menu → Flying) is *On the runway* (the field's own take-off spot), *In the air* (30 m up) or *Saved position* (greyed out until there is one): press X wherever you are, on the ground and stopped, in the air (height, heading and speed), or with a hand-launch model in your hand after walking and turning, and you start there from then on. One saved position per field, kept in this browser.
 
@@ -548,7 +578,7 @@ streamer or a ball).
 | View | What it is |
 | --- | --- |
 | Line of sight | You stand at the flight line, 1.7 m eye height, and track the model. Optional auto-zoom keeps it visible at range. Pilot position is adjustable. |
-| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration and an optional analog-video effect. |
+| FPV | From the pilot's seat (looking past the Vickers gun, cabane struts and radiator) or a top-wing camera pod. Adjustable uptilt and FOV, an INAV-style OSD (battery, mAh, speed, altitude, home arrow, timer), motor vibration, and the video link: analog static, DJI digital that goes blocky and freezes, Walksnail that smears and sticks before it does, HDZero that breaks up into pixels, or a perfect picture. It weakens with distance, behind trees, buildings and hills, and with the angle of the antenna (`src/sim/videoLink.js`, `src/view/fpvVideo.js`). |
 | Chase | A follow camera, handy while learning. |
 
 ## Flight model
@@ -647,6 +677,11 @@ induced drag, more lift, less downwash at the tail), electric motor thrust
 fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
+A crash doesn't cut the power: the motor, controls and assist keep working
+until the prop breaks or the battery is flat. The prop breaks if any part of
+its disc hits something while it's turning: ground, wall, trunk or just leaves.
+Trees have branches scattered through them that dent or break what meets them,
+depending on the speed; the leaves and twigs between only slow the model down.
 
 A hard touchdown or a glancing blow against a solid obstacle can leave
 the aircraft flyable with damage. The HUD identifies the affected side.
@@ -731,7 +766,7 @@ src/ml/        neural-network pilot: the network and what it sees (shared with t
 ml/            training harness for neural-network pilots (Node only, see ml/README.md)
 src/world/     sky, terrain, runway, trees, windsock
 src/view/      camera rig (LOS / FPV / chase)
-src/input/     transmitter (Gamepad API) + keyboard, expo & rates
+src/input/     transmitter (Gamepad API) + keyboard, expo & rates, switches
 src/ui/        OSD/HUD, settings panel
 src/game/      challenges: hoops, balloons, limbo, pylon race, streamer cutting, spot landing
 src/audio/     synthesised motor, prop, servo, wheel and airflow sounds
@@ -749,6 +784,7 @@ can be read and edited on GitHub:
 | `buschtrottel-shockcub.json` | Buschtrottel ShockCub |
 | `buschtrottel-highlander.json` | Buschtrottel Highlander |
 | `buschtrottel-agro.json` | Buschtrottel Agro |
+| `fms-super-cub-1300.json` | FMS Super Cub 1300mm |
 | `ft-mini-f22.json` | Flite Test Mighty Mini F-22 |
 | `hobbyzone-aeroscout.json` | HobbyZone AeroScout S 2 1.1m |
 | `multiplex-easystar.json` | Multiplex EasyStar |
@@ -762,7 +798,7 @@ can be read and edited on GitHub:
 | `kestrel-3d.json` | Kestrel 3D 900 |
 
 Each has `builder` (the code that turns the settings into a flight model and
-3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf` or `kestrel`), `id`, `name`, `summary`, `notes`
+3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf`, `kestrel` or `supercub`), `id`, `name`, `summary`, `notes`
 (explanations, ignored by the code), the builder's settings, `model` (its 3D
 model file, below) and `tuning`.
 Units are metres, kilograms, newtons and seconds; angles are in degrees
@@ -775,7 +811,7 @@ colours, prop or mass) is a new aircraft in the list.
 
 ## 3D models (Blender)
 
-The Kestrel is generated by `src/aircraft/kestrelModel.js` using the same named hinges and part groups. For the other aircraft the 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
+The Kestrel and the Super Cub are generated by `src/aircraft/kestrelModel.js` and `src/aircraft/supercubModel.js` using the same named hinges and part groups. For the other aircraft the 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
 named by `"model"` in its JSON file. It is only the look: how it flies comes
 from the JSON settings. The files load with the flying field at start-up,
 before *Fly* can be pressed. The propeller is the one thing drawn in code
@@ -795,6 +831,7 @@ endings are fine; children of a named object go with it):
 | Name | What it does |
 | --- | --- |
 | `aileron_R`, `aileron_L` | Ailerons |
+| `flap_R`, `flap_L` | Flaps |
 | `elevator`, `rudder` | Elevator and rudder |
 | `elevon_R`, `elevon_L` | Elevons (the F-22) |
 | `wheel_R`, `wheel_L` | Roll along the ground and ride up on the tyre |

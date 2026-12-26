@@ -1086,10 +1086,11 @@ export class AiPilot {
     }
     // Crashed (or, wandering, landed somewhere): back a few seconds later.
     const stopped = ac.onGround && ac.airspeed < 2 && !ac.held;
-    // Upside down on the ground, or still not off it long after starting
+    // Upside down on the ground, or down there with a broken prop, or still not off it long after starting
     // the take-off: as good as crashed (it would otherwise sit there).
     const upside = ac.onGround && 1 - 2 * (ac.orientation.x ** 2 + ac.orientation.z ** 2) < 0;
-    if (!ac.crashed && (upside || (this.phase === 'takeoff' && this.legT > 30 && ac.onGround))) ac.crash(upside ? 'Turned over' : 'Never got off the ground');
+    const noProp = ac.onGround && ac.propBroken;
+    if (!ac.crashed && (upside || noProp || (this.phase === 'takeoff' && this.legT > 30 && ac.onGround))) ac.crash(upside ? 'Turned over' : noProp ? 'Broke its prop' : 'Never got off the ground');
     if (ac.crashed || (this.phase === 'wander' && stopped)) {
       ac.controls.throttle = 0;
       ac.update(dt);

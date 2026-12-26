@@ -1,5 +1,6 @@
 // Each layer repeats independently, so mip levels never mix neighbouring
 // materials. A bay is one room wide and one storey high, top to bottom.
+import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 
 const names = ['plain', 'brick', 'house', 'render', 'office', 'loading', 'metal',
@@ -70,35 +71,27 @@ function paint(ctx, name, panes) {
     return;
   }
   if (name === 'tile' || name === 'seam') {
-    const tile = name === 'tile';
-    for (let y = 0; y < 128; y += tile ? 16 : 128) {
-      rect(0, y, 128, tile ? 3 : 1, '#0005');
-      for (let x = (y % 32) ? -4 : 0; x < 128; x += tile ? 8 : 16) {
-        rect(x, y, tile ? 8 : 16, tile ? 16 : 128, 'rgba(63,40,31,' + random() * (tile ? .22 : .12) + ')');
-        rect(x, y, 2, tile ? 16 : 128, tile ? '#0004' : '#0005');
-        if (tile) rect(x, y + 3, 8, 1, '#fff8d755');
-        else rect(x + 2, y, 1, 128, '#fff7df3b');
-        rect(x + 2, y, 2, tile ? 16 : 128, '#0001');
-      }
+    if (name === 'tile') {
+      rect(0, 0, 128, 128, '#d3cbc6'); // (the tiles themselves are a scan)
+      return;
+    }
+    rect(0, 0, 128, 1, '#0005');
+    for (let x = 0; x < 128; x += 16) {
+      rect(x, 0, 16, 128, 'rgba(63,40,31,' + random() * .12 + ')');
+      rect(x, 0, 2, 128, '#0005');
+      rect(x + 2, 0, 1, 128, '#fff7df3b');
+      rect(x + 2, 0, 2, 128, '#0001');
     }
     return;
   }
   if (name === 'brick' || name === 'house') {
-    rect(0, 0, 128, 128, '#b66344');
-    for (let y = 0; y < 128; y += 4) {
-      rect(0, y, 128, .7, '#ffffdb70');
-      for (let x = y % 8 ? -6 : 0; x < 128; x += 12) {
-        rect(x, y, 1, 4, '#fffb');
-        rect(x + 1, y + 1, 11, 3, random() < .5 ? '#37190533' : '#ffdca62a');
-      }
-    }
+    rect(0, 0, 128, 128, '#c8967e'); // brick and mortar together: the bricks are a scan
   }
   if (name === 'house' || name === 'render') glass(31, 31, 66, 55);
   if (name === 'office') glass(6, 24, 116, 66);
   if (name === 'glazing') glass(22, 14, 84, 106);
   if (name === 'metal' || name === 'loading') {
-    rect(0, 0, 128, 128, '#b4bdba');
-    for (let x = 0; x < 128; x += 4) rect(x, 0, 2, 128, '#0002');
+    rect(0, 0, 128, 128, '#a9b2af'); // (its ribs are a scan)
     // Fastener lines, rusty lap joints and a painted lower skirt.
     for (const y of [5, 43, 96]) {
       rect(0, y, 128, 1, '#1a292a88');
@@ -122,7 +115,8 @@ function paint(ctx, name, panes) {
   }
   if (name === 'rail' || name === 'timber') {
     rect(0, 0, 128, 128, '#a65d28');
-    for (let x = 0; x < 128; x += 8) {
+    if (name === 'timber') rect(0, 0, 128, 128, '#94735a'); // (its boards are a scan)
+    else for (let x = 0; x < 128; x += 8) {
       rect(x, 0, 2, 128, '#4b2718');
       rect(x + 2, 0, 1, 128, '#efb76b');
     }
@@ -225,16 +219,38 @@ export function weatherTile() {
   return data;
 }
 
+// The scan on each finish: which, how big it is (m a picture) and how deep
+// its relief (x its size). Bricks, tiles, ribs and boards are their real size
+// whatever the wall's.
+const SCANS_ON = {
+  brick: ['brick', 1.4, 0.009], house: ['brick', 1.4, 0.009], tile: ['tile', 3.2, 0.014], seam: ['asphalt', 2.1, 0.001],
+  metal: ['metal', 2, 0.014], loading: ['metal', 2, 0.014], timber: ['planks', 1.1, 0.006],
+  plain: ['plaster', 2, 0.0008], render: ['plaster', 2, 0.0012], office: ['plaster', 2, 0.0008], arch: ['plaster', 2, 0.001],
+};
+const scanTable = names.map((name) => {
+  const [scan, size, deep] = SCANS_ON[name] ?? ['plaster', 0, 0];
+  return `vec3(${SCAN[scan]}.0, ${(size ? 1 / size : 0).toFixed(5)}, ${deep.toFixed(5)})`;
+});
+
 export function addFacades(material) {
   material.customProgramCacheKey = () => 'building-facades';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeTiles = { value: facadeTiles() };
+    shader.uniforms.scans = scanUniform();
     shader.vertexShader = 'attribute vec3 bay; attribute float rise; varying vec3 vBay, vFabric;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vBay = bay;
         vFabric = vec3(position.x, rise, position.z);`);
     shader.fragmentShader = 'uniform highp sampler2DArray facadeTiles; varying vec3 vBay, vFabric;\n' +
-      shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      `const vec3 SCANS_ON[${names.length}] = vec3[](${scanTable.join(', ')});\n` +
+      shader.fragmentShader.replace('#include <common>', `#include <common>\n${SCAN_GLSL}`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        vec3 levelNormal = normal;
+        #define SNOW_NORMAL levelNormal
+        // Mortar joints, tile edges and ribs, for the light to catch.
+        if (relief > 0.0) normal = scanTilt(normal, (viewMatrix * vec4(along, 0.0)).xyz, (viewMatrix * vec4(up, 0.0)).xyz, scanSlope, relief);
+      `)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec4 finish = texture(facadeTiles, vBay);
         float glass = 1.0 - finish.a;
         float layer = floor(vBay.z + 0.5);
@@ -246,6 +262,27 @@ export function addFacades(material) {
         vec3 wear = texture(facadeTiles, vec3(at / 8.0, ${surface.weather}.0)).rgb;
         float dirt = smoothstep(0.46, 0.87, wear.r * 0.68 + wear.g * 0.32);
         vec3 finishCol = diffuseColor.rgb * finish.rgb;
+        // The scan, along the wall and up it (or up the roof's slope).
+        vec3 scanOn = SCANS_ON[int(layer)];
+        vec3 facing = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
+        vec3 along = abs(facing.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(facing.z, 0.0, -facing.x));
+        vec3 up = cross(facing, along);
+        up *= up.y < 0.0 ? -1.0 : 1.0;
+        vec2 scanUv = vec2(dot(vFabric, along), dot(vFabric, up)) * scanOn.y;
+        vec2 scanSlope;
+        vec3 scan = scanAt(scanUv, scanOn.x, dFdx(scanUv), dFdy(scanUv), scanSlope).rgb;
+        float relief = scanOn.z * (1.0 - glass);
+        if (scanOn.y == 0.0) { scan = vec3(1.0); relief = 0.0; }
+        if (layer == ${surface.house}.0 || layer == ${surface.brick}.0) {
+          // Not on the white frames and sills (nor their stains).
+          float bricks = 1.0 - smoothstep(0.5, 0.68, finish.b / max(finish.r, 0.01));
+          scan = mix(vec3(1.0), scan, bricks);
+          relief *= bricks;
+          // (Bricks vary less in colour than painted walls do.)
+          float bright = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+          finishCol = finish.rgb * mix(diffuseColor.rgb, vec3(bright), 0.55 * bricks);
+        }
+        finishCol *= scan;
         finishCol *= 0.88 + 0.24 * wear.b;
         if (roof) {
           finishCol *= mix(vec3(1.25, 1.22, 1.20), vec3(0.72, 0.76, 0.71), wear.r);

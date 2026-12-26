@@ -14,7 +14,7 @@
 // (`farGround`: mountains).
 import { riverGround } from './river.js';
 import { CanvasTexture, SRGBColorSpace, Vector2, Vector3, RepeatWrapping, NoColorSpace } from 'three';
-import { contactMap, CONTACT_GLSL } from './contacts.js';
+import { contactUniforms, CONTACT_GLSL } from './contacts.js';
 import { floorUniforms, METRES } from './canopy.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 import { RUNWAY } from '../sim/terrain.js';
@@ -217,7 +217,7 @@ export function addGroundDetail(material, opts = {}) {
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
     Object.assign(shader.uniforms, groundUniforms, washUniforms, floorUniforms);
-    shader.uniforms.contactMap = contactMap;
+    Object.assign(shader.uniforms, contactUniforms);
     shader.uniforms.grassFine = { value: grassFineTexture() };
     shader.uniforms.grassFineMean = { value: fineMean.x };
     if (real) {
@@ -239,7 +239,7 @@ export function addGroundDetail(material, opts = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${GLSL}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\nfloat floorShade = 0.0; // skylight kept off by the crowns above\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\nuniform sampler2D grassFine;\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 p = vGroundWorld.xz;
 #ifdef HAS_LAKE
@@ -446,10 +446,9 @@ ${mownGlsl()}
         float nearWood = 1.0 - smoothstep(35.0, 55.0, length(p - cameraPosition.xz));
         if (nearWood > 0.0 && grassy > 0.0) {
           vec2 cover = texture2D(canopyMap, (p - canopyOrigin) / ${METRES.toFixed(1)}).rg;
-          float shade = max(cover.r, cover.g * (0.32 + 0.68 * leafCover));
+          floorShade = max(cover.r, cover.g * mix(0.12, 1.0, leafCover)) * nearWood * grassy;
           float mulch = cover.g * litter * (1.0 - mown) * (0.3 + 0.7 * gNoise(p * 2.8));
           g = mix(g, vec3(0.18, 0.091, 0.032), nearWood * grassy * mulch);
-          g *= 1.0 - vec3(0.44, 0.40, 0.33) * shade * nearWood * grassy;
         }
         diffuseColor.rgb *= g;
       `).replace('#include <opaque_fragment>', `${CONTACT_GLSL}

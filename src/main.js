@@ -22,6 +22,8 @@ import { updateGrassWash } from './world/grassWash.js';
 import { updateLandingShadows } from './world/landing.js';
 import { Shadows, useShadowLayers } from './world/shadows.js';
 import { PlaneShadow } from './view/planeShadow.js';
+import { FpvVideo } from './view/fpvVideo.js';
+import { VideoLink } from './sim/videoLink.js';
 import { Peers } from './view/peers.js';
 import { addNavLights } from './view/navlights.js';
 import { Multiplayer } from './net/multiplayer.js';
@@ -253,6 +255,7 @@ function loadAircraft(id) {
   replaceModel();
   watching = null;
   rig.setAircraft(entry);
+  input.switches.resend(); // flaps and so on where the transmitter's switches are
 }
 
 /** The tuning changed: rebuild the flight model, carrying on from where it is. */
@@ -261,7 +264,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'flaps', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.tow = old.tow; // (the insect net, still on)
@@ -319,23 +322,21 @@ const challenges = new Challenges({
   aircraftName: () => entry.name,
   aiFlyers: () => ai.pilots,
 });
-const analog = document.getElementById('analog');
-{
-  // Static noise tile for the analog-video effect.
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const img = g.createImageData(128, 128);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = Math.random() * 255;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  analog.style.setProperty('--noise', `url(${c.toDataURL()})`);
-}
+// The FPV goggles' picture: analog, DJI, Walksnail or HDZero, over a radio link.
+const videoLink = new VideoLink();
+const fpvVideo = new FpvVideo();
+const bodyUp = new Vector3();
 
 let paused = false;
+/** For the screen: 'FLAPS HALF' and so on, or '' with none (or up). */
+function flapLabel(ac) {
+  if (!ac.def.flaps || (!ac.flaps && ac.servo.flap < 0.02)) return '';
+  return ac.flaps ? `FLAPS ${ac.flaps < 1 ? 'HALF' : 'FULL'}` : 'FLAPS UP';
+}
+/** Flaps, throttle cut and dual rates, for the screen. */
+function switchLabels(ac) {
+  return [flapLabel(ac), input.throttleCut && 'THR CUT', ['', 'MID RATES', 'LOW RATES'][input.rateLevel]].filter(Boolean).join('  ');
+}
 let assistFlash = 0; // seconds to show the assist-mode banner
 let touchSeen = false; // a real finger touched the screen (auto-enables the sticks)
 
@@ -838,6 +839,30 @@ function setMenu(open) {
   if (!open) sound.start();
 }
 
+const ASSISTS = ['off', 'as3x', 'safe'];
+function setAssist(mode) {
+  settings.assist = mode;
+  aircraft.assistMode = mode;
+  saveSettings(settings);
+  assistFlash = 2;
+  if (panel.visible) panel.render();
+}
+
+// A transmitter switch moved (src/input/switches.js): go where it is.
+input.onLevel = (name, level) => {
+  if (name === 'flaps') aircraft.setFlaps(level / 2);
+  else if (name === 'assist') {
+    if (settings.assist !== ASSISTS[level]) setAssist(ASSISTS[level]);
+  } else if (name === 'smoke' && settings.smoke !== level > 0) {
+    settings.smoke = level > 0;
+    saveSettings(settings);
+    if (panel.visible) panel.render();
+  }
+};
+input.onKnob = (name, v) => {
+  if (name === 'tilt') settings.fpvTilt = Math.round(15 + v * 25); // (the menu's range: -10 to 40 degrees)
+};
+
 input.onAction = (code) => {
   if (editor.active) return; // the editor has the keyboard
   sound.start();
@@ -857,14 +882,12 @@ input.onAction = (code) => {
       if (panel.visible) panel.render();
       break;
     case 'KeyG': {
-      const modes = ['off', 'as3x', 'safe'];
-      settings.assist = modes[(modes.indexOf(settings.assist) + 1) % modes.length];
-      aircraft.assistMode = settings.assist;
-      saveSettings(settings);
-      assistFlash = 2;
-      if (panel.visible) panel.render();
+      setAssist(ASSISTS[(ASSISTS.indexOf(settings.assist) + 1) % ASSISTS.length]);
       break;
     }
+    case 'KeyQ':
+      aircraft.cycleFlaps();
+      break;
     case 'KeyP':
       paused = !paused;
       break;
@@ -1032,7 +1055,6 @@ paused = true; // until the splash is dismissed
 let last = performance.now();
 const windTmp = new Vector3();
 const windsockPos = new Vector3(obstacles.windsock?.x ?? 0, obstacles.windsock?.height ?? 5, obstacles.windsock?.z ?? 0);
-let rssi = 99;
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1042,6 +1064,7 @@ function frame(now) {
 
   const ctl = input.update(dt);
   touch.setKeepAwake(aircraft.crashed || aircraft.inFoliage);
+  touch.setFlaps(!!aircraft.def.flaps);
   touch.setSticks(!input.gamepadName); // a plugged-in transmitter replaces the thumb sticks
   panel.tick();
 
@@ -1175,9 +1198,22 @@ function frame(now) {
 
   const eye = rig.pilotEye();
   const dist = eye.distanceTo(aircraft.position);
-  // Fake RSSI / video quality falls off with range and when low behind terrain.
-  rssi = Math.max(0, Math.min(99, Math.round(99 - dist / 8)));
-  analog.style.opacity = fpv && settings.fpvAnalog ? String(0.06 + Math.max(0, (dist - 250) / 900)) : '0';
+  // The FPV video: from the plane you're riding in to the goggles on your head.
+  const goggles = fpv && !editor.active && settings.fpvSystem !== 'clear';
+  if (goggles) {
+    const ac = watched ? watched.pilot.ac : aircraft;
+    if (videoLink.from !== ac) {
+      videoLink.reset();
+      videoLink.from = ac;
+    }
+    videoLink.update(paused ? 0 : dt, {
+      system: settings.fpvSystem, power: Number(settings.fpvPower) || 25, from: ac.position, to: eye,
+      up: bodyUp.set(0, 1, 0).applyQuaternion(ac.orientation), speed: ac.velocity.length(), obstacles,
+    });
+  } else if (videoLink.from) {
+    videoLink.from = null;
+    fpvVideo.release();
+  }
 
   // Only uniform falling snow limits visibility in every direction.
   {
@@ -1188,8 +1224,11 @@ function frame(now) {
     }
   }
   glare.update(rig.camera, world, obstacles, dt, settings.sunGlare !== false && !editor?.active);
-  world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
-  renderer.render(world.scene, rig.camera);
+  if (!goggles || !fpvVideo.stuck(videoLink)) {
+    world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
+    renderer.render(world.scene, rig.camera);
+  }
+  if (goggles) fpvVideo.draw(renderer, videoLink, dt);
   if (editor.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
     stall,
@@ -1198,13 +1237,14 @@ function frame(now) {
     showControlFlow: settings.showControlFlow,
     wind: showWind ? windArrows.local : null,
     home: eye,
-    rssi,
+    video: goggles ? videoLink : null,
     paused,
     inputSource: input.source,
     touch: touch.visible,
     cameraLabel: CAMERA_LABELS[rig.mode],
     assist: { off: 'MANUAL', as3x: 'AS3X', safe: 'SAFE' }[settings.assist],
     challenge: challenges.active,
+    flaps: switchLabels(aircraft),
     assistFlash: (assistFlash = Math.max(0, assistFlash - dt)) > 0,
     vfov: rig.camera.fov,
     tilt: (settings.fpvTilt * Math.PI) / 180,

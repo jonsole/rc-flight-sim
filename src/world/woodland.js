@@ -101,7 +101,10 @@ function batch(kind, capacity, radius) {
         ${GRASS_WIND_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
-        float scalePatch = ${kind === 'grass' ? '1.0' : '1.0 - smoothstep(patchRadius - 7.0, patchRadius, distance(cameraPosition, root))'};
+        // (Each plant grows in over its own stretch of the way there, so no
+        // ring of them springs up round the camera.)
+        float last = patchRadius * (0.62 + 0.38 * fract(sin(dot(floor(root.xz * 8.0), vec2(12.9898, 78.233))) * 43758.5453));
+        float scalePatch = ${kind === 'grass' ? '1.0' : '1.0 - smoothstep(last - 0.45 * patchRadius, last, distance(cameraPosition, root))'};
         float cover = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, root.y));
         ${kind === 'leaves' ? 'scalePatch *= litter * (1.0 - smoothstep(0.0, 0.25, cover));' : `
           scalePatch *= 1.0 - smoothstep(0.1, 0.85, cover);

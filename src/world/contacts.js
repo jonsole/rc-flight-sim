@@ -1,21 +1,33 @@
 // Skylight blocked at the base of scenery, independent of time of day.
 // Rasterise once at site load/edit. Canvas +z runs down the page.
+//
+// Three layers: red, solid things (buildings, cars, tables), dark right up to
+// them whatever the light; green, what broadleaf trees and bushes keep off in
+// leaf (hardly any when bare); blue, evergreens and the foot of every trunk.
+// Trees only take away skylight: where the sun shines in under them it's as
+// bright as anywhere, and their real shadows (shadows.js) fall away from it.
 import { CanvasTexture } from 'three';
 import { clubToWorld } from '../sim/location.js';
 import { crownOf } from '../sim/treeShapes.js';
+import { floorUniforms } from './canopy.js';
 
 const span = 640, size = 1024;
 export const contactMap = { value: null };
+export const contactUniforms = { contactMap, leafCover: floorUniforms.leafCover };
 
 export function bakeContacts(ob) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, size, size);
-  ctx.translate(size/2, size/2);
-  ctx.scale(size/span, size/span);
-  ctx.fillStyle = '#fff';
+  let ctx;
+  const layer = (colour) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, size, size);
+    ctx.translate(size/2, size/2);
+    ctx.scale(size/span, size/span);
+    ctx.fillStyle = ctx.strokeStyle = colour;
+    return canvas;
+  };
   const ellipse = (x, z, w, d, strength) => {
     if (Math.abs(x) > span/2+w || Math.abs(z) > span/2+d) return;
     ctx.globalAlpha = strength;
@@ -23,21 +35,24 @@ export function bakeContacts(ob) {
     ctx.ellipse(x, z, w, d, 0, 0, Math.PI*2);
     ctx.fill();
   };
+  const crown = (t) => Math.max(.5, crownOf(t).radius * .65);
+  const evergreen = layer('#00f');
   for (const t of ob.trees) {
-    const r = Math.max(.5, crownOf(t).radius * .65);
-    // Broad canopy shade with a denser core at the root flare.
-    ellipse(t.x, t.z, r * 1.22, r * 1.22, .39);
-    const root = Math.min(1.6, .55 + r * .23);
-    ellipse(t.x, t.z, root, root, .95);
+    const r = crown(t);
+    if (t.conifer) ellipse(t.x, t.z, r * 1.22, r * 1.22, .5);
+    const root = Math.min(1, .4 + r * .12);
+    ellipse(t.x, t.z, root, root, .7);
   }
+  const leafy = layer('#0f0');
+  for (const t of ob.trees) if (!t.conifer) ellipse(t.x, t.z, crown(t) * 1.22, crown(t) * 1.22, .5);
   for (const b of ob.bushes) {
     ellipse(b.x, b.z, b.w, b.w, .52);
     ellipse(b.x, b.z, b.w * .68, b.w * .68, .86);
   }
+  const solid = layer('#f00');
   for (const c of ob.cars) ellipse(c.x, c.z, 1.18, 2.35, 1);
   for (const t of ob.tents) ellipse(t.x, t.z, t.r, t.r, .94);
   ctx.globalAlpha = 1;
-  ctx.strokeStyle = '#fff';
   ctx.lineJoin = 'round';
   function footprint(points, margin = .46, strength = 1) {
     ctx.globalAlpha = strength;
@@ -78,12 +93,18 @@ export function bakeContacts(ob) {
   const result = document.createElement('canvas');
   result.width = result.height = size;
   const out = result.getContext('2d');
-  out.filter = 'blur(2.8px)';
-  out.globalAlpha = .78;
-  out.drawImage(canvas, 0, 0);
-  out.filter = 'blur(0.7px)';
-  out.globalAlpha = .84;
-  out.drawImage(canvas, 0, 0);
+  out.fillStyle = '#000';
+  out.fillRect(0, 0, size, size);
+  // (Mostly the sharper copy, over a wide soft one.)
+  out.globalCompositeOperation = 'lighter';
+  for (const canvas of [solid, leafy, evergreen]) {
+    out.filter = 'blur(2.8px)';
+    out.globalAlpha = .13;
+    out.drawImage(canvas, 0, 0);
+    out.filter = 'blur(0.7px)';
+    out.globalAlpha = .84;
+    out.drawImage(canvas, 0, 0);
+  }
   contactMap.value?.dispose();
   contactMap.value = new CanvasTexture(result);
   contactMap.value.flipY = false;
@@ -92,7 +113,11 @@ export function bakeContacts(ob) {
 
 export const CONTACT_GLSL = `
   vec2 contactUV = vGroundWorld.xz / ${span}.0;
-  float contact = texture2D(contactMap, contactUV + 0.5).r;
+  vec3 contact = texture2D(contactMap, contactUV + 0.5).rgb;
   contact *= 1.0 - smoothstep(0.42, 0.495, max(abs(contactUV.x), abs(contactUV.y)));
-  outgoingLight *= vec3(1.0) - vec3(0.88, 0.83, 0.72) * contact;
+  // Trees: skylight only, and little of that once their leaves are down.
+  float skyLost = max(contact.b, contact.g * mix(0.12, 1.0, leafCover));
+  skyLost = 1.0 - (1.0 - skyLost) * (1.0 - 0.5 * floorShade);
+  outgoingLight = max(vec3(0.0), outgoingLight - reflectedLight.indirectDiffuse * vec3(0.88, 0.83, 0.72) * skyLost);
+  outgoingLight *= vec3(1.0) - vec3(0.88, 0.83, 0.72) * contact.r;
 `;

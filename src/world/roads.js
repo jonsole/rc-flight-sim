@@ -10,8 +10,9 @@
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { TERRAIN_SEGMENTS, gridCoordinate, gridIndex, heightAt } from '../sim/terrain.js';
 import { addCloudShadows } from './clouds.js';
-import { addSnowCover } from './snow.js';
+import { addSnowCover, FIELD_SNOW } from './snow.js';
 import { addLandingShadows } from './landing.js';
+import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
 import { Solids } from './solids.js';
 
 const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5, paving: 6, guideway: 7, drain: 8, line: 9, court: 10 };
@@ -140,16 +141,32 @@ const SURFACE = /* glsl */ `
     float n1 = rdNoise(p / 0.45), n2 = rdNoise(p / 2.7 + 7.0), n3 = rdNoise(p / 13.0 + 3.0);
     float grit = rdHash(floor(p * 90.0)) * close + 0.5 * (1.0 - close);
     float stones = rdNoise(p / 0.035) * close + 0.5 * (1.0 - close);
+    // Scanned tarmac and gravel, their real size. (The gravel twice over, so
+    // that where the picture repeats doesn't show on a long track.)
+    vec2 gx = dFdx(p), gy = dFdy(p), tarSlope = vec2(0.0), chipSlope = vec2(0.0), turnedSlope;
+    vec3 tar = vec3(1.0), chips = vec3(1.0);
+    if ((kind > 2.5 && kind < 4.5) || (kind > 5.5 && kind < 6.5) || kind > 9.5) {
+      tar = scanAt(p / 2.1, SCAN_ASPHALT, gx / 2.1, gy / 2.1, tarSlope).rgb;
+    }
+    if (kind < 7.5 && !(kind > 5.5 && kind < 6.5)) {
+      const mat2 turn = mat2(0.545, 0.839, -0.839, 0.545);
+      chips = scanAt(p / 1.7, SCAN_GRAVEL, gx / 1.7, gy / 1.7, chipSlope).rgb;
+      vec3 turned = scanAt(turn * p / 2.3, SCAN_GRAVEL, turn * gx / 2.3, turn * gy / 2.3, turnedSlope).rgb;
+      float which = smoothstep(0.4, 0.6, n2);
+      chips = mix(chips, turned, which);
+      chipSlope = mix(chipSlope, turnedSlope * turn, which);
+    }
+    float loose = kind > 2.5 && !(kind > 4.5 && kind < 5.5) && !(kind > 6.5 && kind < 7.5) ? 0.0 : 1.0; // gravel here, not tarmac
     // Ragged edges, sharp close up and a pixel wide far off.
     float rag = 0.16 * (n1 - 0.5) + 0.12 * (n2 - 0.5);
     float soft = max(0.04, px);
     vec3 col;
     float alpha;
-    vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.72 + 0.3 * stones + 0.18 * n2 + 0.12 * grit);
-    vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones);
+    vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.84 + 0.18 * n2) * chips;
+    vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones) * mix(vec3(1.0), chips, 0.35);
     if (kind > 9.5) {
       // A hard court: worn, painted tarmac.
-      col = mix(vec3(0.062, 0.1, 0.07), vec3(0.075, 0.115, 0.082), n2) * (0.85 + 0.2 * grit + 0.12 * n3);
+      col = mix(vec3(0.062, 0.1, 0.07), vec3(0.075, 0.115, 0.082), n2) * (0.95 + 0.12 * n3) * tar;
       alpha = 1.0 - smoothstep(hw - px, hw + px, a);
     } else if (kind > 8.5) {
       // Lines marked on a pitch: white, a bit worn.
@@ -176,12 +193,12 @@ const SURFACE = /* glsl */ `
       alpha = 1.0 - smoothstep(hw - 0.1 - soft, hw + 0.15 + soft, a + 1.4 * rag);
     } else if (kind > 5.5) {
       // A tarmac footway with a concrete edging.
-      col = vec3(0.2, 0.196, 0.188) * (0.8 + 0.18 * n3 + 0.2 * (grit - 0.5) + 0.14 * n1);
+      col = vec3(0.2, 0.196, 0.188) * (0.8 + 0.18 * n3 + 0.14 * n1) * tar;
       col = mix(col, vec3(0.33, 0.32, 0.29), (1.0 - smoothstep(0.04, 0.04 + px, abs(a - hw + 0.05))) * min(1.0, 0.08 / px) * 0.8);
       alpha = 1.0 - smoothstep(hw - 0.5 * px, hw + 0.03 + px, a + 0.35 * rag);
     } else if (kind > 4.5) {
       // Railway: ballast, sleepers and two rails.
-      col = vec3(0.23, 0.205, 0.185) * (0.6 + 0.55 * stones + 0.25 * n2);
+      col = vec3(0.23, 0.205, 0.185) * (0.87 + 0.25 * n2) * chips;
       float sl = 1.0 - smoothstep(0.12 - py, 0.12 + py, abs(fract(s / 0.6) - 0.5) * 0.6);
       sl = mix(0.4, sl, 1.0 - smoothstep(0.03, 0.16, py));
       col = mix(col, vec3(0.36, 0.35, 0.33) * (0.85 + 0.2 * n1), sl * (1.0 - smoothstep(1.28, 1.28 + soft, a)));
@@ -196,7 +213,7 @@ const SURFACE = /* glsl */ `
       float lane = paint > 0.1 ? abs(a - hw * 0.5) : a; // (one lane: both ways down the middle)
       float wheel = 1.0 - smoothstep(0.18, 0.55, abs(lane - 0.78));
       col = main ? vec3(0.098, 0.098, 0.1) : vec3(0.225, 0.215, 0.195);
-      col *= 0.82 + 0.16 * n3 + 0.12 * n2 + 0.2 * (grit - 0.5) + 0.1 * n1;
+      col *= (0.82 + 0.16 * n3 + 0.12 * n2 + 0.1 * n1) * mix(vec3(1.0), tar, 1.5);
       col *= 1.0 - (main ? 0.13 : 0.08) * wheel;
       // Repairs: long darker strips, here and there.
       float patchy = step(0.8, rdHash(vec2(floor(s / 9.0), step(0.0, u)))) * step(0.3, fract(s / 9.0)) * step(a, hw - 0.4);
@@ -217,6 +234,7 @@ const SURFACE = /* glsl */ `
       // A gravel shoulder, thinning out into the grass.
       float edge = smoothstep(hw - soft, hw + soft, a + 0.35 * rag);
       col = mix(col, mix(gravel, earth, 0.45), edge);
+      loose = edge;
       alpha = 1.0 - edge * smoothstep(0.05, 0.55, a - hw + 1.6 * rag + 0.1);
     } else if (kind > 1.5) {
       // A gravel track: two bare wheel tracks, grass between them.
@@ -234,12 +252,93 @@ const SURFACE = /* glsl */ `
       alpha = (1.0 - smoothstep(hw - 0.3 - soft, hw + 0.1 + soft, a + 1.5 * rag)) * (0.6 + 0.4 * n2);
     }
     diffuseColor.rgb = col;
+    rdTilt = clamp(mix(tarSlope * 0.0025, chipSlope * (kind > 0.5 && kind < 1.5 ? 0.004 : 0.011), loose), -0.8, 0.8);
     diffuseColor.a = alpha;
   }`;
+
+// Snow on them, as traffic leaves it. How worn away it is (wear: 0 as it
+// fell, 1 down to the road) goes by the kind of road: wheel tracks down to
+// wet tarmac on a main one, packed and rutted snow on a lane or a farm
+// track, a trodden line down a path, clean rails. What's pushed aside lies
+// in ridges between and along the edges.
+const WORN_SNOW = /* glsl */ `
+          {
+            float u = vRoad.x, a = abs(u), hw = vRoad.z;
+            float kind = floor(vRoad.w + 0.01), paint = vRoad.w - kind;
+            float across = max(length(vec2(dFdx(u), dFdy(u))), 1e-4);
+            // (Tracks wander a little, and their edges crumble.)
+            float wander = 0.3 * (snNoise(vec2(vRoad.y / 19.0, 3.0)) - 0.5);
+            float crumble = 0.6 * snNoise(sp / 0.34 + 13.0) + 0.4 * snNoise(sp / 0.11 + 3.0) - 0.5, patchy = snNoise(sp / 3.1 + 17.0) - 0.5;
+            float wear = 0.0, dirt = 0.0, ridge = 0.0, rut = 0.0;
+            float soft = 0.1 + across;
+            #define SMOOTH_TRACK(at, wide) (1.0 - smoothstep((wide) - 0.12, (wide) + 0.12 + across, abs(at)))
+            #define TRACK(at, wide) (1.0 - smoothstep((wide) - soft, (wide) + soft, abs(at) + 0.2 * crumble + 0.12 * patchy))
+            if (kind > 9.5 || (kind > 7.5 && kind < 8.5)) {
+              // (A drain's water stays open: dark between its white banks.)
+              if (kind < 9.0) wear = 1.4 * (1.0 - smoothstep(hw * 0.5, hw * 0.62 + soft, a + 0.5 * crumble + 0.5 * patchy));
+            } else if (kind > 8.5) {
+              wear = 0.0;
+            } else if (kind > 6.5) {
+              wear = 0.62 * TRACK(a - 0.86 + 0.3 * wander, 0.2) + 0.25 * patchy;
+              dirt = 0.3;
+            } else if (kind > 5.5 || kind < 0.5) {
+              // Trodden along the middle.
+              wear = 0.55 * (1.0 - smoothstep(0.1, 0.75 * hw + soft, a + wander * 0.6)) + 0.2 * patchy + 0.5 * crumble * (1.0 - smoothstep(0.3, hw, a));
+              dirt = 0.25;
+            } else if (kind > 4.5) {
+              wear = 1.4 * TRACK(a - 0.7525, 0.045) * min(1.0, 0.09 / across + 0.25);
+              ridge = 0.5 * SMOOTH_TRACK(a - 0.7525, 0.16);
+            } else {
+              bool main = kind > 3.5;
+              float lane = (paint > 0.1 || (main && hw > 2.3) ? a - hw * 0.5 : u) + wander;
+              float wheels = TRACK(abs(lane) - 0.78, main ? 0.27 : 0.22);
+              rut = SMOOTH_TRACK(abs(lane) - 0.78, 0.24);
+              // Slush thrown out of the tracks, and tyres that strayed.
+              float strayed = 1.0 - smoothstep(0.35, 1.0 + across, abs(abs(lane) - 0.78) + 0.5 * crumble);
+              float between = 1.0 - smoothstep(hw - 0.55, hw - 0.1 + soft, a + 0.4 * crumble);
+              if (main) {
+                wear = max((1.0 + 0.45 * patchy) * wheels, (0.4 + 0.3 * strayed + 0.5 * patchy) * between);
+                dirt = (0.55 + 0.6 * strayed) * between;
+              } else if (kind > 2.5) {
+                wear = max((0.72 + 0.75 * patchy) * wheels, 0.3 * between);
+                dirt = 0.4 * between;
+              } else {
+                wear = (0.5 + 0.35 * patchy) * wheels;
+                dirt = 0.3 * wheels;
+              }
+              ridge = SMOOTH_TRACK(a - hw + 0.05, 0.2) * (main ? 0.9 : 0.4);
+            }
+            // Bare where it's worn right through; dusted roads soon clear.
+            float deep = smoothstep(0.35, 1.0, snowHere);
+            float gone = smoothstep(mix(0.3, 0.6, deep), mix(0.6, 1.0, deep), wear + 0.35 * crumble);
+            // Wet, dark road under the tracks, with a film of slush on it.
+            diffuseColor.rgb *= mix(1.0, 0.68, s * gone);
+            s *= 1.0 - (0.9 + 0.12 * patchy) * gone;
+            snowMask = s;
+            float packed = clamp(wear * 1.5, 0.0, 1.0);
+            vec3 slush = vec3(0.4, 0.385, 0.365) * (0.75 + 0.6 * snNoise(sp / 0.17 + 5.0) * (1.0 - smoothstep(0.05, 0.25, across)));
+            snowCol *= mix(vec3(1.0), vec3(0.86, 0.88, 0.91), packed);
+            snowCol = mix(snowCol, slush, clamp(dirt * packed * (1.0 + 0.9 * patchy + 0.8 * crumble), 0.0, 0.92));
+            rdDepth = 0.09 * ridge - 0.07 * rut;
+          }`;
+// The sides of the ruts and ridges, for the light to catch.
+const RUTS = /* glsl */ `
+          {
+            vec2 rx = dFdx(sp), ry = dFdy(sp);
+            float det = rx.x * ry.y - rx.y * ry.x;
+            float fine = 1.0 - smoothstep(0.02, 0.07, max(length(rx), length(ry)));
+            if (fine > 0.0 && abs(det) > 1e-9) {
+              float hx = dFdx(rdDepth), hy = dFdy(rdDepth);
+              vec2 g = clamp(vec2(hx * ry.y - hy * rx.y, hy * rx.x - hx * ry.x) / det, -0.4, 0.4);
+              vec3 tip = mat3(viewMatrix) * vec3(-g.x, 0.0, -g.y) * fine * smoothstep(0.0, 0.5, snowHere);
+              normal = normalize(normal + tip - normal * dot(tip, normal));
+            }
+          }`;
 
 function roadMaterial() {
   const mat = new MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.scans = scanUniform();
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vRoadAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = road; vRoadAt = position.xz;');
@@ -255,12 +354,25 @@ function roadMaterial() {
           vec2 i = floor(p), f = p - i;
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(rdHash(i), rdHash(i + vec2(1.0, 0.0)), f.x), mix(rdHash(i + vec2(0.0, 1.0)), rdHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }`)
+        }
+        #define SCAN_ASPHALT ${SCAN.asphalt}.0
+        #define SCAN_GRAVEL ${SCAN.gravel}.0
+        ${SCAN_GLSL}
+        vec2 rdTilt = vec2(0.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = scanTilt(normal, viewMatrix[0].xyz, viewMatrix[2].xyz, rdTilt, 1.0);`)
       .replace('#include <map_fragment>', SURFACE);
   };
   mat.customProgramCacheKey = () => 'roads';
-  // (Traffic and ploughs keep them clearer than the fields.)
-  return addLandingShadows(addSnowCover(addCloudShadows(mat), { amount: 0.72 }));
+  const snowy = addSnowCover(addCloudShadows(mat), { sparkle: true });
+  const lying = snowy.onBeforeCompile;
+  snowy.onBeforeCompile = (shader, renderer) => {
+    lying(shader, renderer);
+    if (!shader.fragmentShader.includes(FIELD_SNOW)) throw new Error('roads: the snow shader has changed');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(FIELD_SNOW, () => `float rdDepth = 0.0;\n${WORN_SNOW}\n${FIELD_SNOW}\n${RUTS}`);
+  };
+  return addLandingShadows(snowy);
 }
 
 /** The railway's masts and its contact wire. */

@@ -39,6 +39,7 @@ let leafiness = 1;
 export function setLeafiness(v) {
   leafiness = Math.min(1, Math.max(0, v));
 }
+export const getLeafiness = () => leafiness;
 /** How much of a leafy shape still catches (clump size), and how sparse it is (0 in full leaf). */
 const caught = () => 0.45 + 0.55 * leafiness;
 const SPARSE = () => 1 - leafiness;
@@ -519,6 +520,20 @@ export class Obstacles {
       }
     }
     return out;
+  }
+
+  /** Shapes whose footprint may touch the line from a to b (the video link's: videoLink.js). */
+  along(a, b) {
+    const seen = new Set();
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL / 2)));
+    let last = '';
+    for (let i = 0; i <= n; i++) {
+      const k = `${Math.floor((a.x + ((b.x - a.x) * i) / n) / CELL)},${Math.floor((a.z + ((b.z - a.z) * i) / n) / CELL)}`;
+      if (k === last) continue;
+      last = k;
+      for (const s of this.grid.get(k) ?? []) seen.add(s);
+    }
+    return seen;
   }
 
   /**

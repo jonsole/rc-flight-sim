@@ -25,7 +25,9 @@ function updateHeat(ac, speed, dt) {
 
 export function driveStep(ac, velocity, dt) {
   const { motor: m, battery: pack } = ac.def;
-  const target = ac.crashed || ac.propBroken || ac.battery.used >= pack.capacity ? 0 : ac.controls.throttle;
+  // A crash doesn't cut the power: the motor answers the throttle for as long
+  // as it has a prop to turn and a battery to run on.
+  const target = ac.propBroken || ac.battery.used >= pack.capacity ? 0 : ac.controls.throttle;
   const coast = target < ac.throttleActual;
   const tau = m.spoolTime * (coast ? (m.edf ? 1.35 : 1.12) : 1);
   ac.throttleActual += (target - ac.throttleActual) * -Math.expm1(-dt / tau);
@@ -41,7 +43,13 @@ export function driveStep(ac, velocity, dt) {
   const h = ac.drive.headroom;
   const n = 2 * (1 + h) / (1 + Math.sqrt(1 + 4 * h * load * (1 + h)));
   const rpm = n * batteryDrive(pack, ac.battery, throttle, dt, load * n * n);
-  const powered = Math.max(-.1 * rpm, rpm * (rpm - axial / pitch));
+  // Thrust falls off as it flies faster: in a straight line to nothing at
+  // the pitch speed, unless the prop's own curve is known (m.advance): a real
+  // one holds on better at first and pulls past its nominal pitch speed.
+  const { zero = 1, curve = 1 } = m.advance ?? {};
+  const slipping = rpm > 0 ? axial / (pitch * zero * rpm) : 0; // 1 = no thrust left
+  const pull = rpm > 0 ? rpm * rpm * (1 - (slipping < 1 ? slipping ** curve : slipping)) : -axial / pitch * rpm;
+  const powered = Math.max(-.1 * rpm, pull);
   // Off-axis approach to a duct reduces pressure recovery. Restrict
   // losses at low speed, where the fan draws its own inlet flow.
   const cross2 = velocity.y ** 2 + velocity.z ** 2;

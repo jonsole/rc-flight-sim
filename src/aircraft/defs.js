@@ -10,9 +10,10 @@ import { buildF22 } from './f22.js';
 import { buildBuschtrottel } from './buschtrottel.js';
 import { buildAeroScout } from './aeroscout.js';
 import { buildEasyStar } from './easystar.js';
+import { buildSuperCub } from './supercub.js';
 import { tunedDef } from '../sim/tuning.js';
 
-export const BUILDERS = { edf: buildEDF, kestrel: buildKestrel, se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar };
+export const BUILDERS = { edf: buildEDF, kestrel: buildKestrel, se5a: buildSE5a, buschtrottel: buildBuschtrottel, f22: buildF22, aeroscout: buildAeroScout, easystar: buildEasyStar, supercub: buildSuperCub };
 
 /** JSON options to the builders' terms: `…Deg` angles to radians (key without "Deg"); notes dropped. */
 export function fromJson(o) {
@@ -36,6 +37,7 @@ const WING_LIMITS = {
   edf: [8, 5],
   easystar: [4, 2.8], aeroscout: [5, 3.5], se5a: [5.5, 3.5],
   buschtrottel: [7, 5], f22: [6, 4], kestrel: [10, 10],
+  supercub: [5.5, 3.5],
 };
 
 /** A builder's entry from a model's JSON file, built-in tuning applied (no 3D model). */

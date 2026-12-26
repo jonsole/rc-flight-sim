@@ -1,6 +1,8 @@
 // On-screen display: FPV OSD (Betaflight/INAV style) and a small LOS HUD.
 
 import { stallBand, STALL_COLOURS } from '../view/stallView.js';
+import { VIDEO_SYSTEMS } from '../sim/videoLink.js';
+import { EFFECTS } from '../view/fpvVideo.js';
 
 function signed(v) {
   return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
@@ -28,7 +30,7 @@ export function controlFlowText(ac) {
     if (link.axes.includes('roll')) {
       wing = link.axes.includes('pitch') ? 'EVN' : 'AIL';
       pair[panels[0].pos.z > 0 ? 1 : 0] = speed;
-    } else labels.push((link.axes[0] === 'pitch' ? 'EL ' : 'RU ') + speed);
+    } else if (link.axes[0] !== 'flap' || panels[0].pos.z > 0) labels.push(({ pitch: 'EL ', flap: 'FL ' }[link.axes[0]] ?? 'RU ') + speed);
   }
   if (wing) labels.unshift(wing + ' ' + pair.join('/'));
   const load = Math.max(ac.servoLoad.roll, ac.servoLoad.pitch, ac.servoLoad.yaw);
@@ -100,7 +102,11 @@ export class OSD {
       const s = Math.min(1.4, Math.max(0.8, this.h / 720));
       const fs = 18 * s * 1.3;
       const y = this.h / 2 - 60 * s;
+      // (Digital goggles say when the picture is stuck or gone.)
+      if (info.video?.noPicture) this.#message('NO VIDEO SIGNAL', y - fs * 1.6, fs);
+      else if (info.video?.frozen) this.#message('VIDEO FROZEN', y - fs * 1.6, fs);
       if (ac.crashed) this.#message(`CRASH: ${ac.crashReason.toUpperCase()}`, y, fs);
+      else if (ac.propBroken) this.#message('PROP BROKEN', y, fs);
       else if (ac.inFoliage) this.#message('IN THE TREES', y, fs);
       else if (ac.held) this.#message('STICKS TO AIM, THROTTLE UP TO LAUNCH', y, fs);
       else if (info.paused) this.#message('PAUSED', y, fs);
@@ -110,6 +116,7 @@ export class OSD {
     const y = (info.touch ? 150 : 80) + (info.challenge ? 80 : 0);
     const fs = info.touch ? 18 : 22;
     if (ac.crashed) this.#message(`Crashed: ${ac.crashReason} - ${reset}`, y, fs);
+    else if (ac.propBroken) this.#message(`Prop broken - ${reset}`, y, fs);
     else if (ac.inFoliage) this.#message(`Caught in a tree - ${reset}`, y, fs);
     else if (ac.held) this.#message('Hand launch: sticks turn and walk you, throttle up to throw it', y, fs);
     else if (info.paused) this.#message('PAUSED', y, 22);
@@ -161,12 +168,22 @@ export class OSD {
   #fpv(ac, info) {
     const ctx = this.ctx;
     const { w, h } = this;
-    const s = Math.min(1.4, Math.max(0.8, h / 720));
+    // Analog: big letters, as the real ones are, to survive its few lines.
+    const analog = info.video?.system === VIDEO_SYSTEMS.analog;
+    const s = Math.min(1.4, Math.max(0.8, h / 720)) * (analog ? 1.35 : 1);
     const fs = 18 * s;
     const pad = 28 * s;
     // Touch screens: keep clear of the button bar on top and the sticks below.
     const top = pad + (info.touch ? 40 : 0);
     const att = ac.attitude();
+    // Analog: the flight controller draws this into the picture it sends, so
+    // the static eats it too. Digital goggles draw it themselves.
+    const video = info.video;
+    if (analog) {
+      const e = EFFECTS.analog(video.snr);
+      ctx.globalAlpha = Math.max(0, 1 - 0.35 * e.sparkle * Math.random() - e.gone);
+      ctx.translate(e.tear * 40 * (Math.random() - 0.5), 0);
+    }
 
     // Artificial horizon, scaled to match the real horizon for this FOV.
     const ppr = h / 2 / Math.tan(((info.vfov || 60) * Math.PI) / 360); // px per radian (small-angle)
@@ -210,7 +227,11 @@ export class OSD {
     this.#text(`${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
     const t = this.flightTime;
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
-    this.#text(`RSSI ${info.rssi}`, w - pad, top + fs * 1.3, 'right', fs * 0.85);
+    if (video) {
+      const weak = video.rssi < 25;
+      const reading = video.system.codec ? `${video.frozen ? 0 : video.bitrate} Mbps` : `RSSI ${video.rssi}`;
+      this.#text(reading, w - pad, top + fs * 1.3, 'right', fs * 0.85, weak ? '#ffba55' : undefined);
+    }
 
     if (info.stall) this.#stall(info.stall, pad, top + fs * (info.showLoads ? 5.2 : 3.9), Math.min(15, fs * .85));
     if (info.showLoads) this.#loads(ac.loads, pad, top + fs * 3.9, Math.min(15, fs * 0.85));
@@ -261,9 +282,31 @@ export class OSD {
     this.#text(`THR ${Math.round(ac.controls.throttle * 100)}%`, pad, thrY, 'left', info.touch ? fs * 0.85 : fs);
     const hdg = ((90 + (att.heading * 180) / Math.PI) % 360 + 360) % 360; // compass, north = -z
     this.#text(`${String(Math.round(hdg) % 360).padStart(3, '0')}°`, w / 2, top, 'center', fs);
-    this.#text(info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
+    this.#text(info.flaps ? `${info.assist}  ${info.flaps}` : info.assist, pad, top + fs * 2.5, 'left', fs * 0.85);
     if (info.assistFlash) this.#text(`ASSIST: ${info.assist}`, w / 2, h / 2 + 70 * s, 'center', fs * 1.2);
+    ctx.globalAlpha = 1;
+    if (analog) this.#coarsen();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.#alerts(ac, info, true);
+  }
+
+  /** Redraw what's on the overlay as coarsely as an analog picture shows it. */
+  #coarsen() {
+    const { ctx, canvas } = this;
+    const low = (this.low ??= document.createElement('canvas'));
+    const lines = 320;
+    const across = Math.max(1, Math.round((lines * canvas.width) / canvas.height * 0.85));
+    if (low.width !== across || low.height !== lines) {
+      low.width = across;
+      low.height = lines;
+    }
+    const c = low.getContext('2d');
+    c.clearRect(0, 0, across, lines);
+    c.imageSmoothingQuality = 'medium';
+    c.drawImage(canvas, 0, 0, across, lines);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(low, 0, 0, canvas.width, canvas.height);
   }
 
   #controlFlow(ac, x, y, size) {
@@ -295,7 +338,7 @@ export class OSD {
       `SPD ${Math.round(ac.airspeed * 3.6)} km/h` + (this.air == null ? '' : `   AIR ${signed(this.air)} m/s`),
       `ALT ${ac.position.y.toFixed(1)} m` + (this.air == null ? '' : `   V/S ${signed(this.climb)} m/s`),
       `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
-      `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}   ${info.cameraLabel}`,
+      `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}${info.flaps ? `   ${info.flaps}` : ''}   ${info.cameraLabel}`,
     ];
     if (info.wind) {
       lines.unshift(`WIND ${info.wind.speed.toFixed(1)}   GUST ${info.wind.disturbance.toFixed(1)} m/s`);

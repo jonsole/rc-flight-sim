@@ -56,6 +56,16 @@ const SNOW_RIDE = 0.12;
  * Which breakable part a contact / collision point belongs to: prop, wingL,
  * wingR, tail, wheelL, wheelR or canopy (null for the fuselage itself).
  */
+/**
+ * How solid the branch is in this half metre of a tree: 0 for just leaves and
+ * twigs (most of it), else 0.3-0.55. By place, so a tree is always the same.
+ */
+export function branchAt(x, y, z) {
+  const h = Math.sin(Math.floor(x * 2) * 127.1 + Math.floor(y * 2) * 311.7 + Math.floor(z * 2) * 74.7) * 43758.5453;
+  const r = h - Math.floor(h);
+  return r < 0.45 ? 0.3 + (r / 0.45) * 0.25 : 0;
+}
+
 export function partOf(name) {
   if (name === 'prop-low' || name === 'nose') return 'prop';
   if (name === 'wheel-L') return 'wheelL';
@@ -96,6 +106,11 @@ export class Aircraft {
     this.wingSpan = def.wingSpan || (wingZ.length ? 2.3 * Math.max(...wingZ) : 1);
     this.groundEffect = 0; // telemetry: 0 = none .. 1 = full
     this.contacts = def.contacts.map((c) => ({ ...c, pos: vec(c.pos), load: 0, rimSpeed: 0, onGround: false, part: partOf(c.name) }));
+    // A knock on the nose breaks a prop that's on it, not one behind the wing
+    // or a fan inside the body.
+    for (const c of this.contacts) {
+      if (c.name === 'nose' && (def.motor.edf || def.motor.position[0] < c.pos.x - 0.1)) c.part = null;
+    }
     // Parts that can break off: lifting surfaces know which part they're on.
     for (const s of this.surfaces) {
       s.part = s.wing ? (s.pos.z < 0 ? 'wingL' : 'wingR') : /^stab|^fin/.test(s.name) ? 'tail' : null;
@@ -125,6 +140,16 @@ export class Aircraft {
     // contact plus the leading edge of each wing panel, so a wing can't slice
     // through a trunk between its tip and the fuselage.
     this.collisionPoints = [...this.contacts];
+    // The prop's disc: its middle and points round the rim. (The lowest one is
+    // a contact already, and holds the nose up.)
+    this.propTips = [];
+    const low = this.contacts.find((c) => c.type === 'prop');
+    if (low) {
+      const r = Math.max(0, def.motor.position[1] - low.pos.y);
+      for (const [y, z] of [[0, 0], [1, 0], [0.7, 0.7], [0.7, -0.7], [0, 1], [0, -1], [-0.7, 0.7], [-0.7, -0.7]]) {
+        this.propTips.push(new Vector3(low.pos.x, def.motor.position[1] + y * r, (def.motor.position[2] ?? 0) + z * r));
+      }
+    }
     for (const s of this.surfaces) {
       if (!s.wing) continue;
       const le = s.pos.clone().addScaledVector(s.chord, 0.25 * (s.chordLen || 0));
@@ -143,10 +168,12 @@ export class Aircraft {
     this.controls = { roll: 0, pitch: 0, yaw: 0, throttle: 0 };
     /** Control positions actually sent to the servos (after flight assist). */
     this.command = { roll: 0, pitch: 0, yaw: 0 };
-    this.servo = { roll: 0, pitch: 0, yaw: 0 };
+    this.servo = { roll: 0, pitch: 0, yaw: 0, flap: 0 };
+    /** Flap switch, 0 (up) .. 1 (full), on a model with def.flaps. */
+    this.flaps = 0;
     const spec = servoSpec(def);
     this.servoRate = 4000 / spec.ms; // ±15° horn motion, time specified per 60°
-    this.servoLoad = { roll: 0, pitch: 0, yaw: 0 };
+    this.servoLoad = { roll: 0, pitch: 0, yaw: 0, flap: 0 };
     this.links = linkServos(this.surfaces, spec);
     /** 'off' | 'as3x' (rate damping) | 'safe' (self-levelling with angle limits) */
     this.assistMode = def.assist ? 'as3x' : 'off';
@@ -185,6 +212,19 @@ export class Aircraft {
     this.wingStall = 0; // area-weighted stall fraction of the wing, 0..1
     this.onGround = false;
     this.lastForces = { aero: new Vector3(), moment: new Vector3() };
+  }
+
+  /** The flap switch's next position: up, half, full, then up again. */
+  cycleFlaps() {
+    const steps = this.def.flaps?.steps;
+    if (!steps) return;
+    this.flaps = steps[(steps.indexOf(this.flaps) + 1) % steps.length];
+  }
+
+  /** The flap switch at 0 (up) .. 1 (full): the nearest position these flaps have. */
+  setFlaps(at) {
+    const steps = this.def.flaps?.steps;
+    if (steps) this.flaps = steps.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a));
   }
 
   /** Place the aircraft at rest on the ground in its three-point attitude. */
@@ -265,10 +305,14 @@ export class Aircraft {
     this.broken.clear();
     this.damage = {};
     this.damageLabel = '';
+    for (const c of this.collisionPoints) c.cell = null;
     this.breakEvents.length = 0;
     this.impacts.length = 0;
     this._impactAt = {};
     for (const axis of AXES) this.servo[axis] = this.servoLoad[axis] = 0;
+    // The flaps stay where the switch is.
+    this.servo.flap = this.def.flaps ? this.flaps : 0;
+    this.servoLoad.flap = 0;
     this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
     this.battery.restFrac = 1;
@@ -340,6 +384,27 @@ export class Aircraft {
   breakAt(contact, impactSpeed) {
     this.#detach(contact.part, impactSpeed);
     if (impactSpeed > 2.5 * (contact.crashSpeed || 3)) this.#detach('prop', impactSpeed);
+  }
+
+  /** The turning blades met something: that's the end of the prop. */
+  #propHit(speed) {
+    if (this.broken.has('prop')) return;
+    this.propBroken = true;
+    this.#detach('prop', Math.max(3, speed));
+  }
+
+  get #propTurning() {
+    return !this.propBroken && (this.throttleActual > 0.05 || this.motorRpm > 500);
+  }
+
+  /** Part of the airframe going through a tree at `speed`: is there a branch? */
+  #branch(c, x, y, z, speed) {
+    const cell = `${Math.floor(x * 2)},${Math.floor(y * 2)},${Math.floor(z * 2)}`;
+    if (c.cell === cell) return; // (met this one already)
+    c.cell = cell;
+    const ratio = (speed * branchAt(x, y, z)) / (c.crashSpeed || 3);
+    if (ratio > 1) this.breakAt(c, speed * 0.5);
+    else if (ratio > 0.65) this.setDamage(c.part, (ratio * ratio - 0.65 ** 2) / (1 - 0.65 ** 2));
   }
 
   #detach(part, speed) {
@@ -504,6 +569,8 @@ export class Aircraft {
         defl *= ratio;
       }
       s.deflection = defl;
+      // A plain flap turns the air less and less for each extra degree.
+      if (s.flap) dAlpha *= 1 - 0.5 * Math.min(1, Math.abs(defl));
       if (speed2 < 1e-6) {
         s.sep = null;
         s.stalled = s.buffet = s.reynolds = 0;
@@ -515,7 +582,12 @@ export class Aircraft {
       if (s.wing && s.controls.length && s.stalled > .3) dAlpha *= 1 - .65 * ((s.stalled - .3) / .7) ** 2;
       alpha += dAlpha;
       const speed = Math.sqrt(speed2);
-      const shift = s.wing ? wingFlow(s, alpha, speed, dt) : 0;
+      // Flaps raise the most lift a wing can make by about as much as they add
+      // below the stall. (By itself the flapped part would let go a few
+      // degrees early, but the wing beside it holds it up; this way the whole
+      // wing peaks a degree lower, with a fifth more lift at full flap.)
+      const flapLift = s.flap ? dAlpha : 0;
+      const shift = s.wing ? wingFlow(s, alpha - flapLift, speed, dt) + flapLift : 0;
       const co = coefficients(alpha, s.foil, s.wing ? s.stalled : undefined, shift);
       s.alpha = alpha;
       s.buffet = s.wing ? buffet(s, this.time, this.wingSpan) : 0;
@@ -528,6 +600,7 @@ export class Aircraft {
       // (less down-going travel: less adverse yaw).
       const ad = s.aileronDrag ?? AILERON_DRAG;
       let cd = co.cd + (aileron ? (defl > 0 ? ad[0] : ad[1]) : 0.04) * defl * defl;
+      if (s.flap) cd += 0.16 * Math.sin(defl) ** 2; // (plain flap, a fifth of the chord)
       if (s.wing && s.ge < 0.999) {
         const ar = s.foil.ar;
         cl *= liftSlope(ar / s.ge) / liftSlope(ar);
@@ -554,6 +627,8 @@ export class Aircraft {
       if (s.chordLen) {
         _cp.copy(s.pos).addScaledVector(s.chord, -0.25 * s.chordLen * co.stalled);
         _m.add(_r.crossVectors(_cp, _tmp));
+        // The camber a flap adds carries its lift further aft: nose down.
+        if (s.flap) _m.z -= 0.2 * s.foil.cla * dAlpha * (1 - co.stalled) * qa * s.chordLen;
       } else {
         _m.add(_r.crossVectors(s.pos, _tmp));
       }
@@ -667,8 +742,10 @@ export class Aircraft {
         out.pitch += this.def.powerPitchMix * (c.throttle - cruise) / (1 - cruise);
       }
     }
+    if (this.def.flaps?.elevator) out.pitch -= this.def.flaps.elevator * this.servo.flap;
     out.yaw = c.yaw + (trim.yaw || 0);
-    if (!a || this.assistMode === 'off' || this.crashed) return out;
+    // (Still working after a crash: the receiver has power too.)
+    if (!a || this.assistMode === 'off') return out;
     // Surface authority grows with V², so gains fall with 1/V².
     const v = Math.max(6, this.airspeed);
     const gs = Math.min(3, (a.refSpeed / v) ** 2);
@@ -723,6 +800,8 @@ export class Aircraft {
     const kSolid = 2000 * this.mass;
     const cSolid = 40 * this.mass;
     const cFoliage = 3 * this.mass; // N per (m/s) per point inside the foliage
+    // Blades into anything at all: leaves, twigs, a trunk, a wall.
+    if (this.#propTurning) this.#propInto(near, q);
     for (const c of this.collisionPoints) {
       if (c.part && c.part !== 'prop' && this.broken.has(c.part)) continue; // broken off
       _r.copy(c.pos).applyQuaternion(q);
@@ -741,6 +820,8 @@ export class Aircraft {
           const sparse = hit.sparse ?? 0;
           this.inFoliage = true;
           this.foliageSpeed = Math.max(this.foliageSpeed, _vt.length());
+          if (c.type === 'prop' && this.#propTurning) this.#propHit(_vt.length());
+          if (_vt.length() > 4) this.#branch(c, px, py, pz, _vt.length());
           if (_vt.length() > 4 * (1 + 1.5 * sparse)) {
             if (!this.crashed) this.#impact('twigs', _vt.length());
             this.crash(`Flew into ${s.name}`);
@@ -774,9 +855,36 @@ export class Aircraft {
     }
   }
 
+  /** The rest of the prop's disc against the obstacles nearby. */
+  #propInto(near, q) {
+    for (const tip of this.propTips) {
+      _r.copy(tip).applyQuaternion(q).add(this.position);
+      for (const s of near) {
+        const hit = Obstacles.test(s, _r.x, _r.y, _r.z);
+        if (!hit) continue;
+        const speed = this.velocity.length();
+        this.#propHit(speed);
+        if (!hit.soft || speed > 4) this.crash(`Prop hit ${s.name}`);
+        return;
+      }
+    }
+  }
+
   #groundContacts(fWorld, mBody, q, qi, dt) {
     this.rollingPower = 0;
     const ground = this.env.ground;
+    // Nose down, on its side or upside down, other parts of the prop's disc
+    // reach the ground first.
+    if (this.#propTurning && this.position.y - ground.heightAt(this.position.x, this.position.z) < this.reach) {
+      for (const tip of this.propTips) {
+        _r.copy(tip).applyQuaternion(q).add(this.position);
+        if (_r.y > ground.heightAt(_r.x, _r.z)) continue;
+        const speed = this.velocity.length();
+        this.#propHit(speed);
+        if (speed > 2 || this.throttleActual > 0.3) this.crash('Prop strike');
+        break;
+      }
+    }
     let any = false;
     for (const c of this.contacts) {
       if (c.part && c.part !== 'prop' && this.broken.has(c.part)) {

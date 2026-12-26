@@ -14,12 +14,13 @@
 //   bark    branch colour, alpha = branch there
 import {
   WebGLRenderTarget, OrthographicCamera, Scene, Mesh, ShaderMaterial, BufferGeometry,
-  Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace, NoBlending, PlaneGeometry,
+  Float32BufferAttribute, MeshDepthMaterial, RGBADepthPacking, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace, NoBlending, PlaneGeometry,
 } from 'three';
 import { bendGLSL, boughGLSL, boughSnowGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
 import { COVER_STEP, twigGLSL, twigTexture } from './twigs.js';
 import { leafLighting, leafUniforms } from './trees.js';
+import { DITHER } from './shadows.js';
 
 /** Viewing heights drawn (degrees above level). */
 export const ROWS = [0, 35, 70];
@@ -167,14 +168,17 @@ export function bakeImpostors(renderer, shapes, size = 128) {
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       uniform sampler2D uBig;
-      uniform float uThin;
+      uniform float uBold;
       varying vec2 vUv;
       void main() {
         vec2 px = 1.0 / vec2(textureSize(uBig, 0));
-        gl_FragColor = uThin * 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
+        vec4 c = 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
                              + texture2D(uBig, vUv + px * vec2(1.0, -1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, -1.0)));
+        gl_FragColor = c * min(uBold, 1.0 / max(c.a, 0.001));
+        // (Its crowded stems shade each other, and hold little snow.)
+        if (uBold > 1.0) gl_FragColor.rg *= vec2(0.7, 0.3);
       }`,
-    uniforms: { uBig: { value: big.texture }, uThin: { value: 1 } },
+    uniforms: { uBig: { value: big.texture }, uBold: { value: 1 } },
     depthTest: false,
     depthWrite: false,
     blending: NoBlending,
@@ -199,8 +203,9 @@ export function bakeImpostors(renderer, shapes, size = 128) {
       // (Its own leaves: a row of the leaf atlas; broadleaf crowns, beech.)
       mat.uniforms.uLeafRow.value = s.leafRow ?? LEAF_ROWS.indexOf('beech');
       mat.uniforms.uBoughs.value = BOUGH_ROWS.includes(LEAF_ROWS[s.leafRow]) ? 1 : 0;
-      // (A bush's many twigs, drawn thinner: they'd run together into a solid lump.)
-      shrink.uniforms.uThin.value = leafy ? 1 : s.thin ?? 1;
+      // (A bush's stems are thinner than the picture's pixels: drawn bolder,
+      // or it isn't there at all until it's near enough for real branches.)
+      shrink.uniforms.uBold.value = leafy ? 1 : s.bold ?? 1;
       const R = s.stretch ?? 1; // its height for its width, typically
       mat.uniforms.uStretch.value = R;
       const mesh = new Mesh(leafy ? s.leafy : s.twigs, mat);
@@ -259,6 +264,52 @@ export function impostorGeometry(index) {
   g.computeBoundingSphere();
   g.boundingSphere.radius = FRAME * 1.5;
   return g;
+}
+
+/**
+ * For the shadow map: a distant bare tree's branches and twigs, from their
+ * picture as the sun sees them (on the same card, turned to face the sun).
+ */
+export function bareShadowMaterial(atlas) {
+  const mat = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uImpBark: { value: atlas.bark }, uImpCols: { value: atlas.columns }, uImpColumn: { value: atlas.column } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aShape;
+        attribute float aBare;
+        uniform float uImpColumn[${atlas.column.length}];
+        uniform float uImpCols;
+        varying vec2 vImpUv;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        {
+          mat3 im = mat3(instanceMatrix);
+          vec3 is2 = vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
+          // (The light's rays are parallel: the same way to the sun for every tree.)
+          vec3 toSun = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+          vec3 right = cross(vec3(0.0, 1.0, 0.0), toSun);
+          right = length(right) < 1e-3 ? vec3(1.0, 0.0, 0.0) : normalize(right);
+          vec3 up = cross(toSun, right);
+          float el = max(0.0, asin(clamp(toSun.y, -1.0, 1.0)));
+          // The nearest picture: height, and side in the tree's own frame.
+          float row = min(floor(degrees(el) / 35.0 + 0.5), ${ROWS.length - 1}.0);
+          vec3 lc = (transpose(im) * toSun) / is2;
+          float az = mod(floor(atan(lc.z, lc.x) / 6.2831853 * ${AZ}.0 + 0.5) + ${AZ}.0, ${AZ}.0);
+          float sx = sqrt((is2.x + is2.z) * 0.5);
+          float tall = sqrt(is2.y) * cos(el) + sx * sin(el);
+          vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * ${FRAME.toFixed(2)} * tall;
+          transformed = aBare < 0.02 ? vec3(0.0) : (transpose(im) * off) / is2; // (in full leaf, the crown's own shadow will do)
+          vec2 at = position.xy * 0.5 + 0.5;
+          vImpUv = vec2((uImpColumn[int(aShape + 0.5)] + at.x) / uImpCols, (row * ${AZ}.0 + az + clamp(at.y, 0.01, 0.99)) / ${ROWS.length * AZ}.0);
+        }
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uImpBark;\nvarying vec2 vImpUv;\n${DITHER}`)
+      .replace('#include <map_fragment>', 'if (texture2D(uImpBark, vImpUv).a < shadowDither()) discard;');
+  };
+  mat.customProgramCacheKey = () => 'bareShadow';
+  return mat;
 }
 
 /**
