@@ -97,17 +97,22 @@ export const twigGLSL = /* glsl */ `
     float lod = max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)));
     return min(1.0, texture2D(uTwigMap, uv).a * (1.0 + 0.3 * lod));
   }`;
+/**
+ * How much of a pixel to cover, in the quarters the screen's anti-aliasing
+ * has (4 samples a pixel): phones draw anything between as a grid of dots.
+ */
+export const COVER_STEP = 'float coverStep(float a) { return floor(a * 4.0 + 0.6) * 0.25; }';
 const TWIG_VERTEX_HEAD = 'attribute vec2 aTwig;\nvarying vec2 vTwig;\nuniform float uTwigs;';
 /** (In leaf, folded away to nothing.) */
 const TWIG_VERTEX = `
   vTwig = aTwig;
   if (aTwig.y > 0.5 && uTwigs < 0.5) transformed = vec3(0.0);`;
 
-/** Let a wood material draw twig sprays; `soft`: their edges by the screen's anti-aliasing. */
-export function addTwigs(material, soft = true) {
+/** Let a wood material draw twig sprays, their edges soft by the screen's anti-aliasing. */
+export function addTwigs(material) {
   twigTexture();
   material.side = DoubleSide;
-  material.alphaToCoverage = soft;
+  material.alphaToCoverage = true;
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
@@ -116,18 +121,19 @@ export function addTwigs(material, soft = true) {
       .replace('#include <common>', `#include <common>\n${TWIG_VERTEX_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TWIG_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vTwig;\n${twigGLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vTwig;\n${COVER_STEP}\n${twigGLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
-          float cover = twigCover(vTwig);
-          ${soft ? 'if (cover < 0.04) discard;\n          diffuseColor.a *= cover;' : 'if (cover < 0.4) discard;'}
+          float cover = coverStep(twigCover(vTwig));
+          if (cover < 0.2) discard;
+          diffuseColor.a *= cover;
         }`)
       // (A spray is lit the same whichever face you see.)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         if (vTwig.y > 0.5) normal *= faceDirection;`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|twigs${soft ? 'Soft' : ''}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|twigs`;
   material.needsUpdate = true;
   return material;
 }
