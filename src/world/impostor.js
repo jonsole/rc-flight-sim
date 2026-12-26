@@ -167,14 +167,17 @@ export function bakeImpostors(renderer, shapes, size = 128) {
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       uniform sampler2D uBig;
-      uniform float uThin;
+      uniform float uBold;
       varying vec2 vUv;
       void main() {
         vec2 px = 1.0 / vec2(textureSize(uBig, 0));
-        gl_FragColor = uThin * 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
+        vec4 c = 0.25 * (texture2D(uBig, vUv + px * vec2(1.0, 1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, 1.0))
                              + texture2D(uBig, vUv + px * vec2(1.0, -1.0)) + texture2D(uBig, vUv + px * vec2(-1.0, -1.0)));
+        gl_FragColor = c * min(uBold, 1.0 / max(c.a, 0.001));
+        // (Its crowded stems shade each other, and hold little snow.)
+        if (uBold > 1.0) gl_FragColor.rg *= vec2(0.7, 0.3);
       }`,
-    uniforms: { uBig: { value: big.texture }, uThin: { value: 1 } },
+    uniforms: { uBig: { value: big.texture }, uBold: { value: 1 } },
     depthTest: false,
     depthWrite: false,
     blending: NoBlending,
@@ -199,8 +202,9 @@ export function bakeImpostors(renderer, shapes, size = 128) {
       // (Its own leaves: a row of the leaf atlas; broadleaf crowns, beech.)
       mat.uniforms.uLeafRow.value = s.leafRow ?? LEAF_ROWS.indexOf('beech');
       mat.uniforms.uBoughs.value = BOUGH_ROWS.includes(LEAF_ROWS[s.leafRow]) ? 1 : 0;
-      // (A bush's many twigs, drawn thinner: they'd run together into a solid lump.)
-      shrink.uniforms.uThin.value = leafy ? 1 : s.thin ?? 1;
+      // (A bush's stems are thinner than the picture's pixels: drawn bolder,
+      // or it isn't there at all until it's near enough for real branches.)
+      shrink.uniforms.uBold.value = leafy ? 1 : s.bold ?? 1;
       const R = s.stretch ?? 1; // its height for its width, typically
       mat.uniforms.uStretch.value = R;
       const mesh = new Mesh(leafy ? s.leafy : s.twigs, mat);
