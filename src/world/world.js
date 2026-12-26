@@ -1091,8 +1091,12 @@ export class World {
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
     twigUniforms.uTwigs.value = this.twigsOn ? 1 : 0;
-    if (this.fluffy && Math.abs(s.bare - (this.shadowBare ?? -1)) > 0.04) {
-      this.shadowBare = s.bare;
+    // (Each tree by its own year, so by how much they've changed between them.)
+    const bare = (this.lods ?? []).flatMap((l) => Array.from(l.bare));
+    const was = this.shadowBare;
+    const change = was?.length === bare.length ? bare.reduce((a, b, i) => a + Math.abs(b - was[i]), 0) / (bare.length || 1) : 1;
+    if (this.fluffy && change > 0.03) {
+      this.shadowBare = bare;
       if (this.shadows) this.shadows.dirty = true;
     }
     const leafy = s.bare < 0.5;

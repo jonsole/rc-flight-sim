@@ -74,11 +74,14 @@ export function crownDepthMaterial() {
   crownDepth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
   crownDepth.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBare;\nflat out float vBare;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBare = aBare;\nif (aBare > 0.95) transformed = vec3(0.0);');
+      .replace('#include <common>', '#include <common>\nattribute float aBare;\nflat out float vLeaves;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        // (Many leaves fall early: a crown looks bare well before the last one's down.)
+        vLeaves = 1.0 - smoothstep(0.05, 0.8, aBare);
+        if (vLeaves <= 0.0) transformed = vec3(0.0);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nflat in float vBare;\n${DITHER}`)
-      .replace('#include <map_fragment>', 'if (vBare > 0.02 && 1.0 - vBare < shadowDither()) discard;');
+      .replace('#include <common>', `#include <common>\nflat in float vLeaves;\n${DITHER}`)
+      .replace('#include <map_fragment>', 'if (vLeaves < shadowDither()) discard;');
   };
   crownDepth.customProgramCacheKey = () => 'crownDepth';
   return crownDepth;

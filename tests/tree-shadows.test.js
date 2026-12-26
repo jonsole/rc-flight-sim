@@ -15,8 +15,8 @@ const compiled = (mat) => {
 describe('tree shadows', () => {
   it('a distant crown casts less as its leaves fall, and none once bare', () => {
     const { vertexShader, fragmentShader } = compiled(crownDepthMaterial());
-    expect(vertexShader).toContain('if (aBare > 0.95) transformed = vec3(0.0)');
-    expect(fragmentShader).toContain('1.0 - vBare < shadowDither()');
+    expect(vertexShader).toContain('if (vLeaves <= 0.0) transformed = vec3(0.0)');
+    expect(fragmentShader).toContain('vLeaves < shadowDither()');
   });
 
   it('bare branches cast by how much of the light they stop', () => {
