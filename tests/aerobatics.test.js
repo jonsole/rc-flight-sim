@@ -4,7 +4,7 @@ import { Aircraft } from '../src/sim/aircraft.js';
 import { AIRCRAFT } from '../src/aircraft/index.js';
 import { ground } from '../src/sim/terrain.js';
 import { addPropMoments, addSwirl } from '../src/sim/propEffects.js';
-import { SmokeTrail } from '../src/view/smoke.js';
+import { puffShare, puffSize, SmokeTrail } from '../src/view/smoke.js';
 
 it('gyroscopic moments oppose precession without adding kinetic energy', () => {
   const rates = new Vector3(2, 3, 4);
@@ -46,7 +46,7 @@ for (const { id, def } of AIRCRAFT) {
   });
 }
 
-it('fills the gaps between frames, drifts, pauses, fades and clears on reset', () => {
+it('fills the gaps between frames, drifts, pauses, spreads and clears on reset', () => {
   const smoke = new SmokeTrail();
   const ac = { wingSpan: 1, airspeed: 20, orientation: new Quaternion(), position: new Vector3(), time: 0 };
   const wind = { at: (_, t, out) => out.set(0, 0, 1) };
@@ -62,12 +62,34 @@ it('fills the gaps between frames, drifts, pauses, fades and clears on reset', (
   step(0);
   expect(smoke.position.getZ(0)).toBe(z);
   step(0.05, false);
-  expect(smoke.position.getZ(0)).toBeCloseTo(z + 0.05);
-  for (let i = 0; i < 125; i++) step(0.05, false);
+  expect(Math.abs(smoke.position.getZ(0) - z - 0.05)).toBeLessThan(0.03); // the wind, and a little eddy
+  for (let i = 0; i < 60; i++) step(1 / 60);
+  // It spreads: every puff wider, wandering apart, and fewer of them needed.
+  const made = smoke.count;
+  const wide = () => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < smoke.count; i++) {
+      lo = Math.min(lo, smoke.position.getY(i));
+      hi = Math.max(hi, smoke.position.getY(i));
+    }
+    return hi - lo;
+  };
+  const before = wide();
+  for (let i = 0; i < 100; i++) step(0.05, false);
+  expect(smoke.mesh.visible).toBe(true);
+  expect(wide()).toBeGreaterThan(before + 0.3);
+  expect(smoke.count).toBeLessThan(made * 0.4);
+  expect(puffSize(5)).toBeGreaterThan(puffSize(1) * 2);
+  // (Still overlapping, those left.)
+  for (const age of [0, 1, 4, 10, 13]) expect(0.08 / puffShare(age)).toBeLessThan(puffSize(age) * 0.35);
+  for (let i = 0; i < 200; i++) step(0.05, false);
   expect(smoke.mesh.visible).toBe(false);
   ac.airspeed = 50;
-  for (let i = 0; i < 160; i++) step(0.05);
-  expect(smoke.count).toBe(smoke.position.count);
+  for (let i = 0; i < 400; i++) step(1 / 60);
+  expect(smoke.count).toBeGreaterThan(900);
+  for (let i = 0; i < 600; i++) step(1 / 60);
+  expect(smoke.count).toBeLessThanOrEqual(smoke.position.count);
   smoke.clear();
-  expect(smoke.mesh.geometry.drawRange.count).toBe(0);
+  expect(smoke.mesh.geometry.instanceCount).toBe(0);
 });

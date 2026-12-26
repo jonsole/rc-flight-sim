@@ -1,35 +1,50 @@
-// Tracks in the snow: where a wheel, skid, belly or any other part of the
-// airframe (wing, nose, tail) runs through lying snow it leaves a groove
-// behind it, its own width (a fuselage sliding on its belly: a wide one),
-// deeper the harder it's pressed. Pieces that break off in a crash leave
-// theirs where they tumble and slide, and anything hitting hard leaves a
-// dent. Drawn just above the ground: blue-grey shade in the groove, a
-// lighter rim of pushed-up snow. Only where snow lies (the same pattern as
-// the ground's: src/world/snow.js SNOW_GLSL), and falling snow slowly fills
-// them in.
+// Marks in the snow: where a wheel, skid, belly or any other part of the
+// airframe (wing, nose, tail) runs through lying snow it presses a groove as
+// deep as it's pushed in, and shoves up a rough little bank each side. A
+// fuselage sliding on its belly scoops one wide trough, scored along its
+// length; a hard landing leaves a dent, with lumps thrown out round it.
+// Pieces that break off in a crash leave theirs where they tumble and slide.
+//
+// The snow's shape is kept as a fine height map: square tiles of it, only
+// where something has touched (snowMarks below), so marks that cross or
+// overlap make one surface, however many points pressed them. Each tile is a
+// patch drawn just above the ground, shaded as the ground's own snow is
+// (src/world/snow.js), leaning as the marks lean: sun on one side of a
+// groove, shade on the other and down in it. Only where snow lies, and
+// falling snow slowly fills them in.
 //
 // The wheels and skids leave theirs from the flight model's contacts; the
 // rest of the airframe from points on the 3D model (setModel) that dip into
 // the snow, which lies SNOW_DEPTH deep: a wing brushing the snow marks it,
 // though the flight model only feels the ground under it.
 //
-// The most recent MAX pieces are kept (a ring), so a long session of
-// circuits leaves its tracks until the oldest give way. They go when the
+// There's room for a set number of tiles, so a long session of circuits
+// leaves its marks until the longest untouched give way. They go when the
 // snow does.
-import { BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, Vector3, Quaternion, Matrix4, DoubleSide } from 'three';
-import { heightAt } from '../sim/terrain.js';
+import {
+  BufferGeometry, BufferAttribute, DataArrayTexture, LinearFilter, Matrix4, Mesh, MeshLambertMaterial,
+  Quaternion, RGFormat, UnsignedByteType, Vector3,
+} from 'three';
+import { heightAt, normalAt } from '../sim/terrain.js';
 import { addCloudShadows } from './clouds.js';
-import { SNOW_GLSL, snowUniforms } from './snow.js';
+import { addLandingShadows } from './landing.js';
+import { addSnowCover } from './snow.js';
+import { LAYER } from './layers.js';
 
-const MAX = 6000; // pieces (segments and dents)
-const STEP = 0.06; // m between track points
+const TILE = 128; // texels along a tile, with
+const PAD = 8; // ...this many of its neighbours' round the edge (so none shows)
+const CORE = TILE - 2 * PAD;
+const FAR = 8; // texels to one of the small copy, for a distance
+const GRID = 6; // the patch's own squares along a side, to follow the ground
 const LIFT = 0.006; // m above the ground (and a polygon offset)
 // Track width (m) by contact type, unless the contact gives its own
 // (trackWidth: a belly, say).
 const WIDTH = { wheel: 0.045, skid: 0.02, hard: 0.04 };
-// Snow fallen since (arbitrary units: 1 = a few minutes of heavy snow) that
-// fills a full-depth track.
+const FOOT = 0.03; // m: half the length of a wheel's print (its width, going sideways)
+// Snow fallen since (arbitrary units: 1 = a few minutes of heavy snow): this
+// much fills the deepest mark.
 const FILL_RATE = 1 / 240;
+const FILL = 1.3;
 // Pressed this hard (times its share of the weight... or the whole
 // weight) on first touching, a contact leaves a dent.
 const DENT_LOAD = 2.5;
@@ -40,139 +55,165 @@ const MODEL_POINTS = 500; // points on the 3D model
 export function snowDepth(cover) {
   return cover > 0.01 ? SNOW_DEPTH * Math.min(1, cover * 1.5) : 0;
 }
-const MODEL_HALF = 0.02; // half the width of the groove each one leaves (m)
+const MODEL_HALF = 0.03; // half the width of the groove each one leaves (m)
 const _m = new Matrix4();
 const _inv = new Matrix4();
-
 const _p = new Vector3();
 const _q = new Quaternion();
+const _f = new Vector3();
+
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** A bank of pushed-up snow: up quickly from 0, falling away to 1. */
+const bank = (t) => (t <= 0 || t >= 1 ? 0 : 6.75 * t * (1 - t) * (1 - t));
 
 export class SnowTracks {
-  constructor() {
-    const pos = new Float32Array(MAX * 4 * 3);
-    // across (-1..1), along (-1..1: dents; 0 for tracks), depth (0-1), snow fallen when made
-    const track = new Float32Array(MAX * 4 * 4);
-    const index = new Uint32Array(MAX * 6);
-    for (let i = 0; i < MAX; i++) {
-      const v = i * 4;
-      index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
-    }
-    const geo = new BufferGeometry();
-    this.pos = new BufferAttribute(pos, 3);
-    this.track = new BufferAttribute(track, 4);
-    geo.setAttribute('position', this.pos);
-    geo.setAttribute('aTrack', this.track);
-    const up = new Float32Array(MAX * 4 * 3);
-    for (let i = 1; i < up.length; i += 3) up[i] = 1;
-    geo.setAttribute('normal', new BufferAttribute(up, 3));
-    geo.setIndex(new BufferAttribute(index, 1));
-    this.geo = geo;
-    this.next = 0; // ring slot for the next piece
-    this.used = 0;
-    this.added = false;
+  /**
+   * @param {{ texel?: number, tiles?: number }} [opts]  metres a texel, and how many tiles to keep
+   */
+  constructor({ texel = 0.0125, tiles = 256 } = {}) {
+    this.texel = texel;
+    this.size = CORE * texel; // m along a tile
+    this.max = tiles;
+    // How pressed down (R) and pushed up (G) the snow is, 0-255.
+    this.data = new Uint8Array(tiles * TILE * TILE * 2);
+    const n = TILE / FAR;
+    this.farData = new Uint8Array(tiles * n * n * 2);
+    const array = (data, w) => {
+      const t = new DataArrayTexture(data, w, w, tiles);
+      t.format = RGFormat;
+      t.type = UnsignedByteType;
+      t.minFilter = t.magFilter = LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+    this.map = array(this.data, TILE);
+    this.farMap = array(this.farData, n);
+    this.tiles = new Map(); // by where they are: { key, ix, iz, layer, made, touched }
+    this.free = Array.from({ length: tiles }, (_, i) => tiles - 1 - i);
+    this.dirty = new Set();
+    this.clock = 0;
+
     this.cover = 0;
+    this.firm = 1; // how deep things sink in (less on a groomed strip)
+    this.dt = 1 / 60;
     this.fallen = { value: 0 }; // snow fallen so far (for filling in)
-    this.state = new Map(); // per thing pressing: where its track last ended
+    this.state = new Map(); // per thing pressing: where it last pressed
     this.samples = []; // points on the 3D model (its own frame): { p }
     this.pressed = []; // where the contacts pressed this frame (x, z)
+    this.seed = 4711;
+    this.mesh = this.#makeMesh();
+  }
 
-    const mat = addCloudShadows(new MeshLambertMaterial({
+  /** How many tiles are in use. */
+  get used() {
+    return this.tiles.size;
+  }
+
+  #makeMesh() {
+    const verts = (GRID + 1) ** 2;
+    const geo = new BufferGeometry();
+    const tiles = this.max;
+    const uv = new Float32Array(tiles * verts * 2);
+    const index = new Uint32Array(tiles * GRID * GRID * 6);
+    for (let t = 0, k = 0; t < tiles; t++) {
+      for (let j = 0; j <= GRID; j++) {
+        for (let i = 0; i <= GRID; i++) {
+          uv.set([(PAD + (CORE * i) / GRID) / TILE, (PAD + (CORE * j) / GRID) / TILE], (t * verts + j * (GRID + 1) + i) * 2);
+        }
+      }
+      for (let j = 0; j < GRID; j++) {
+        for (let i = 0; i < GRID; i++, k += 6) {
+          const a = t * verts + j * (GRID + 1) + i;
+          const b = a + GRID + 1;
+          index.set([a, b, a + 1, a + 1, b, b + 1], k);
+        }
+      }
+    }
+    geo.setAttribute('position', new BufferAttribute(new Float32Array(tiles * verts * 3), 3));
+    geo.setAttribute('normal', new BufferAttribute(new Float32Array(tiles * verts * 3), 3));
+    geo.setAttribute('aMarkUv', new BufferAttribute(uv, 2));
+    geo.setAttribute('aTile', new BufferAttribute(new Float32Array(tiles * verts * 2), 2)); // layer, snow fallen when made
+    geo.setIndex(new BufferAttribute(index, 1));
+    this.geo = geo;
+
+    const mat = markSurface(addLandingShadows(addSnowCover(addCloudShadows(new MeshLambertMaterial({
       transparent: true,
       depthWrite: false,
-      side: DoubleSide, // (either way round, by the direction of travel)
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
-    }));
-    const prev = mat.onBeforeCompile;
-    mat.onBeforeCompile = (shader, renderer) => {
-      prev?.(shader, renderer);
-      Object.assign(shader.uniforms, snowUniforms);
-      shader.uniforms.uFallen = this.fallen;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aTrack;\nvarying vec4 vTrack;\nvarying vec2 vTrackXZ;')
-        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-          vTrack = aTrack;
-          vTrackXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
-          uniform float uSnow;
-          uniform float uFallen;
-          varying vec4 vTrack;
-          varying vec2 vTrackXZ;
-          ${SNOW_GLSL}`)
-        .replace('#include <map_fragment>', /* glsl */ `
-          {
-            // Only where snow lies (as the ground draws it).
-            float n = snPatch(vTrackXZ);
-            float lie = smoothstep(-0.05, 0.05, n - snowThreshold(uSnow));
-            // Filled in by snow fallen since it was made.
-            float depth = vTrack.z * (1.0 - clamp((uFallen - vTrack.w) / (0.4 + vTrack.z), 0.0, 1.0));
-            // Across a track; out from the middle of a dent.
-            float a = length(vTrack.xy);
-            float groove = 1.0 - smoothstep(0.45, 0.8, a);
-            float rim = smoothstep(0.55, 0.8, a) * (1.0 - smoothstep(0.85, 1.0, a));
-            vec3 snow = snowColour(vTrackXZ, n);
-            // In the groove: shaded, bluer; on the rim: a little brighter.
-            diffuseColor.rgb = snow * mix(vec3(1.0), vec3(0.66, 0.75, 0.92), groove * depth) * (1.0 + 0.1 * rim * depth);
-            diffuseColor.a = lie * depth * max(groove, rim * 0.7);
-          }`);
-    };
-    mat.customProgramCacheKey = () => 'snowTracks';
-    this.mesh = new Mesh(geo, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1; // over the ground, under the falling snow
-    this.mesh.visible = false;
-    this.mesh.userData.kind = 'snowTracks';
+    })), { sparkle: true })), this);
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = LAYER.snowMarks;
+    mesh.visible = false;
+    mesh.userData.kind = 'snowTracks';
+    return mesh;
   }
 
-  /** Remove every track (the snow changed). */
+  /** Remove every mark (the snow changed). */
   clear() {
-    this.pos.array.fill(0);
-    this.track.array.fill(0);
-    this.pos.needsUpdate = true;
-    this.track.needsUpdate = true;
-    this.next = 0;
-    this.used = 0;
+    for (const t of [...this.tiles.values()]) this.#drop(t);
     this.state.clear();
     this.mesh.visible = false;
   }
 
+  /** How deep the marks are (0-1) at (x, z), and how high the snow's pushed up. */
+  at(x, z) {
+    const ix = Math.floor(x / this.size);
+    const iz = Math.floor(z / this.size);
+    const t = this.tiles.get(`${ix},${iz}`);
+    if (!t) return { deep: 0, pile: 0 };
+    const i = PAD + Math.floor((x - ix * this.size) / this.texel);
+    const j = PAD + Math.floor((z - iz * this.size) / this.texel);
+    const o = (t.layer * TILE * TILE + j * TILE + i) * 2;
+    const fill = (this.fallen.value - t.made) / FILL;
+    return { deep: Math.max(0, this.data[o] / 255 - fill), pile: Math.max(0, this.data[o + 1] / 255 - fill) };
+  }
+
+  #rnd() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647;
+  }
+
   /**
    * Something (`key`: a contact, a piece of wreckage) pressing into the snow
-   * at (x, z): its track carries on from where it last was.
+   * at (x, z): its groove carries on from where it last was.
    * @param {object} key
    * @param {number} half   half its width (m)
    * @param {number} depth  0-1
+   * @param {number} [push]  how much snow it shoves aside (0-1)
+   * @param {boolean} [soft]  rounded, to run into others beside it (a point on a wider thing)
    */
-  press(key, x, z, half, depth) {
+  press(key, x, z, half, depth, push = 1, soft = false) {
     if (!(this.cover > 0.01)) return;
+    depth *= this.firm;
     const s = this.state.get(key);
-    if (!s || Math.hypot(x - s.x, z - s.z) > 5) {
+    const d = s ? Math.hypot(x - s.x, z - s.z) : 0;
+    if (!s || d > 5) {
       // Touching down (or moved a long way at once: reset, carried): start here.
-      this.state.set(key, { x, z, lx: null, lz: 0, rx: 0, rz: 0, depth });
+      this.state.set(key, { x, z, half, depth });
+      this.#groove(x, z, x, z, half, half, depth, depth, push, soft);
       return;
     }
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const d = Math.hypot(dx, dz);
-    s.depth = Math.max(s.depth, depth); // (the hardest press since the last point)
-    if (d < STEP) return;
-    // Across the direction of travel.
-    const nx = -dz / d;
-    const nz = dx / d;
-    const lx = x + nx * half;
-    const lz = z + nz * half;
-    const rx = x - nx * half;
-    const rz = z - nz * half;
-    // Start where the last segment ended (no gaps at bends).
-    const first = s.lx == null;
-    this.#piece(
-      first ? s.x + nx * half : s.lx, first ? s.z + nz * half : s.lz,
-      first ? s.x - nx * half : s.rx, first ? s.z - nz * half : s.rz,
-      lx, lz, rx, rz, s.depth, 0, 0,
-    );
-    Object.assign(s, { x, z, lx, lz, rx, rz, depth });
+    // (Not again for the same place, unless pressed in further.)
+    if (d < this.texel * 0.6 && depth < s.depth + 0.04) return;
+    this.#groove(s.x, s.z, x, z, s.half, half, s.depth, depth, push, soft);
+    // Moving quickly it throws out crumbs of snow each side.
+    const speed = d / this.dt;
+    if (speed > 2.5 && this.#rnd() < d * push * Math.min(4, speed * 0.4)) {
+      const side = (this.#rnd() < 0.5 ? -1 : 1) * (half + 0.025 + this.#rnd() ** 2 * (0.05 + 0.02 * speed));
+      const back = this.#rnd();
+      this.#lump(x + ((s.x - x) * back) - ((z - s.z) / d) * side, z + ((s.z - z) * back) + ((x - s.x) / d) * side);
+    }
+    s.x = x;
+    s.z = z;
+    s.half = half;
+    s.depth = depth;
   }
 
   /**
@@ -250,7 +291,7 @@ export class SnowTracks {
     }
   }
 
-  /** It's left the snow (its next touch starts a new track). */
+  /** It's left the snow (its next touch starts a new groove). */
   lift(key) {
     this.state.delete(key);
   }
@@ -258,8 +299,208 @@ export class SnowTracks {
   /** A dent of radius r (m) at (x, z), depth 0-1: something hitting hard. */
   dent(x, z, r, depth = 1) {
     if (!(this.cover > 0.01)) return;
-    // A square laid out from the middle (the shader rounds it).
-    this.#piece(x - r, z + r, x + r, z + r, x - r, z - r, x + r, z - r, depth, -1, 1);
+    depth *= this.firm;
+    const turn = this.#rnd() * 6.283;
+    this.#paint(x - r * 2, z - r * 2, x + r * 2, z + r * 2, (px, pz, out) => {
+      const dx = px - x;
+      const dz = pz - z;
+      const a = Math.atan2(dz, dx) + turn;
+      // (Never quite round, and the snow thrown further some ways than others.)
+      const lobes = 0.5 * Math.sin(a * 3) + 0.5 * Math.sin(a * 5 + 1.7);
+      const d = Math.hypot(dx, dz) / (r * (1 + 0.1 * lobes));
+      out.deep = depth * (1 - smooth(0.45, 1.05, d));
+      out.pile = depth * (0.65 + 0.35 * lobes) * bank((d - 0.85) / (0.75 + 0.25 * lobes));
+    });
+    for (let i = Math.round(4 + 60 * r); i > 0; i--) {
+      const a = this.#rnd() * 6.283;
+      const far = r * (1.4 + 2.2 * this.#rnd() ** 2);
+      this.#lump(x + Math.cos(a) * far, z + Math.sin(a) * far);
+    }
+  }
+
+  /** A crumb of snow thrown out, lying on the rest. */
+  #lump(x, z) {
+    const r = Math.max(this.texel * 1.1, 0.008 + 0.014 * this.#rnd() ** 2);
+    const high = 0.35 + 0.45 * this.#rnd();
+    this.#paint(x - r, z - r, x + r, z + r, (px, pz, out) => {
+      out.deep = 0;
+      out.pile = high * (1 - smooth(0.2, 1, Math.hypot(px - x, pz - z) / r));
+    });
+  }
+
+  /** Pressed along a line, from one width and depth to another. */
+  #groove(x0, z0, x1, z1, h0, h1, d0, d1, push, soft) {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const L2 = dx * dx + dz * dz;
+    const edge = this.texel * 1.7;
+    const wide = 0.045; // of the bank
+    const reach = Math.max(h0, h1) + wide;
+    this.#paint(Math.min(x0, x1) - reach, Math.min(z0, z1) - reach, Math.max(x0, x1) + reach, Math.max(z0, z1) + reach, (px, pz, out) => {
+      const t = L2 > 1e-9 ? Math.min(1, Math.max(0, ((px - x0) * dx + (pz - z0) * dz) / L2)) : 0;
+      const ax = px - x0 - t * dx;
+      const az = pz - z0 - t * dz;
+      const d2 = ax * ax + az * az;
+      out.deep = out.pile = 0;
+      if (d2 >= reach * reach) return; // (a corner: most of a slanting one's rectangle)
+      const d = Math.sqrt(d2);
+      const half = h0 + (h1 - h0) * t;
+      const depth = d0 + (d1 - d0) * t;
+      // Steep sides, a slightly rounded bottom.
+      if (d < half + edge) out.deep = depth * (1 - smooth(soft ? half * 0.35 : half - edge * 0.8, half + edge, d)) * (1 - 0.18 * Math.min(1, d2 / (half * half)));
+      out.pile = push * depth * bank((d - half + edge * 0.3) / wide);
+    });
+  }
+
+  /**
+   * Work the snow over a rectangle (m): `shape` gives how pressed and piled
+   * each spot is, and the deepest (or highest) mark there stays.
+   */
+  #paint(x0, z0, x1, z1, shape) {
+    const { size, texel, data } = this;
+    const over = PAD * texel;
+    const out = { deep: 0, pile: 0 };
+    for (let iz = Math.floor((z0 - over) / size); iz <= Math.floor((z1 + over) / size); iz++) {
+      for (let ix = Math.floor((x0 - over) / size); ix <= Math.floor((x1 + over) / size); ix++) {
+        let tile = this.tiles.get(`${ix},${iz}`);
+        const ox = ix * size - (PAD - 0.5) * texel; // the first texel's middle
+        const oz = iz * size - (PAD - 0.5) * texel;
+        const i0 = Math.max(0, Math.ceil((x0 - ox) / texel));
+        const i1 = Math.min(TILE - 1, Math.floor((x1 - ox) / texel));
+        const j0 = Math.max(0, Math.ceil((z0 - oz) / texel));
+        const j1 = Math.min(TILE - 1, Math.floor((z1 - oz) / texel));
+        for (let j = j0; j <= j1; j++) {
+          for (let i = i0; i <= i1; i++) {
+            shape(ox + i * texel, oz + j * texel, out);
+            const r = Math.min(255, Math.round(out.deep * 255));
+            const g = Math.min(255, Math.round(out.pile * 255));
+            if (r <= 0 && g <= 0) continue;
+            tile ??= this.#add(ix, iz);
+            const o = (tile.layer * TILE * TILE + j * TILE + i) * 2;
+            // (Already deeper, and higher: most of a slide's points follow others.)
+            if (tile.touched === this.clock && r <= data[o] && g <= data[o + 1]) continue;
+            if (tile.touched !== this.clock) this.#touch(tile);
+            if (r > data[o]) data[o] = r;
+            if (g > data[o + 1]) data[o + 1] = g;
+          }
+        }
+      }
+    }
+  }
+
+  /** A tile about to change: its marks as filled in as they are by now. */
+  #touch(tile) {
+    tile.touched = this.clock;
+    this.dirty.add(tile);
+    const fill = Math.round(((this.fallen.value - tile.made) / FILL) * 255);
+    if (fill < 1) return;
+    const from = tile.layer * TILE * TILE * 2;
+    for (let o = from; o < from + TILE * TILE * 2; o++) this.data[o] = Math.max(0, this.data[o] - fill);
+    this.#made(tile);
+  }
+
+  /** Its vertices' layer, and the snow fallen when its marks were as stored. */
+  #made(tile) {
+    tile.made = this.fallen.value;
+    const at = this.geo.attributes.aTile;
+    const verts = (GRID + 1) ** 2;
+    for (let v = tile.layer * verts; v < (tile.layer + 1) * verts; v++) at.setXY(v, tile.layer, tile.made);
+    at.needsUpdate = true;
+  }
+
+  /** A new tile, in place of the longest untouched if there's no room. */
+  #add(ix, iz) {
+    if (!this.free.length) {
+      let old = null;
+      for (const t of this.tiles.values()) if (!old || t.touched < old.touched) old = t;
+      this.#drop(old);
+    }
+    const layer = this.free.pop();
+    const tile = { key: `${ix},${iz}`, ix, iz, layer, made: 0, touched: this.clock };
+    this.data.fill(0, layer * TILE * TILE * 2, (layer + 1) * TILE * TILE * 2);
+    this.#made(tile);
+    this.dirty.add(tile);
+    this.tiles.set(tile.key, tile);
+    // Its neighbours' marks run a little way into it.
+    for (let b = -1; b <= 1; b++) {
+      for (let a = -1; a <= 1; a++) {
+        const from = (a || b) && this.tiles.get(`${ix + a},${iz + b}`);
+        if (from) this.#share(from, tile, a, b);
+      }
+    }
+    // Lie it on the ground.
+    const { position, normal } = this.geo.attributes;
+    let v = layer * (GRID + 1) ** 2;
+    for (let j = 0; j <= GRID; j++) {
+      for (let i = 0; i <= GRID; i++, v++) {
+        const x = (ix + i / GRID) * this.size;
+        const z = (iz + j / GRID) * this.size;
+        position.setXYZ(v, x, heightAt(x, z) + LIFT, z);
+        normalAt(x, z, _p);
+        normal.setXYZ(v, _p.x, _p.y, _p.z);
+      }
+    }
+    position.needsUpdate = true;
+    normal.needsUpdate = true;
+    return tile;
+  }
+
+  /** Copy what a tile (a, b) tiles away knows of this one's ground. */
+  #share(from, to, a, b) {
+    const range = (d) => [Math.max(0, d * CORE), Math.min(TILE, TILE + d * CORE)];
+    const [i0, i1] = range(a);
+    const [j0, j1] = range(b);
+    const fill = Math.round(((this.fallen.value - from.made) / FILL) * 255);
+    for (let j = j0; j < j1; j++) {
+      for (let i = i0; i < i1; i++) {
+        const o = (to.layer * TILE * TILE + j * TILE + i) * 2;
+        const f = (from.layer * TILE * TILE + (j - b * CORE) * TILE + i - a * CORE) * 2;
+        this.data[o] = Math.max(this.data[o], this.data[f] - fill, 0);
+        this.data[o + 1] = Math.max(this.data[o + 1], this.data[f + 1] - fill, 0);
+      }
+    }
+  }
+
+  #drop(tile) {
+    this.tiles.delete(tile.key);
+    this.dirty.delete(tile);
+    this.free.push(tile.layer);
+    // (Nothing left to draw: all its corners in one place.)
+    const { position } = this.geo.attributes;
+    const verts = (GRID + 1) ** 2;
+    position.array.fill(0, tile.layer * verts * 3, (tile.layer + 1) * verts * 3);
+    position.needsUpdate = true;
+  }
+
+  /** Send the changed tiles to be drawn, and their small copies. */
+  #send() {
+    if (!this.dirty.size) return;
+    const n = TILE / FAR;
+    for (const t of this.dirty) {
+      const base = t.layer * TILE * TILE;
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          let r = 0;
+          let g = 0;
+          for (let v = j * FAR; v < (j + 1) * FAR; v++) {
+            for (let u = i * FAR; u < (i + 1) * FAR; u++) {
+              const o = (base + v * TILE + u) * 2;
+              r += this.data[o];
+              g += this.data[o + 1];
+            }
+          }
+          const o = (t.layer * n * n + j * n + i) * 2;
+          this.farData[o] = r / (FAR * FAR);
+          this.farData[o + 1] = g / (FAR * FAR);
+        }
+      }
+      this.map.addLayerUpdate(t.layer);
+      this.farMap.addLayerUpdate(t.layer);
+    }
+    this.dirty.clear();
+    this.map.needsUpdate = true;
+    this.farMap.needsUpdate = true;
+    this.mesh.visible = true;
   }
 
   /**
@@ -268,12 +509,16 @@ export class SnowTracks {
    * @param {number} dt
    * @param {{ cover: number, falling: number }} snow
    * @param {object[]} [debris]  pieces broken off (src/view/debris.js items: touch, thud)
+   * @param {number} [firm]  how deep things sink in (1; less where it's groomed)
    */
-  update(aircraft, dt, snow, debris = []) {
+  update(aircraft, dt, snow, debris = [], firm = 1) {
     this.cover = snow.cover;
+    this.firm = firm;
+    this.dt = Math.max(dt, 1e-3);
+    this.clock++;
     this.fallen.value += snow.falling * dt * FILL_RATE;
     if (!(snow.cover > 0.01)) {
-      // No snow: nothing to leave tracks in (and none left from before).
+      // No snow: nothing to leave marks in (and none left from before).
       if (this.used) this.clear();
       return;
     }
@@ -289,12 +534,21 @@ export class SnowTracks {
           continue;
         }
         _p.copy(c.pos).applyQuaternion(_q).add(aircraft.position);
-        const half = (c.trackWidth ?? WIDTH[c.type] ?? 0.04) / 2;
+        let half = (c.trackWidth ?? WIDTH[c.type] ?? 0.04) / 2;
         const press = c.load / weight;
+        const s = this.state.get(c);
         // Touching down hard: a dent first.
-        if (!this.state.has(c) && press > DENT_LOAD) this.dent(_p.x, _p.z, half * 2.2, 1);
+        if (!s && press > DENT_LOAD) this.dent(_p.x, _p.z, half * 2.2, 1);
+        // Sliding sideways a wheel scrapes its whole print's length.
+        if (s && c.type === 'wheel') {
+          const dx = _p.x - s.x;
+          const dz = _p.z - s.z;
+          const d = Math.hypot(dx, dz);
+          _f.set(1, 0, 0).applyQuaternion(_q).setY(0).normalize();
+          if (d > this.texel * 0.6) half += Math.max(0, FOOT - half) * Math.min(1, Math.abs(dx * _f.z - dz * _f.x) / d);
+        }
         // Deeper the harder it's pressed (its share of the weight, or more).
-        this.press(c, _p.x, _p.z, half, Math.min(1, Math.max(0.3, 0.3 + press * 0.9)));
+        this.press(c, _p.x, _p.z, half, Math.min(1, Math.max(0.35, 0.35 + press * 0.9)));
         this.pressed.push(_p.x, _p.z, half);
       }
       // The rest of the airframe: any point down in the snow.
@@ -310,7 +564,8 @@ export class SnowTracks {
           this.lift(s);
           continue;
         }
-        this.press(s, _p.x, _p.z, MODEL_HALF, 0.35 + 0.65 * Math.min(1, under / deep));
+        const into = Math.min(1, under / deep);
+        this.press(s, _p.x, _p.z, MODEL_HALF, 0.35 + 0.65 * Math.sqrt(into), 0.3 + 0.6 * into, true);
       }
     }
     // Wreckage: a groove where each piece slides or rolls, a dent where it lands hard.
@@ -322,12 +577,7 @@ export class SnowTracks {
       if (it.touch) this.press(it, it.touch.x, it.touch.z, it.markHalf, 0.7);
       else this.lift(it);
     }
-    if (this.added) {
-      this.added = false;
-      this.pos.needsUpdate = true;
-      this.track.needsUpdate = true;
-      this.mesh.visible = true;
-    }
+    this.#send();
   }
 
   /** Within a contact's own track this frame (no second groove over it). */
@@ -339,29 +589,104 @@ export class SnowTracks {
     }
     return false;
   }
+}
 
-  /** One quad: corners a-left, a-right, b-left, b-right; `along` at a and b (dents). */
-  #piece(alx, alz, arx, arz, blx, blz, brx, brz, depth, alongA, alongB) {
-    const i = this.next;
-    this.next = (this.next + 1) % MAX;
-    this.used = Math.min(MAX, this.used + 1);
-    this.added = true;
-    const P = this.pos.array;
-    const T = this.track.array;
-    const put = (k, x, z, across, along) => {
-      const o = (i * 4 + k) * 3;
-      P[o] = x;
-      P[o + 1] = heightAt(x, z) + LIFT;
-      P[o + 2] = z;
-      const t = (i * 4 + k) * 4;
-      T[t] = across;
-      T[t + 1] = along;
-      T[t + 2] = depth;
-      T[t + 3] = this.fallen.value;
-    };
-    put(0, alx, alz, 1, alongA);
-    put(1, arx, arz, -1, alongA);
-    put(2, blx, blz, 1, alongB);
-    put(3, brx, brz, -1, alongB);
-  }
+/**
+ * The marks' surface, on the material of the snow round them: how it leans
+ * and is shaded where it's pressed in or pushed up (nothing elsewhere).
+ */
+function markSurface(material, tracks) {
+  const prev = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${key}|snowMarks`;
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    Object.assign(shader.uniforms, {
+      uMarks: { value: tracks.map },
+      uMarksFar: { value: tracks.farMap },
+      uFallen: tracks.fallen,
+      uTexel: { value: tracks.texel },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aMarkUv;\nattribute vec2 aTile;\nvarying vec2 vMarkUv;\nflat out vec2 vTile;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMarkUv = aMarkUv;\nvTile = aTile;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', /* glsl */ `
+        uniform sampler2DArray uMarks;
+        uniform sampler2DArray uMarksFar;
+        uniform float uFallen;
+        uniform float uTexel;
+        varying vec2 vMarkUv;
+        flat in vec2 vTile;
+        const float SINK = 0.034; // m: the deepest mark
+        const float PILE = 0.018; // m: the highest bank
+        // Pressed in and pushed up (0-1), less what's since fallen in them;
+        // from the small copy far off.
+        vec2 markAt(vec2 at, float far) {
+          vec2 m = far < 1.0 ? textureLod(uMarks, vec3(at, vTile.x), 0.0).rg : vec2(0.0);
+          if (far > 0.0) m = mix(m, textureLod(uMarksFar, vec3(at, vTile.x), 0.0).rg, far);
+          return max(vec2(0.0), m - max(0.0, uFallen - vTile.y) / ${FILL.toFixed(2)});
+        }
+        float markHeight(vec2 m, float rough) {
+          return PILE * rough * m.y * (1.0 - smoothstep(0.0, 0.3, m.x)) - SINK * m.x;
+        }
+        void main() {`)
+      .replace('#include <map_fragment>', /* glsl */ `
+        vec2 mkAt = vMarkUv;
+        float mkPerM = 1.0 / (${TILE.toFixed(1)} * uTexel); // of the tile, a metre
+        float mkPx = max(length(dFdx(vSnowWorld.xz)), length(dFdy(vSnowWorld.xz))) / uTexel; // texels a pixel
+        float mkFar = smoothstep(2.0, 6.0, mkPx);
+        vec2 mk = markAt(mkAt, mkFar);
+        // Down in a groove is further along the line of sight.
+        vec3 mkEye = normalize(cameraPosition - vSnowWorld);
+        mkAt -= mkEye.xz / max(mkEye.y, 0.6) * 0.5 * SINK * mk.x * (1.0 - mkFar) * mkPerM;
+        float mkStep = clamp(mkPx * 0.5, 1.0, 3.0) / ${TILE.toFixed(1)};
+        vec2 mkL = markAt(mkAt - vec2(mkStep, 0.0), mkFar), mkR = markAt(mkAt + vec2(mkStep, 0.0), mkFar);
+        vec2 mkU = markAt(mkAt - vec2(0.0, mkStep), mkFar), mkD = markAt(mkAt + vec2(0.0, mkStep), mkFar);
+        mk = 0.25 * (mkL + mkR + mkU + mkD);
+        if (max(mk.x, mk.y) < 0.012) discard;
+        // Pushed-up snow is all lumps.
+        float mkRough = 0.35 + 1.3 * snNoise(vSnowWorld.xz / 0.055 + 3.0);`)
+      .replace('#include <lights_lambert_fragment>', /* glsl */ `
+        float mkSun = 1.0;
+        {
+          float near = 1.0 - mkFar;
+          vec2 g = vec2(markHeight(mkR, mkRough) - markHeight(mkL, mkRough), markHeight(mkD, mkRough) - markHeight(mkU, mkRough)) * mkPerM / (2.0 * mkStep);
+          float loose = mk.y * (1.0 - smoothstep(0.0, 0.3, mk.x));
+          g += near * (0.9 * loose * snSlope(vSnowWorld.xz / 0.03) + 0.12 * mk.x * snSlope(vSnowWorld.xz / 0.017));
+          g /= 1.0 + 0.55 * length(g); // (crumbled, not cliffs)
+          // (Pressed smooth in the bottom.)
+          normal = normalize(mix(normal, nonPerturbedNormal, 0.5 * mk.x));
+          vec3 mkLean = mat3(viewMatrix) * vec3(-g.x, 0.0, -g.y);
+          normal = normalize(normal + mkLean - normal * dot(mkLean, normal));
+          // Less sky reaches the bottom of a narrow groove than of a wide
+          // trough; pressed snow is denser, a little bluer.
+          float round = markAt(mkAt, 1.0).x;
+          float shut = clamp(1.15 * mk.x - 0.55 * round, 0.0, 1.0);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.81, 0.93), smoothstep(0.0, 0.6, mk.x)) * (1.0 - 0.3 * shut);
+          // Thin snow is pressed right down to the grass.
+          if (uSnowLine > 9e4) {
+            float thin = (1.0 - smoothstep(0.45, 0.9, uSnow)) * smoothstep(0.45, 0.9, mk.x + 0.4 * (snNoise(vSnowWorld.xz / 0.04) - 0.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.13, 0.06), 0.7 * thin);
+          }
+          diffuseColor.a = snowMask * smoothstep(0.012, 0.09, max(mk.x, mk.y));
+          #if NUM_DIR_LIGHTS > 0
+          // The near side of a groove shades the bottom from a low sun.
+          if (near > 0.0) {
+            vec3 ray = inverseTransformDirection(directionalLights[0].direction, viewMatrix);
+            float flatly = max(length(ray.xz), 1e-3);
+            float here = markHeight(mk, mkRough), shade = 0.0;
+            for (int i = 1; i <= 5; i++) {
+              float go = float(i) * ${(PAD / 5.5).toFixed(3)} * uTexel;
+              float over = markHeight(markAt(mkAt + ray.xz / flatly * go * mkPerM, 0.0), mkRough) - here - go * ray.y / flatly;
+              shade = max(shade, smoothstep(0.0, 0.013, over) * (1.1 - 0.17 * float(i))); // (fading out: no hard end to it)
+            }
+            mkSun -= 0.7 * shade * near;
+          }
+          #endif
+        }
+        #include <lights_lambert_fragment>`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= mkSun;');
+  };
+  return material;
 }

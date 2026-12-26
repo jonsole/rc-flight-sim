@@ -1,37 +1,95 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, PointsMaterial, Vector3 } from 'three';
+// The smoke trail: puffs left along the plane's path, which billow out,
+// wander on the eddies the plane stirred up and thin away as they spread
+// (the same smoke in more air), rather than just fading.
+import {
+  DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
+} from 'three';
 
-const LIFE = 6;
-const MAX = 1800;
+const LIFE = 14; // s
+const MAX = 2400;
+const SPACING = 0.08; // m between new puffs
+const EDDY = 3.5; // s: how long the stirred air takes to settle
+
+/** How wide a puff is (m) at an age (s). */
+export const puffSize = (age) => 0.3 + 0.52 * age ** 0.85;
+/**
+ * The share of puffs still needed at an age: as they widen they overlap,
+ * and fewer, each standing for more of the smoke, look the same.
+ */
+export const puffShare = (age) => Math.min(1, 0.52 / puffSize(age));
+
+const GLSL = /* glsl */ `
+  attribute vec3 puffAt;
+  attribute vec3 puff; // age (s), rank (0-1: which go first), seed
+  varying vec2 puffUv;
+  varying vec3 puffLook; // opacity, seed, age (0-1)
+`;
 
 // One draw call. Emit by distance through the air, interpolating between
 // frames so a fast roll still leaves a continuous trail at low frame rates.
 export class SmokeTrail {
   constructor() {
-    this.position = new BufferAttribute(new Float32Array(MAX * 3), 3).setUsage(DynamicDrawUsage);
-    this.age = new BufferAttribute(new Float32Array(MAX), 1).setUsage(DynamicDrawUsage);
-    this.drift = new Float32Array(MAX * 3);
+    const quad = new PlaneGeometry(1, 1);
+    const geo = new InstancedBufferGeometry();
+    geo.index = quad.index;
+    geo.setAttribute('position', quad.attributes.position);
+    this.position = new InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(DynamicDrawUsage);
+    this.puff = new InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(DynamicDrawUsage);
+    geo.setAttribute('puffAt', this.position);
+    geo.setAttribute('puff', this.puff);
+    this.drift = new Float32Array(MAX * 3); // with the wind
+    this.eddy = new Float32Array(MAX * 3); // stirred about, dying down
     this.last = new Vector3();
     this.source = new Vector3();
     this.wind = new Vector3();
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', this.position);
-    geo.setAttribute('puffAge', this.age);
-    const material = new PointsMaterial({ transparent: true, depthWrite: false });
+    this.made = 0;
+    this.seed = 7919;
+    const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
     material.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'attribute float puffAge; varying float life;\n' + shader.vertexShader.replace(
-        '#include <logdepthbuf_vertex>', `
-          life = puffAge / ${LIFE.toFixed(1)};
-          gl_PointSize *= projectionMatrix[1][1] * (0.32 + 1.35 * sqrt(life));
-          #include <logdepthbuf_vertex>`);
-      shader.fragmentShader = 'varying float life;\n' + shader.fragmentShader.replace(
-        '#include <map_particle_fragment>', `
-          vec2 p = gl_PointCoord * 2.0 - 1.0;
-          float falloff = max(0.0, 1.0 - dot(p, p));
-          diffuseColor.a *= 0.68 * falloff * falloff * (1.0 - life) / (1.0 + 14.0 * life);
-          if (diffuseColor.a < 0.002) discard;
-          #include <map_particle_fragment>`);
+      shader.vertexShader = GLSL + shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
+        float size = 0.3 + 0.52 * pow(puff.x, 0.85);
+        float share = min(1.0, 0.52 / size);
+        vec4 mvPosition = viewMatrix * vec4(puffAt, 1.0);
+        float away = -mvPosition.z;
+        puffUv = position.xy * 2.0;
+        // (Each turned its own way.)
+        float turn = puff.z * 6.2832;
+        mvPosition.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
+        gl_Position = projectionMatrix * mvPosition;
+        float life = puff.x / ${LIFE.toFixed(1)};
+        // The same smoke spread wider, by fewer puffs; those on their way
+        // out go gently, and one right in front of the eye doesn't fill it.
+        float some = 1.2 * pow(0.3 / size, 1.25) / share;
+        some *= clamp((share - puff.y) / (0.25 * share), 0.0, 1.0);
+        some *= (1.0 - life * life) * smoothstep(0.2, 0.8 + 0.6 * size, away);
+        puffLook = vec3(some, puff.z, life);`);
+      shader.fragmentShader = /* glsl */ `
+        varying vec2 puffUv;
+        varying vec3 puffLook;
+        float pfHash(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+        float pfNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(pfHash(i), pfHash(i + vec2(1.0, 0.0)), f.x), mix(pfHash(i + vec2(0.0, 1.0)), pfHash(i + 1.0), f.x), f.y);
+        }
+      ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+        float r2 = dot(puffUv, puffUv);
+        if (r2 >= 1.0 || puffLook.x < 0.002) discard;
+        float soft = (1.0 - r2) * (1.0 - r2);
+        // Wisps, more broken up the older it is.
+        vec2 at = puffUv * 1.7 + puffLook.y * 61.0;
+        float wisp = 0.65 * pfNoise(at) + 0.35 * pfNoise(at * 2.3 + 9.0);
+        soft *= mix(1.0, smoothstep(0.18, 0.75, wisp) * 1.6, min(1.0, 0.25 + 2.5 * puffLook.z));
+        diffuseColor.a *= 1.0 - exp(-1.5 * puffLook.x * soft);
+        diffuseColor.rgb *= 0.86 + 0.2 * wisp;
+        if (diffuseColor.a < 0.002) discard;`);
     };
-    this.mesh = new Points(geo, material);
+    material.customProgramCacheKey = () => 'smokePuffs';
+    this.mesh = new Mesh(geo, material);
     this.mesh.frustumCulled = false;
     this.clear();
   }
@@ -40,23 +98,35 @@ export class SmokeTrail {
     this.count = 0;
     this.emitting = false;
     this.mesh.visible = false;
-    this.mesh.geometry.setDrawRange(0, 0);
+    this.mesh.geometry.instanceCount = 0;
+  }
+
+  #rnd() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647 - 0.5;
   }
 
   update(dt, aircraft, wind, enabled) {
     if (dt <= 0) return;
     const emit = enabled && !aircraft.crashed && !aircraft.held && aircraft.airspeed > 2;
     if (!emit && !this.count) return;
-    const pos = this.position.array, age = this.age.array, drift = this.drift;
+    const { drift, eddy } = this;
+    const pos = this.position.array;
+    const puff = this.puff.array;
+    const calm = Math.exp(-dt / EDDY);
     let n = 0;
     for (let i = 0; i < this.count; i++) {
-      const t = age[i] + dt;
-      if (t >= LIFE) continue;
-      age[n] = t;
+      const t = puff[3 * i] + dt;
+      if (t >= LIFE || puffShare(t) <= puff[3 * i + 1]) continue;
+      puff[3 * n] = t;
+      puff[3 * n + 1] = puff[3 * i + 1];
+      puff[3 * n + 2] = puff[3 * i + 2];
       for (let j = 0; j < 3; j++) {
-        const velocity = drift[3 * i + j];
-        drift[3 * n + j] = velocity;
-        pos[3 * n + j] = pos[3 * i + j] + velocity * dt;
+        const w = drift[3 * i + j];
+        const e = eddy[3 * i + j] * calm;
+        drift[3 * n + j] = w;
+        eddy[3 * n + j] = e;
+        pos[3 * n + j] = pos[3 * i + j] + (w + e) * dt;
       }
       n++;
     }
@@ -66,30 +136,34 @@ export class SmokeTrail {
       const w = wind.at(tip, aircraft.time, this.wind);
       if (!this.emitting) this.last.copy(tip);
       this.last.addScaledVector(w, dt);
-      const steps = Math.min(32, Math.floor(this.last.distanceTo(tip) / 0.08));
+      const steps = Math.min(32, Math.floor(this.last.distanceTo(tip) / SPACING));
       const skip = Math.max(0, n + steps - MAX);
       if (skip) {
-        pos.copyWithin(0, skip * 3);
-        drift.copyWithin(0, skip * 3);
-        age.copyWithin(0, skip);
+        for (const a of [pos, puff, drift, eddy]) a.copyWithin(0, skip * 3);
         n -= skip;
       }
-      for (let j = 1; j <= steps; j++) {
+      for (let j = 1; j <= steps; j++, n++) {
         const k = j / steps;
-        const a = 0.09 * Math.sin((aircraft.time - dt * (1 - k)) * 12);
+        // Neighbours are carried round by the same eddies, of a few sizes.
+        const s = this.made++ * SPACING;
+        const swirl = (a, b, c) => 0.17 * Math.sin(s * 0.55 + a) + 0.13 * Math.sin(s * 1.27 + b) + 0.08 * Math.sin(s * 3.1 + c);
         this.position.setXYZ(n, this.last.x + k * (tip.x - this.last.x),
           this.last.y + k * (tip.y - this.last.y), this.last.z + k * (tip.z - this.last.z));
-        drift[3 * n] = w.x + a;
-        drift[3 * n + 1] = w.y + 0.22 + a;
-        drift[3 * n + 2] = w.z - a;
-        age[n++] = dt * (1 - k);
+        drift[3 * n] = w.x;
+        drift[3 * n + 1] = w.y + 0.08;
+        drift[3 * n + 2] = w.z;
+        eddy[3 * n] = swirl(0, 1.3, 4.1) + 0.3 * this.#rnd();
+        eddy[3 * n + 1] = 0.12 + swirl(2.1, 5.2, 0.7) + 0.3 * this.#rnd();
+        eddy[3 * n + 2] = swirl(4.4, 2.9, 2.2) + 0.3 * this.#rnd();
+        // (Golden ratio steps: whatever share is left is evenly spread.)
+        this.puff.setXYZ(n, dt * (1 - k), (this.made * 0.6180339887) % 1, this.#rnd() + 0.5);
       }
       if (steps) this.last.copy(tip);
     }
     this.emitting = emit;
     this.count = n;
     this.mesh.visible = n > 0;
-    this.mesh.geometry.setDrawRange(0, n);
-    this.position.needsUpdate = this.age.needsUpdate = true;
+    this.mesh.geometry.instanceCount = n;
+    this.position.needsUpdate = this.puff.needsUpdate = true;
   }
 }

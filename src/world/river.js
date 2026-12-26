@@ -15,6 +15,7 @@ import { addGroundDetail } from './ground.js';
 import { addCloudShadows } from './clouds.js';
 import { addSnowCover } from './snow.js';
 import { waterUniforms } from './water.js';
+import { LAYER } from './layers.js';
 
 /** Stations every `step` m (smoothly between the baked ones), with the way it flows. */
 function stations(step, keep) {
@@ -197,7 +198,7 @@ export function makeLakes() {
   g.setAttribute('rim', new Float32BufferAttribute(rim, 1));
   g.setIndex(index);
   const mesh = new Mesh(g, waterMaterial(true));
-  mesh.renderOrder = 1;
+  mesh.renderOrder = LAYER.water;
   mesh.receiveShadow = true;
   mesh.userData.kind = 'water';
   return mesh;
@@ -227,7 +228,7 @@ function water() {
   g.setAttribute('riverFlow', new Float32BufferAttribute(flow, 2));
   g.setIndex(index);
   const mesh = new Mesh(g, waterMaterial(false));
-  mesh.renderOrder = 1; // after the ground, the roads and its bed
+  mesh.renderOrder = LAYER.water;
   mesh.receiveShadow = true;
   mesh.userData.kind = 'water';
   return mesh;

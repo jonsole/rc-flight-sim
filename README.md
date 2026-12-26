@@ -223,7 +223,8 @@ affects powered climbs and takeoffs. SAFE handles pitch automatically
 and ignores both settings.
 
 Press **B** in flight to start or stop a white smoke trail. The smoke drifts
-with the wind and disperses over six seconds. It is visible locally only.
+with the wind, billows out and thins away over about 14 seconds. It is visible
+locally only.
 You can also toggle it under **Flying → Aerobatics** or assign a button in
 **Transmitter**.
 

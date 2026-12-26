@@ -22,6 +22,7 @@ import { throughHoop, crossPlane, crossSegment2D, toBody, segmentTouches, ballTo
 import { arenaToWorld, blocked } from './arena.js';
 import { Ribbon, RibbonMesh } from './ribbon.js';
 import { blobMaterial, blobGeometry, placeBlob } from './shadow.js';
+import { LAYER } from '../world/layers.js';
 
 const _a = new Vector3();
 const _b = new Vector3();
@@ -322,7 +323,7 @@ export class Balloons {
     line.frustumCulled = false;
     const blob = new Mesh(this.blobGeo, blobMaterial());
     blob.userData.mover = true;
-    blob.renderOrder = 3;
+    blob.renderOrder = LAYER.shadow;
     blob.visible = false;
     this.group.add(mesh, line, blob);
     const b = new Balloon(peg, top.y - peg.y, this.radius);
@@ -757,7 +758,7 @@ export class Pylons {
     stripe.position.y = Math.max(this.lineA.y, this.lineB.y) + 0.06;
     stripe.rotation.x = -Math.PI / 2;
     stripe.rotation.z = -Math.atan2(-(this.lineB.z - this.lineA.z), this.lineB.x - this.lineA.x);
-    stripe.renderOrder = 2;
+    stripe.renderOrder = LAYER.paint;
     stripe.userData.noShadow = true;
     this.group.add(stripe);
     for (const p of [this.lineA, this.lineB]) {
@@ -1237,7 +1238,7 @@ export class SpotLanding {
       const m = new Mesh(geo, new MeshBasicMaterial({ color, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       m.rotation.x = -Math.PI / 2;
       m.position.copy(this.spot).setY(this.spot.y + 0.04);
-      m.renderOrder = 2;
+      m.renderOrder = LAYER.paint;
       m.userData.noShadow = true;
       this.group.add(m);
       return m;
