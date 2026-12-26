@@ -477,6 +477,14 @@ of the pilot), ready for `src/sim/location.js`. The conversion is the same
 Helmert WGS84 → OSGB36 shift the baker used for OpenStreetMap, good to about 2 m.
 Phone GPS adds 2–5 m on top, so averaging and open ground matter.
 
+### Real surfaces
+
+Close up, brick, roof tiles, metal sheets, plaster, boards, tarmac, gravel and
+bark are small scans from [Poly Haven](https://polyhaven.com) (CC0), baked by
+`python3 tools/bake_scans.py <folder>` into `src/world/scans/` (about 0.6 MB)
+and drawn by `src/world/scans.js`. They only vary a surface's own colour, so its
+tint still comes from the scenery code, and from far off it looks plain.
+
 ## Flying with your transmitter
 
 Most transmitters can act as a USB game controller:

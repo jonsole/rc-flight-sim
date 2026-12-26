@@ -177,7 +177,7 @@ export function buildingTrim(b, house, shed, floors, put) {
     const along = g.halfL * (variant % 2 ? -.58 : .58);
     const x = g.cx + g.ax*along, z = g.cz + g.az*along;
     const depth = .45 * (b.ridge - b.eave) / Math.max(.5,g.halfW);
-    put(x, b.ridge + (.97-depth)/2, z, g.ax, g.az, .85, .97+depth, .68, 0x945240);
+    put(x, b.ridge + (.97-depth)/2, z, g.ax, g.az, .85, .97+depth, .68, 0x8f6353);
     put(x, b.ridge+1, z, g.ax, g.az, 1, .15, .83, fascia);
     for (const s of [-.21,.21]) put(x+g.ax*s, b.ridge+1.25, z+g.az*s, g.ax, g.az, .24, .38, .24, 0xb46444);
   } else if (!g && b.pts.length === 4) {

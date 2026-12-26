@@ -12,6 +12,7 @@ import { TERRAIN_SEGMENTS, gridCoordinate, gridIndex, heightAt } from '../sim/te
 import { addCloudShadows } from './clouds.js';
 import { addSnowCover, FIELD_SNOW } from './snow.js';
 import { addLandingShadows } from './landing.js';
+import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
 import { Solids } from './solids.js';
 
 const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5, paving: 6, guideway: 7, drain: 8, line: 9, court: 10 };
@@ -140,16 +141,32 @@ const SURFACE = /* glsl */ `
     float n1 = rdNoise(p / 0.45), n2 = rdNoise(p / 2.7 + 7.0), n3 = rdNoise(p / 13.0 + 3.0);
     float grit = rdHash(floor(p * 90.0)) * close + 0.5 * (1.0 - close);
     float stones = rdNoise(p / 0.035) * close + 0.5 * (1.0 - close);
+    // Scanned tarmac and gravel, their real size. (The gravel twice over, so
+    // that where the picture repeats doesn't show on a long track.)
+    vec2 gx = dFdx(p), gy = dFdy(p), tarSlope = vec2(0.0), chipSlope = vec2(0.0), turnedSlope;
+    vec3 tar = vec3(1.0), chips = vec3(1.0);
+    if ((kind > 2.5 && kind < 4.5) || (kind > 5.5 && kind < 6.5) || kind > 9.5) {
+      tar = scanAt(p / 2.1, SCAN_ASPHALT, gx / 2.1, gy / 2.1, tarSlope).rgb;
+    }
+    if (kind < 7.5 && !(kind > 5.5 && kind < 6.5)) {
+      const mat2 turn = mat2(0.545, 0.839, -0.839, 0.545);
+      chips = scanAt(p / 1.7, SCAN_GRAVEL, gx / 1.7, gy / 1.7, chipSlope).rgb;
+      vec3 turned = scanAt(turn * p / 2.3, SCAN_GRAVEL, turn * gx / 2.3, turn * gy / 2.3, turnedSlope).rgb;
+      float which = smoothstep(0.4, 0.6, n2);
+      chips = mix(chips, turned, which);
+      chipSlope = mix(chipSlope, turnedSlope * turn, which);
+    }
+    float loose = kind > 2.5 && !(kind > 4.5 && kind < 5.5) && !(kind > 6.5 && kind < 7.5) ? 0.0 : 1.0; // gravel here, not tarmac
     // Ragged edges, sharp close up and a pixel wide far off.
     float rag = 0.16 * (n1 - 0.5) + 0.12 * (n2 - 0.5);
     float soft = max(0.04, px);
     vec3 col;
     float alpha;
-    vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.72 + 0.3 * stones + 0.18 * n2 + 0.12 * grit);
-    vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones);
+    vec3 gravel = vec3(0.345, 0.32, 0.275) * (0.84 + 0.18 * n2) * chips;
+    vec3 earth = vec3(0.235, 0.18, 0.115) * (0.75 + 0.35 * n1 + 0.2 * stones) * mix(vec3(1.0), chips, 0.35);
     if (kind > 9.5) {
       // A hard court: worn, painted tarmac.
-      col = mix(vec3(0.062, 0.1, 0.07), vec3(0.075, 0.115, 0.082), n2) * (0.85 + 0.2 * grit + 0.12 * n3);
+      col = mix(vec3(0.062, 0.1, 0.07), vec3(0.075, 0.115, 0.082), n2) * (0.95 + 0.12 * n3) * tar;
       alpha = 1.0 - smoothstep(hw - px, hw + px, a);
     } else if (kind > 8.5) {
       // Lines marked on a pitch: white, a bit worn.
@@ -176,12 +193,12 @@ const SURFACE = /* glsl */ `
       alpha = 1.0 - smoothstep(hw - 0.1 - soft, hw + 0.15 + soft, a + 1.4 * rag);
     } else if (kind > 5.5) {
       // A tarmac footway with a concrete edging.
-      col = vec3(0.2, 0.196, 0.188) * (0.8 + 0.18 * n3 + 0.2 * (grit - 0.5) + 0.14 * n1);
+      col = vec3(0.2, 0.196, 0.188) * (0.8 + 0.18 * n3 + 0.14 * n1) * tar;
       col = mix(col, vec3(0.33, 0.32, 0.29), (1.0 - smoothstep(0.04, 0.04 + px, abs(a - hw + 0.05))) * min(1.0, 0.08 / px) * 0.8);
       alpha = 1.0 - smoothstep(hw - 0.5 * px, hw + 0.03 + px, a + 0.35 * rag);
     } else if (kind > 4.5) {
       // Railway: ballast, sleepers and two rails.
-      col = vec3(0.23, 0.205, 0.185) * (0.6 + 0.55 * stones + 0.25 * n2);
+      col = vec3(0.23, 0.205, 0.185) * (0.87 + 0.25 * n2) * chips;
       float sl = 1.0 - smoothstep(0.12 - py, 0.12 + py, abs(fract(s / 0.6) - 0.5) * 0.6);
       sl = mix(0.4, sl, 1.0 - smoothstep(0.03, 0.16, py));
       col = mix(col, vec3(0.36, 0.35, 0.33) * (0.85 + 0.2 * n1), sl * (1.0 - smoothstep(1.28, 1.28 + soft, a)));
@@ -196,7 +213,7 @@ const SURFACE = /* glsl */ `
       float lane = paint > 0.1 ? abs(a - hw * 0.5) : a; // (one lane: both ways down the middle)
       float wheel = 1.0 - smoothstep(0.18, 0.55, abs(lane - 0.78));
       col = main ? vec3(0.098, 0.098, 0.1) : vec3(0.225, 0.215, 0.195);
-      col *= 0.82 + 0.16 * n3 + 0.12 * n2 + 0.2 * (grit - 0.5) + 0.1 * n1;
+      col *= (0.82 + 0.16 * n3 + 0.12 * n2 + 0.1 * n1) * mix(vec3(1.0), tar, 1.5);
       col *= 1.0 - (main ? 0.13 : 0.08) * wheel;
       // Repairs: long darker strips, here and there.
       float patchy = step(0.8, rdHash(vec2(floor(s / 9.0), step(0.0, u)))) * step(0.3, fract(s / 9.0)) * step(a, hw - 0.4);
@@ -217,6 +234,7 @@ const SURFACE = /* glsl */ `
       // A gravel shoulder, thinning out into the grass.
       float edge = smoothstep(hw - soft, hw + soft, a + 0.35 * rag);
       col = mix(col, mix(gravel, earth, 0.45), edge);
+      loose = edge;
       alpha = 1.0 - edge * smoothstep(0.05, 0.55, a - hw + 1.6 * rag + 0.1);
     } else if (kind > 1.5) {
       // A gravel track: two bare wheel tracks, grass between them.
@@ -234,6 +252,7 @@ const SURFACE = /* glsl */ `
       alpha = (1.0 - smoothstep(hw - 0.3 - soft, hw + 0.1 + soft, a + 1.5 * rag)) * (0.6 + 0.4 * n2);
     }
     diffuseColor.rgb = col;
+    rdTilt = clamp(mix(tarSlope * 0.0025, chipSlope * (kind > 0.5 && kind < 1.5 ? 0.004 : 0.011), loose), -0.8, 0.8);
     diffuseColor.a = alpha;
   }`;
 
@@ -319,6 +338,7 @@ const RUTS = /* glsl */ `
 function roadMaterial() {
   const mat = new MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.scans = scanUniform();
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vRoadAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = road; vRoadAt = position.xz;');
@@ -334,7 +354,13 @@ function roadMaterial() {
           vec2 i = floor(p), f = p - i;
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(rdHash(i), rdHash(i + vec2(1.0, 0.0)), f.x), mix(rdHash(i + vec2(0.0, 1.0)), rdHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }`)
+        }
+        #define SCAN_ASPHALT ${SCAN.asphalt}.0
+        #define SCAN_GRAVEL ${SCAN.gravel}.0
+        ${SCAN_GLSL}
+        vec2 rdTilt = vec2(0.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = scanTilt(normal, viewMatrix[0].xyz, viewMatrix[2].xyz, rdTilt, 1.0);`)
       .replace('#include <map_fragment>', SURFACE);
   };
   mat.customProgramCacheKey = () => 'roads';

@@ -336,7 +336,12 @@ export function addSnowCover(material, opts = {}) {
           #endif
           #else
           // (Either face of a double-sided surface.)
-          float facing = abs(dot(normal, upV));
+          // (SNOW_NORMAL: the surface's own slope, without its tiles' edges
+          // or its bark's ridges: facades.js, bark.js.)
+          #ifndef SNOW_NORMAL
+          #define SNOW_NORMAL normal
+          #endif
+          float facing = abs(dot(SNOW_NORMAL, upV));
           float onTop = smoothstep(${flat}, ${flat} + 0.25, facing);
           // (Not by the ground's colour: its texture's pixels showed.)
           float n = snPatch(sp);
@@ -350,6 +355,7 @@ export function addSnowCover(material, opts = {}) {
           if (lakeQ(sp) < 1.15) s *= smoothstep(-0.01, 0.03, vSnowWorld.y - LAKE_LEVEL);
           #endif
           vec3 snowCol = snowColour(sp, n);
+          normal = normalize(mix(normal, SNOW_NORMAL, 0.6 * s * smoothstep(0.0, 0.08, snowHere)));
           #endif
           // A mountain snow line can be active while the valley is dry.
           // The upward-facing bonus alone must never whiten a summer tree.

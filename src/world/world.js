@@ -7,6 +7,7 @@ import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
+import { setScanDetail } from './scans.js';
 import {
   Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
@@ -400,6 +401,7 @@ export class World {
   constructor(obstacles, opts = {}) {
     this.obstacles = obstacles;
     this.quality = opts.quality ?? QUALITY.high;
+    setScanDetail(this.quality.scanPx);
     // The ground, trees, buildings and fences drawn from the site data, which
     // Google's photorealistic tiles replace when they're on.
     this.builtScenery = [];
