@@ -3,7 +3,8 @@ import { hazeStrength } from '../src/world/volfog.js';
 import { makeImpostor } from '../src/world/impostor.js';
 import { addCloudShadows } from '../src/world/clouds.js';
 import { leafLighting, addLeafShading } from '../src/world/trees.js';
-import { DirectionalLight, MeshLambertMaterial, PerspectiveCamera, RepeatWrapping, ShaderLib } from 'three';
+import { DirectionalLight, MeshLambertMaterial, PerspectiveCamera, RepeatWrapping, ShaderLib, Vector3 } from 'three';
+import { heightAt } from '../src/sim/terrain.js';
 import { Shadows, useShadowLayers } from '../src/world/shadows.js';
 import { turfMap } from '../src/world/relief.js';
 import { addSnowCover } from '../src/world/snow.js';
@@ -84,5 +85,29 @@ it('gates snow on leaves and terrain by local cover below the alpine snow line',
     const mask = shader.fragmentShader.indexOf('s *= smoothstep(0.0, 0.08, snowHere)');
     expect(mask).toBeGreaterThan(shader.fragmentShader.indexOf('float snowHere'));
     expect(mask).toBeLessThan(shader.fragmentShader.indexOf('diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s)'));
+  }
+});
+
+it('fits the scenery shadow map to the ground as the sun sees it', () => {
+  const light = new DirectionalLight();
+  const shadows = new Shadows(light, { mapSize: 1024 });
+  const at = (deg) => new Vector3(Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), 0);
+  shadows.setDirection(at(62));
+  const { camera, mapSize } = light.shadow;
+  expect([mapSize.x, mapSize.y]).toEqual([1024, 1024]);
+  const texel = () => [(camera.right - camera.left) / mapSize.x, (camera.top - camera.bottom) / mapSize.y];
+  const high = texel();
+  shadows.setDirection(at(12));
+  expect([mapSize.x, mapSize.y]).toEqual([2048, 512]); // as many pixels, half as wide
+  const low = texel();
+  expect(low[0]).toBeCloseTo(high[0] / 2);
+  expect(low[1]).toBeLessThan(high[1]);
+  // Everything on the field is still in it.
+  light.shadow.updateMatrices(light);
+  for (const [x, z] of [[600, 0], [-600, 0], [0, 600], [0, -700]]) {
+    for (const y of [0, 25]) {
+      const p = new Vector3(x, heightAt(x, z) + y, z).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      expect(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z))).toBeLessThan(1);
+    }
   }
 });

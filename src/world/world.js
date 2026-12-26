@@ -28,6 +28,7 @@ import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, a
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
 import { CrownLod, addLodFade, addCloseSwitch, closeUniforms } from './lod.js';
 import { LowCloud } from './mist.js';
+import { bareShade, thinnedDepthMaterial } from './shadows.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
@@ -1096,8 +1097,11 @@ export class World {
     if (leafy !== this.leafy) {
       this.leafy = leafy;
       // (Classic crowns only: leafy ones lose their shadow with their leaves.)
-      for (const m of this.trees?.crowns ?? []) if (!m.userData.leafCards) m.castShadow = leafy;
-      for (const o of this.siteObjects ?? []) if (o.userData.kind === 'bush' && !o.userData.leafCards) o.castShadow = leafy;
+      // (The leafy style's distant crowns let most of the light through instead.)
+      const solid = (m) => !m.userData.leafCards && !m.userData.shadowOnly;
+      for (const m of this.trees?.crowns ?? []) if (solid(m)) m.castShadow = leafy;
+      for (const o of this.siteObjects ?? []) if (o.userData.kind === 'bush' && solid(o)) o.castShadow = leafy;
+      bareShade.value = leafy ? 0 : 1;
       if (this.shadows) this.shadows.dirty = true;
     }
   }
@@ -1419,7 +1423,7 @@ export class World {
         onDraw: (t, mesh, slot) => (t.drawn.crown = [mesh, slot]),
       });
       // (Their boughs always show: evergreens' tiers hang on them.)
-      this.#addLod(lod, CONIFER_NAMES.map(() => new ConeGeometry(1, 1, 8)), 'tree', lodConifers, { woodAlways: true });
+      this.#addLod(lod, CONIFER_NAMES.map(() => new ConeGeometry(1, 1, 8)), 'tree', lodConifers, { woodAlways: true, evergreen: true });
       this.trees.crowns.push(...lod.meshes, ...lod.shadows);
     }
   }
@@ -1428,7 +1432,7 @@ export class World {
    * Add a level-of-detail crown set to the scene: its leafy meshes cast
    * leaf-card shadows and get bare branches (sharing their matrices).
    */
-  #addLod(lod, shadowShapes, kind, list, { woodAlways = false } = {}) {
+  #addLod(lod, shadowShapes, kind, list, { woodAlways = false, evergreen = false } = {}) {
     this.lods.push(lod);
     // The pictures: no shadows of their own (and none falling on them, which
     // would cut across the card); plain shapes cast them instead.
@@ -1440,6 +1444,8 @@ export class World {
       const sh = new InstancedMesh(shadowShapes[k], this.leafMat, 1);
       sh.instanceMatrix = m.instanceMatrix;
       sh.layers.set(1);
+      sh.userData.shadowOnly = true;
+      if (!evergreen) sh.customDepthMaterial = thinnedDepthMaterial();
       return sh;
     });
     for (const m of lod.leafy) {
