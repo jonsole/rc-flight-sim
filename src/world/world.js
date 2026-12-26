@@ -368,12 +368,17 @@ const BUSH_SEEDS = [101, 131];
 // Snow on trees and bushes (src/world/snow.js addSnowCover): the tops of
 // branches hold it; leaves and needles catch it in clumps, mostly on the
 // crown's upper side.
-// Branches are thin round tubes: snow along their whole upper side, so it
-// shows from the side too. Twigs (fine branches drawn plain further out)
+// Branches are thin round tubes: snow along their upper side, wide enough to
+// show from the side (none on steep ones, where they leave the trunk).
+// Twigs (fine branches drawn plain further out)
 // and the distant trees' pictures (one normal for a mass of twigs and
 // leaves) go only part white: dark wood shows between.
-const SNOW_WOOD = { flatness: 0.12, amount: 0.9 };
-const SNOW_TWIGS = { flatness: 0.12, amount: 0.9, strength: 0.6 };
+const SNOW_WOOD = { flatness: 0.34, amount: 0.9 };
+// A trunk holds none: least of all where its foot spreads into the roots,
+// steep as that is (it stood up out of the snow as a white collar).
+const SNOW_TRUNK = { flatness: 0.8, amount: 0.9 };
+// (Drawn with three flat sides, so a whole side of a limb goes white at once.)
+const SNOW_TWIGS = { flatness: 0.55, amount: 0.9, strength: 0.4 };
 const SNOW_LEAVES = { foliage: true, amount: 0.8 };
 const ALPINE_NEEDLES = { foliage: true, amount: .56, strength: .52 };
 // (Their pictures far off: the same, once the clumps have run together.)
@@ -1256,9 +1261,10 @@ export class World {
     const cardMat = this.fluffy ? addLodFade(makeFluffy(addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_LEAVES), { smooth: q.leafy.smooth, detail: q.leafy.detail, softDepth: q.leafy.softDepth }), false) : null;
     this.cardMat = cardMat;
     // Bark: its colour per tree (instance colour, by species).
-    const barkMat = addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD);
+    // (The classic trees' trunks carry their limbs too.)
+    const barkMat = addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), this.fluffy ? SNOW_TRUNK : SNOW_WOOD);
     this.barkMat = barkMat;
-    const broadTrunkMat = this.fluffy ? addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD), false) : barkMat;
+    const broadTrunkMat = this.fluffy ? addCloseSwitch(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_TRUNK), false) : barkMat;
     if (this.fluffy) closeUniforms.uCloseR.value = q.leafy.close ?? 0;
     // Conifers are open tiers of boughs: double-sided so their undersides show.
     const needleMat = addSnowCover(addLeafShading(addCloudShadows(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), LOCATION.data?.ski ? ALPINE_NEEDLES : SNOW_NEEDLES);
@@ -1367,7 +1373,7 @@ export class World {
           trunk: (kind, sp) => this.#wood('trunk', TRUNK_SEEDS[kind], sp),
           plainMat: this.#plainWoodMat(),
           closeMat: this.#closeWoodMat(),
-          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addBark(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_WOOD)), true),
+          trunkMat: this.closeTrunkMat ||= addCloseSwitch(addBark(addSnowCover(addCloudShadows(new MeshLambertMaterial({ vertexColors: true })), SNOW_TRUNK)), true),
           trunkMatrix: (t, out) => {
             treeMatrices(t, o, out, _crownM);
             return out;
