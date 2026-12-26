@@ -51,21 +51,37 @@ export function shadowFit(towards, points) {
   return { lo, hi, wider };
 }
 
-let bareDepth = null;
-/** For the shadow map: a solid crown's shape, two thirds of it when bare (the filter blends it to a lighter shade). */
-export const bareShade = { value: 0 };
-export function thinnedDepthMaterial() {
-  if (bareDepth) return bareDepth;
-  bareDepth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
-  bareDepth.onBeforeCompile = (shader) => {
-    shader.uniforms.bareShade = bareShade;
+/**
+ * For something that lets part of the light through (GLSL): a shadow map
+ * pixel is all or nothing, so keep it if its share of light stopped is more
+ * than this. An even pattern over 3 x 3 pixels, which the soft filter blends.
+ */
+export const DITHER = /* glsl */ `
+  float shadowDither() {
+    ivec2 i = ivec2(mod(floor(gl_FragCoord.xy), 3.0));
+    int n[9] = int[9](0, 7, 3, 6, 5, 2, 4, 1, 8);
+    return (float(n[i.y * 3 + i.x]) + 0.5) / 9.0;
+  }`;
+
+let crownDepth = null;
+/**
+ * For the shadow map: a distant crown's leaves, as a solid shape that thins
+ * out and goes as they fall (aBare). Its branches cast their own
+ * (src/world/impostor.js bareShadowMaterial).
+ */
+export function crownDepthMaterial() {
+  if (crownDepth) return crownDepth;
+  crownDepth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  crownDepth.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBare;\nflat out float vBare;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBare = aBare;\nif (aBare > 0.95) transformed = vec3(0.0);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float bareShade;')
-      .replace('#include <map_fragment>', // (Keeps two in three along each row and column, which the 3 x 3 filter evens out.)
-        'if (bareShade > 0.5 && fract((floor(gl_FragCoord.x) + floor(gl_FragCoord.y)) / 3.0 + 0.1) > 0.6) discard;');
+      .replace('#include <common>', `#include <common>\nflat in float vBare;\n${DITHER}`)
+      .replace('#include <map_fragment>', 'if (vBare > 0.02 && 1.0 - vBare < shadowDither()) discard;');
   };
-  bareDepth.customProgramCacheKey = () => 'thinnedDepth';
-  return bareDepth;
+  crownDepth.customProgramCacheKey = () => 'crownDepth';
+  return crownDepth;
 }
 
 export class Shadows {

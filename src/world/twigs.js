@@ -8,6 +8,7 @@
 // has none (0, 0). They only show while a tree could be bare (uTwigs).
 import { CanvasTexture, DoubleSide, MeshDepthMaterial, RGBADepthPacking, Vector3 } from 'three';
 import { rng } from '../sim/treeShapes.js';
+import { DITHER } from './shadows.js';
 
 /** The pictures: spreading (two of them), hanging (birch) and stout (ash, horse chestnut). */
 const FORMS = [
@@ -150,8 +151,10 @@ export function twigDepthMaterial() {
       .replace('#include <common>', `#include <common>\n${TWIG_VERTEX_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TWIG_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vTwig;\n${twigGLSL}`)
-      .replace('#include <map_fragment>', 'if (twigCover(vTwig) < 0.4) discard;');
+      .replace('#include <common>', `#include <common>\nvarying vec2 vTwig;\nuniform sampler2D uTwigMap;\n${DITHER}`)
+      // (A shadow map pixel is much bigger than a twig: by how much of it they
+      // cover. Each card's pattern is shifted, so overlapping ones add up.)
+      .replace('#include <map_fragment>', 'if (vTwig.y > 0.5 && texture2D(uTwigMap, vTwig - 1.0).a < fract(shadowDither() + gl_FragCoord.z * 971.0)) discard;');
   };
   depthMat.customProgramCacheKey = () => 'twigDepth';
   return depthMat;
