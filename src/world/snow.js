@@ -292,6 +292,8 @@ export function addSnowCover(material, opts = {}) {
           // The upward-facing bonus alone must never whiten a summer tree.
           s *= smoothstep(0.0, 0.08, snowHere);
           snowMask = s;
+          ${sparkle ? `// Snow fills the turf's hollows: little of its lumps shows.
+          normal = normalize(mix(normal, nonPerturbedNormal, 0.65 * s));` : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);
     shader.fragmentShader = shader.fragmentShader.replace(
