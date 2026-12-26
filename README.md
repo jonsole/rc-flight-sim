@@ -666,6 +666,8 @@ induced drag, more lift, less downwash at the tail), electric motor thrust
 fall-off with airspeed, torque reaction,
 a LiPo battery with voltage sag, wind with a boundary-layer gradient and gusts,
 spring/damper landing gear with wheel and skid friction, and crash detection.
+A crash doesn't cut the power: the motor, controls and assist keep working
+until the prop breaks or the battery is flat.
 
 A hard touchdown or a glancing blow against a solid obstacle can leave
 the aircraft flyable with damage. The HUD identifies the affected side.

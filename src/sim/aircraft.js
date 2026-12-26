@@ -689,7 +689,8 @@ export class Aircraft {
     }
     if (this.def.flaps?.elevator) out.pitch -= this.def.flaps.elevator * this.servo.flap;
     out.yaw = c.yaw + (trim.yaw || 0);
-    if (!a || this.assistMode === 'off' || this.crashed) return out;
+    // (Still working after a crash: the receiver has power too.)
+    if (!a || this.assistMode === 'off') return out;
     // Surface authority grows with V², so gains fall with 1/V².
     const v = Math.max(6, this.airspeed);
     const gs = Math.min(3, (a.refSpeed / v) ** 2);

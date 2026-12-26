@@ -97,3 +97,55 @@ it('uses closing speed into a solid wall, leaving a parallel pass undamaged', ()
     expect(ac.crashed).toBe(false);
   }
 });
+
+// Flying at half throttle, something breaks; how the motor is a second later.
+function afterCrash(part, throttle = 0.5) {
+  const ac = model();
+  ac.controls.throttle = 0.5;
+  ac.update(1);
+  ac.crash('Test');
+  if (part) ac.breakAt({ part, crashSpeed: 3 }, 4);
+  ac.controls.throttle = throttle;
+  ac.update(1);
+  return ac;
+}
+
+it('keeps its power after a crash unless the prop is broken', () => {
+  for (const part of [null, 'wheelL', 'wingR', 'tail']) {
+    const ac = afterCrash(part);
+    expect(ac.crashed).toBe(true);
+    expect(ac.throttleActual, part).toBeGreaterThan(0.45);
+    expect(ac.motorRpm, part).toBeGreaterThan(1000);
+    expect(ac.battery.current, part).toBeGreaterThan(1);
+  }
+  expect(afterCrash(null, 0).throttleActual).toBeLessThan(0.05); // still yours to cut
+  const ac = afterCrash('prop');
+  expect(ac.motorRpm).toBe(0);
+  expect(ac.battery.current).toBe(0);
+});
+
+it('a hard nose-in still breaks the prop and stops the motor', () => {
+  const ac = model();
+  ac.resetInAir(new Vector3(0, 12, 0), 0, 15);
+  ac.orientation.setFromAxisAngle(new Vector3(0, 0, 1), -1.2);
+  ac.velocity.set(6, -14, 0);
+  ac.controls.throttle = 0.6;
+  ac.update(4);
+  expect(ac.crashed).toBe(true);
+  expect(ac.propBroken).toBe(true);
+  expect(ac.motorRpm).toBe(0);
+  expect(ac.position.toArray().every(Number.isFinite)).toBe(true);
+});
+
+it('left at full throttle after collapsing its gear, it stays put on the ground or flies, never blows up', () => {
+  const ac = model();
+  ac.resetInAir(new Vector3(0, 0.6, 0), 0, 10);
+  ac.velocity.set(9, -6, 0);
+  ac.controls.throttle = 1;
+  for (let i = 0; i < 40; i++) {
+    ac.update(0.25);
+    expect(ac.velocity.length()).toBeLessThan(60);
+    expect(ac.position.y).toBeGreaterThan(-0.5);
+  }
+  expect(ac.crashed).toBe(true);
+});

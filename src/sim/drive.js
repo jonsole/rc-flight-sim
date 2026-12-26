@@ -25,7 +25,9 @@ function updateHeat(ac, speed, dt) {
 
 export function driveStep(ac, velocity, dt) {
   const { motor: m, battery: pack } = ac.def;
-  const target = ac.crashed || ac.propBroken || ac.battery.used >= pack.capacity ? 0 : ac.controls.throttle;
+  // A crash doesn't cut the power: the motor answers the throttle for as long
+  // as it has a prop to turn and a battery to run on.
+  const target = ac.propBroken || ac.battery.used >= pack.capacity ? 0 : ac.controls.throttle;
   const coast = target < ac.throttleActual;
   const tau = m.spoolTime * (coast ? (m.edf ? 1.35 : 1.12) : 1);
   ac.throttleActual += (target - ac.throttleActual) * -Math.expm1(-dt / tau);
