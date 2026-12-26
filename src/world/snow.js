@@ -289,6 +289,10 @@ export function addSnowCover(material, opts = {}) {
             snowCol *= mix(0.5, 1.0, boughLit);
           }
           #endif
+          #ifdef IMPOSTOR
+          // (A bare tree's, evenly along its branches: impostor.js.)
+          if (woodSnow < 1.0) s = 0.75 * woodSnow * smoothstep(0.0, 0.8, snowHere);
+          #endif
           #else
           // (Either face of a double-sided surface.)
           float facing = abs(dot(normal, upV));

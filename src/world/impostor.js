@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { bendGLSL, boughGLSL, boughSnowGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
+import { twigGLSL, twigTexture } from './twigs.js';
 import { leafLighting, leafUniforms } from './trees.js';
 
 /** Viewing heights drawn (degrees above level). */
@@ -39,6 +40,8 @@ const BAKE_VERT = /* glsl */ `
   attribute vec2 aCorner;
   attribute vec3 aCard;
   attribute vec3 aFlat;
+  attribute vec2 aTwig;
+  varying vec2 vTwig;
   varying vec2 vUv;
   varying vec3 vCol;
   varying vec3 vN;
@@ -48,6 +51,7 @@ const BAKE_VERT = /* glsl */ `
   uniform float uStretch;
   void main() {
     vUp = 0.5;
+    vTwig = aTwig;
     vBough = -1.0;
     // The crown stretched to its typical height (its leaf tufts kept round,
     // as the leafy trees draw them).
@@ -85,6 +89,8 @@ const BAKE_FRAG = /* glsl */ `
   #define LEAF_GRID vec2(4.0, ${LEAF_ROWS.length}.0)
   uniform sampler2D uLeaf;
   uniform float uMode; // 0 colour, 1 normal and when
+  varying vec2 vTwig;
+  ${twigGLSL}
   uniform float uLeafRow;
   uniform float uBoughs;
   uniform float uLeafy;
@@ -111,8 +117,13 @@ const BAKE_FRAG = /* glsl */ `
       // (An evergreen's never fall: that's where its boughs' snow is kept.)
       if (uBoughs > 0.5) fallAt = 0.5 + 0.5 * max(0.0, boughSnowAt(vBough, vUv));
     }
-    // (Bark is drawn at half brightness: its colours go over 1.)
-    if (uMode < 0.5) gl_FragColor = vec4(uLeafy > 0.5 ? c : c * 0.5, 1.0);
+    // Bark: its brightness (halved: it goes over 1), whether it's a limb (not
+    // fine twigs, which a crown in leaf hides), and how much there is.
+    if (uLeafy < 0.5) {
+      float cover = twigCover(vTwig);
+      if (cover < 0.3) discard;
+      gl_FragColor = vec4(c.g * 0.463, vTwig.y > 0.5 ? 0.0 : 1.0, 0.0, 1.0);
+    } else if (uMode < 0.5) gl_FragColor = vec4(c, 1.0);
     else gl_FragColor = vec4(normalize(vN) * 0.5 + 0.5, fallAt);
   }`;
 
@@ -145,7 +156,7 @@ export function bakeImpostors(renderer, shapes, size = 128) {
   const mat = new ShaderMaterial({
     vertexShader: BAKE_VERT,
     fragmentShader: BAKE_FRAG,
-    uniforms: { uLeaf: { value: leafTexture() }, uMode: { value: 0 }, uLeafy: { value: 1 }, uLeafRow: { value: LEAF_ROWS.indexOf('beech') }, uStretch: { value: 1 }, uBoughs: { value: 0 } },
+    uniforms: { uLeaf: { value: leafTexture() }, uMode: { value: 0 }, uLeafy: { value: 1 }, uLeafRow: { value: LEAF_ROWS.indexOf('beech') }, uStretch: { value: 1 }, uBoughs: { value: 0 }, uTwigMap: { value: twigTexture() } },
     vertexColors: true,
     side: DoubleSide,
   });
@@ -370,8 +381,14 @@ export function makeImpostor(material, atlas) {
         // picture's coverage, drawn with the screen's anti-aliasing
         // (alpha to coverage) rather than a hard cut-out.
         float leafA = smoothstep(0.1, 0.55, alb.a) * step(vBare, fallAt - 0.005);
-        float barkA = smoothstep(0.08, 0.35, brk.a);
+        // (Fine twigs only once the leaves are going.)
+        float limbs = min(brk.g, brk.a);
+        float wood = limbs + (brk.a - limbs) * 0.75 * smoothstep(0.02, 0.4, vBare);
+        float barkA = smoothstep(0.05, 0.85, wood);
+        // Snow lies along limbs; twigs hold little.
+        float woodSnow = mix(0.05, 0.45, limbs / max(brk.a, 0.01));
         bool leaf = leafA > 0.0 && leafA >= barkA * 0.8;
+        if (leaf) woodSnow = 1.0;
         diffuseColor.a *= max(leafA, barkA);
         vec3 impN = vec3(0.0, 0.0, 1.0);
         if (leaf) {
@@ -383,10 +400,12 @@ export function makeImpostor(material, atlas) {
           // Bark: grey-brown, like the leafy trees' branches seen from afar
           // (and not the leaves' tint).
           // (Its species' bark, half way to the grey-brown of fine twigs.)
-          diffuseColor.rgb *= brk.rgb / max(brk.a, 0.01) * mix(uImpBarkCol[int(vSpecies + 0.5)], vec3(0.1, 0.085, 0.075), 0.5);
+          // (A birch's twigs are dark, not white like its bark.)
+          vec3 barkCol = uImpBarkCol[int(vSpecies + 0.5)];
+          diffuseColor.rgb *= brk.r / max(brk.a, 0.01) * vec3(1.0, 1.08, 1.18) * mix(mix(min(barkCol, vec3(0.16)), barkCol, limbs / max(brk.a, 0.01)), vec3(0.1, 0.085, 0.075), 0.5);
           impN = normalize(vec3(0.0, 0.6, 0.8)); // twigs: lit mostly from above
           #if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
-            diffuseColor.rgb /= max(vColor, vec3(0.05));
+            diffuseColor.rgb /= max(vColor, vec3(0.004));
           #endif
         } else discard;
         ${LEAF_EXPOSURE}`)
