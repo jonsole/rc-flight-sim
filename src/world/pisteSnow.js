@@ -9,6 +9,7 @@
 import { CanvasTexture, DataTexture, DataUtils, HalfFloatType, NoColorSpace, RGBAFormat } from 'three';
 import { LOCATION, clubToWorld } from '../sim/location.js';
 import { snowRelief } from './snowRelief.js';
+import { FIELD_SNOW } from './snow.js';
 
 const PASS = 5.2; // m: a snow cat's tiller
 const REACH = 9; // m beyond a run's edge the map is filled in
@@ -112,7 +113,6 @@ export function slopeSurface(mat, ski, half, sharp = 4) {
     // (Blended here, not by the sampler: that rounds the place to 1/256 of a
     // texel, 8 mm, which would make the ridges ragged.)
     const read = /* glsl */ `uniform highp sampler2D pisteField;
-      uniform sampler2D snowRelief;
       // (The way along starts again now and then: b's as near a's as it goes.)
       vec4 pisteMix(vec4 a, vec4 b, float t) {
         b.z -= ${num(ALONG)} * floor((b.z - a.z) / ${num(ALONG)} + 0.5);
@@ -163,7 +163,7 @@ export function slopeSurface(mat, ski, half, sharp = 4) {
     // (Blades and clods don't show through deep snow.)
     swap('vec3 tilt = mat3(viewMatrix)', 'slope *= 0.1 + 0.9 * exposed; vec3 tilt = mat3(viewMatrix)');
     // (Here the snow has lumps of its own, below.)
-    swap('normal = normalize(mix(normal, nonPerturbedNormal, 0.65 * s));', '');
+    swap(FIELD_SNOW, '');
     // Made and pushed-about snow: the pistes stay white below the natural line.
     swap('vec2 sp = vSnowWorld.xz;', /* glsl */ `vec2 sp = vSnowWorld.xz;
           vec2 fuv = sp / ${num(2 * half)} + 0.5;

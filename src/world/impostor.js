@@ -18,7 +18,7 @@ import {
 } from 'three';
 import { bendGLSL, boughGLSL, boughSnowGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
-import { twigGLSL, twigTexture } from './twigs.js';
+import { COVER_STEP, twigGLSL, twigTexture } from './twigs.js';
 import { leafLighting, leafUniforms } from './trees.js';
 
 /** Viewing heights drawn (degrees above level). */
@@ -354,6 +354,7 @@ export function makeImpostor(material, atlas) {
           float y = clamp(vImpUv.y - vBend * min(1.0, x * x), 0.01, 0.99);
           return vec2((vImpShape + vImpUv.x) / uImpCols, (row * ${AZ}.0 + az + y) / ${ROWS.length * AZ}.0);
         }
+        ${COVER_STEP}
         // A picture, blended between the two nearest heights and sides.
         vec4 impPick(sampler2D tex, float r0, float rt, float a0, float a1, float at) {
           vec4 lo = mix(texture2D(tex, impAt(r0, a0)), texture2D(tex, impAt(r0, a1)), at);
@@ -362,7 +363,7 @@ export function makeImpostor(material, atlas) {
         }`)
       // (Keep the soft alpha: three.js's alpha-to-coverage test would sharpen
       // it to a one-pixel edge.)
-      .replace('#include <alphatest_fragment>', 'if ( diffuseColor.a < 0.02 ) discard;')
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a = coverStep(diffuseColor.a);\nif ( diffuseColor.a < 0.2 ) discard;')
       .replace('#include <map_fragment>', `
         float r0 = floor(vImpRow);
         float rt = vImpRow - r0;

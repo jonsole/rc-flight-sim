@@ -1492,7 +1492,7 @@ export class World {
 
   /** The plain branches: bark coloured, fading with their crowns, away from the camera. */
   #plainWoodMat() {
-    return (this.twigMat ||= addCloseSwitch(addLodFade(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), this.quality.leafy.smooth), SNOW_TWIGS), false), false));
+    return (this.twigMat ||= addCloseSwitch(addLodFade(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true }))), SNOW_TWIGS), false), false));
   }
 
   #syncTwigs(lod) {
@@ -1504,7 +1504,7 @@ export class World {
 
   /** Close-up branches: bark coloured, only near the camera. */
   #closeWoodMat() {
-    return (this.closeWoodMat ||= addCloseSwitch(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true })), this.quality.leafy.smooth), SNOW_WOOD), true));
+    return (this.closeWoodMat ||= addCloseSwitch(addSnowCover(addTwigs(addCloudShadows(new MeshLambertMaterial({ color: 0xaaaaaa, vertexColors: true }))), SNOW_WOOD), true));
   }
 
   /** The distant trees' material: pictures of the leafy crowns, drawn once. */

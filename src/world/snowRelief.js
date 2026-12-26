@@ -30,8 +30,10 @@ export function reliefFromHeights(h, n, out = new Uint8Array(n * n * 4)) {
   return out;
 }
 
-/** The texture (level until its picture has loaded). */
-export function snowRelief(sharp = 4) {
+/** The texture (level until its picture has loaded), `sharp` its anisotropy. */
+export function snowRelief(sharp) {
+  // (Set by the slopes; the fields' snow takes it as it is.)
+  if (texture && sharp) texture.anisotropy = sharp;
   if (texture) return texture;
   const n = 512;
   const data = new Uint8Array(n * n * 4);
@@ -42,7 +44,7 @@ export function snowRelief(sharp = 4) {
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = sharp;
+  texture.anisotropy = sharp ?? 4;
   texture.needsUpdate = true;
   if (typeof Image === 'undefined') return texture; // (tests)
   const img = new Image();

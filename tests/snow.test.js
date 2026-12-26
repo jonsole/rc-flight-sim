@@ -172,3 +172,24 @@ describe('snow drag on the airframe', async () => {
     expect(snow.turn).toBeGreaterThan(clear.turn + 0.01);
   });
 });
+
+describe('snow on a field', () => {
+  it('buries the grass and has drifts of its own; the ski slopes swap in theirs', async () => {
+    const { addSnowCover, FIELD_SNOW } = await import('../src/world/snow.js');
+    const compile = (opts) => {
+      const chunks = '#include <common>\n#include <emissivemap_fragment>\n#include <opaque_fragment>';
+      const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: chunks };
+      const m = { };
+      addSnowCover(m, opts);
+      m.onBeforeCompile(shader);
+      return shader;
+    };
+    const ground = compile({ sparkle: true });
+    // (Once: src/world/pisteSnow.js replaces exactly this.)
+    expect(ground.fragmentShader.split(FIELD_SNOW).length).toBe(2);
+    expect(ground.fragmentShader).toContain('vec2 snDrifts(');
+    expect(ground.uniforms.snowRelief.value).toBeTruthy();
+    // Roofs and trees go without.
+    expect(compile({}).fragmentShader).not.toContain('snDrifts');
+  });
+});

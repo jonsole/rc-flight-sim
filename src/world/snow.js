@@ -19,6 +19,7 @@
 // (in shade) than on those facing south, most of all in the spring melt.
 
 import { LAKE_GLSL } from '../sim/lake.js';
+import { snowRelief } from './snowRelief.js';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -157,6 +158,45 @@ float snGlint(vec2 p, vec2 dx, vec2 dy, vec3 halfDir) {
 }
 `;
 
+// The shape of snow lying on a field: low drifts blown into ridges down the
+// wind, worked out from noise rather than a picture, so nothing repeats
+// however far you see; and close up real snow's lumps (snowRelief.js), two
+// turned copies wandering into each other so theirs doesn't show either.
+const DRIFT_GLSL = /* glsl */ `
+uniform sampler2D snowRelief;
+vec2 snSlope(vec2 q) {
+  float a = snNoise(q);
+  return vec2(snNoise(q + vec2(0.35, 0.0)) - a, snNoise(q + vec2(0.0, 0.35)) - a) / 0.35;
+}
+// How it leans at sp (m), for a patch of ground px m across on the screen.
+vec2 snDrifts(vec2 sp, float px) {
+  const mat2 D1 = mat2(0.88, 0.47, -0.47, 0.88), D2 = mat2(0.62, 0.78, -0.78, 0.62);
+  const vec2 S1 = vec2(9.7, 3.4), S2 = vec2(2.9, 1.5);
+  vec2 w = sp + 5.5 * vec2(snNoise(sp / 13.0 + 5.0), snNoise(sp / 13.0 + 23.0));
+  // (Ridged here, blown smooth there: even ridges all over would be lines.)
+  float blown = 0.25 + 0.75 * smoothstep(0.35, 0.75, snNoise(D2 * sp / 31.0 + 61.0));
+  vec2 lean = (snSlope(D1 * w / S1) / S1) * D1 * (0.38 * blown * (1.0 - smoothstep(0.6, 2.4, px)));
+  float near = 1.0 - smoothstep(0.25, 1.0, px);
+  if (near > 0.0) lean += (snSlope(D2 * w / S2) / S2) * D2 * (0.10 * near);
+  return lean;
+}
+`;
+/** (Exported for the ski slopes, which have a surface of their own: pisteSnow.js.) */
+export const FIELD_SNOW = /* glsl */ `// Snow fills the turf's hollows: its lumps are buried.
+          normal = normalize(mix(normal, nonPerturbedNormal, 0.96 * s));
+          vec2 dsx = dFdx(sp), dsy = dFdy(sp);
+          float px = max(length(dsx), length(dsy));
+          vec2 lean = snDrifts(sp, px);
+          float close = 1.0 - smoothstep(0.03, 0.16, px);
+          if (close > 0.0) {
+            const mat2 R1 = mat2(0.92, 0.39, -0.39, 0.92), R2 = mat2(0.55, -0.835, 0.835, 0.55);
+            vec2 l1 = (textureGrad(snowRelief, R1 * sp / 2.3, R1 * dsx / 2.3, R1 * dsy / 2.3).rg - 0.502) * R1;
+            vec2 l2 = (textureGrad(snowRelief, R2 * sp / 3.1, R2 * dsx / 3.1, R2 * dsy / 3.1).rg - 0.502) * R2;
+            lean += close * 0.45 * mix(l1, l2, smoothstep(0.35, 0.65, snNoise(sp / 1.9 + 41.0)));
+          }
+          vec3 leanV = mat3(viewMatrix) * vec3(-lean.x, 0.0, -lean.y) * s;
+          normal = normalize(normal + leanV - normal * dot(leanV, normal));`;
+
 // Light on snow. In sunshine the sun's warm light bounces about in the top of
 // it and comes back brighter than off anything else, and the shade is lit by
 // the blue sky alone. (Under cloud the light is even and grey, as it was.)
@@ -222,6 +262,7 @@ export function addSnowCover(material, opts = {}) {
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
     Object.assign(shader.uniforms, snowUniforms);
+    if (sparkle) shader.uniforms.snowRelief = { value: snowRelief() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorld;')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -236,7 +277,7 @@ export function addSnowCover(material, opts = {}) {
         uniform float uSnowAspect;
         varying vec3 vSnowWorld;
         ${SNOW_GLSL}
-        ${sparkle ? GLINT_GLSL : ''}
+        ${sparkle ? GLINT_GLSL + DRIFT_GLSL : ''}
         ${LAKE_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float snowMask = 0.0;
@@ -314,8 +355,7 @@ export function addSnowCover(material, opts = {}) {
           // The upward-facing bonus alone must never whiten a summer tree.
           s *= smoothstep(0.0, 0.08, snowHere);
           snowMask = s;
-          ${sparkle ? `// Snow fills the turf's hollows: little of its lumps shows.
-          normal = normalize(mix(normal, nonPerturbedNormal, 0.65 * s));` : ''}
+          ${sparkle ? FIELD_SNOW : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);
         }`);
     shader.fragmentShader = shader.fragmentShader.replace(
