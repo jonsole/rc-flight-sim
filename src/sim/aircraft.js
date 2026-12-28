@@ -1071,7 +1071,7 @@ export class Aircraft {
         // Estimate each main wheel at 1.5% of flying weight, less for the
         // nose or tail wheel. Limit the impulse to reach rolling in one step.
         const rotatingMass = this.mass * (c.steer ? 0.003 : 0.0075);
-        const grip = 0.7 * fn;
+        const grip = (surf?.grip ?? 0.7) * fn;
         const match = dt > 0 ? (vRoll - c.rimSpeed) * rotatingMass / dt : 0;
         const spinForce = Math.max(-grip, Math.min(grip, match));
         const fRoll = -muRoll * fn * Math.tanh(vRoll / 0.03);
@@ -1099,9 +1099,10 @@ export class Aircraft {
         _lift.crossVectors(_n, _u);
         const vAlong = _vt.dot(_u);
         const vSide = _vt.dot(_lift);
-        const skidDrag = ground.surfaceAt ? ground.surfaceAt(px, pz).drag : 1;
+        const under = ground.surfaceAt ? ground.surfaceAt(px, pz) : null;
+        const skidDrag = under ? under.drag : 1;
         _f.addScaledVector(_u, -(c.mu ?? 0.4) * skidDrag * fn * Math.tanh(vAlong / 0.1));
-        _f.addScaledVector(_lift, -c.muLat * fn * Math.tanh(vSide / 0.05));
+        _f.addScaledVector(_lift, -c.muLat * ((under?.grip ?? 0.7) / 0.7) * fn * Math.tanh(vSide / 0.05));
       } else if (vtLen > 1e-5) {
         const mu = (c.mu ?? 0.6) * (ground.surfaceAt ? ground.surfaceAt(px, pz).drag : 1);
         _f.addScaledVector(_vt, (-mu * fn * Math.tanh(vtLen / 0.2)) / vtLen);

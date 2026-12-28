@@ -202,7 +202,7 @@ export const FIELD_SNOW = /* glsl */ `// Snow fills the turf's hollows: its lump
 // Light on snow. In sunshine the sun's warm light bounces about in the top of
 // it and comes back brighter than off anything else, and the shade is lit by
 // the blue sky alone. (Under cloud the light is even and grey, as it was.)
-const SNOW_LIGHT = /* glsl */ `
+export const SNOW_LIGHT = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
   if (snowMask > 0.0) {
     float clearSun = smoothstep(0.5, 2.4, directionalLights[0].color.r);

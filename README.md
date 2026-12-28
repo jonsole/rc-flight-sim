@@ -281,6 +281,18 @@ Planes' shadows fall on the water too, broken up by the ripples.
 - **Land** slowly and slightly nose up. A drop of more than about 4 m/s
   breaks the floats off, and a strong wind on its side can blow it over.
 
+### Ice
+
+The lakes and rivers partly freeze in winter (`src/sim/ice.js`). Ice grows out
+from the banks from mid December, reaches furthest from mid January to late
+February and is gone by late March. The middle of a lake stays open, and so
+does the water where float planes start and where Lake Bohinj runs out into its
+river. Rivers only get a shelf along each bank, narrowest where they run fast.
+
+You can land, roll and slide on it, with very little grip; lying snow gives a
+bit more. Past the edge it's open water. Set *Weather → Snow and ice → Ice on
+the water* to *Deep winter* for the most ice at any time of year, or *Off*.
+
 **How it works** (`src/sim/hydro.js`): each float is cut into 14 slices. Each
 slice has the buoyancy of the water it moves aside, planing lift from its
 speed and angle (after Savitsky's planing hull figures), skin friction, and

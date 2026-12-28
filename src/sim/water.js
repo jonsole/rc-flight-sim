@@ -6,6 +6,7 @@ import { LAKE, lakeQ } from './lake.js';
 import { nearestLake, heightAt } from './terrain.js';
 import { riverAt, carved, standingWave } from './routes.js';
 import { Obstacles } from './obstacles.js';
+import { frozen, iceTop } from './ice.js';
 
 const SHORE = 3; // m: this far past the edge still counts (the ground, rising, ends it)
 
@@ -17,9 +18,10 @@ export function riverSpeed(inside, v) {
 
 /**
  * The water at (x, z): { level, flowX, flowZ (m/s, its current), waves (how
- * freely the wind raises them, 0-1) } in `out`, or null on dry land.
+ * freely the wind raises them, 0-1) } in `out`, or null on dry land or ice.
  */
 export function waterAt(x, z, out = {}) {
+  if (frozen(x, z)) return null;
   if (LAKE && lakeQ(x, z) < 1.06) return Object.assign(out, { level: LAKE.level, flowX: 0, flowZ: 0, waves: 1 });
   if (LOCATION.data?.lakes) {
     const l = nearestLake(x, z);
@@ -99,7 +101,7 @@ export function waterBase(windDir, windSpeed, obstacles) {
 }
 
 const _top = {};
-/** What a shadow falls on at (x, z): the ground, or the water over it. */
+/** What a shadow falls on at (x, z): the ground, or the water or ice over it. */
 export function surfaceAt(ground, x, z) {
-  return Math.max(ground.heightAt(x, z), waterAt(x, z, _top)?.level ?? -Infinity);
+  return Math.max(ground.heightAt(x, z), waterAt(x, z, _top)?.level ?? iceTop(x, z));
 }

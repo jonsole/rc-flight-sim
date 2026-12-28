@@ -52,7 +52,7 @@ export function sceneryParts(world) {
   put('Grass and plants', world.woodland?.meshes, world.meadow?.meshes, world.alpine?.group);
   put('Building detail', world.buildingDetails?.mesh, world.roofSnow?.group, world.hutSnow?.group);
   put('Ground', world.terrainMesh, world.lake?.bed, world.river?.bed);
-  put('Water', world.lake?.water, world.ponds, Object.values(world.river ?? {}).filter((o) => o !== world.river.bed));
+  put('Water', world.ice, world.lake?.water, world.ponds, Object.values(world.river ?? {}).filter((o) => o !== world.river.bed));
   put('Ski lifts and pistes', world.ski);
   put('Clouds', world.clouds?.mesh, world.volClouds?.mesh, world.volClouds?.raysMesh);
   put('Falling snow', world.snowfall?.mesh);

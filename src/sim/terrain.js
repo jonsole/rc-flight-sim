@@ -313,6 +313,8 @@ export const SURFACES = {
   river: { name: 'river bed', roll: 0.3, stiction: 2, drag: 1.5, bump: 0.02 },
   grass: { name: 'field grass', roll: 0.16, stiction: 2, drag: 1.3, bump: 0.02 },
   rough: { name: 'rough grass', roll: 0.22, stiction: 2, drag: 1.5, bump: 0.035 },
+  // (`grip`: of a tyre, 0.7 on the rest.)
+  ice: { name: 'ice', roll: 0.015, stiction: 1, drag: 0.12, bump: 0.002, grip: 0.12 },
 };
 
 const extraStrips = fieldStrips(LOCATION.id);
@@ -352,16 +354,28 @@ export function setSnowCover(cover) {
     name: `${s.name} under snow`,
     // (Not so much more that a parked taildragger can't break away without
     // tipping onto its nose: snow lets go once it's moving.)
-    roll: s.roll + (s === SURFACES.piste ? 0.01 : 0.1) * cover,
+    // (Thin on ice: most of it blows away. It gives the wheels something to bite.)
+    grip: s.grip && s.grip + 0.12 * cover,
+    roll: s.roll + (s === SURFACES.piste ? 0.01 : s === SURFACES.ice ? 0.025 : 0.1) * cover,
     stiction: s.stiction * (1 - 0.5 * cover),
     // Foam sliding on snow: about half the friction it has on grass.
-    drag: s.drag * (1 - 0.55 * cover),
+    // (On ice it's what slows it.)
+    drag: s === SURFACES.ice ? s.drag + 0.1 * cover : s.drag * (1 - 0.55 * cover),
     bump: s.bump * (1 - 0.5 * cover),
   }]));
 }
 
+// The top of the ice on the water (src/sim/ice.js), when there is any.
+let iceTop = null;
+/** @param {?function(number, number): number} top  its height at (x, z), -Infinity off it; null: none anywhere */
+export function setIceTop(top) {
+  iceTop = top;
+}
+/** The ground, or the ice over it. */
+const footingAt = (x, z) => (iceTop ? Math.max(heightAt(x, z), iceTop(x, z)) : heightAt(x, z));
+
 export function surfaceAt(x, z) {
-  const s = bareSurfaceAt(x, z);
+  const s = iceTop && iceTop(x, z) > heightAt(x, z) ? SURFACES.ice : bareSurfaceAt(x, z);
   return snowySurfaces ? snowySurfaces.get(s) : s;
 }
 
@@ -377,13 +391,13 @@ export function bumpAt(x, z, scale = 1) {
 }
 
 export function bumpyHeightAt(x, z) {
-  return heightAt(x, z) + bumpAt(x, z);
+  return footingAt(x, z) + bumpAt(x, z);
 }
 
 /** Terrain as the gear feels it (bumpy), and its surface type. */
 export const physicsGround = {
   heightAt: bumpyHeightAt,
-  baseHeightAt: heightAt,
+  baseHeightAt: footingAt,
   bumpAt,
   normalAt(x, z, out) {
     const e = 0.05; // small enough to feel individual bumps

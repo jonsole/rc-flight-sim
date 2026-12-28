@@ -41,6 +41,7 @@ import { crownDepthMaterial } from './shadows.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
 import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
+import { iceUniforms, makeIce } from './ice.js';
 import { makeLakes, makeRiver } from './river.js';
 import { makeReeds } from './reeds.js';
 import { drawRoads } from './roads.js';
@@ -821,6 +822,12 @@ export class World {
     g.lerp(_mistColour.setRGB(lum * 0.95, lum, lum * 1.05), 0.8 * s.cover);
   }
 
+  /** How far the ice has come over the water, 0-1 (src/sim/ice.js iceFor). */
+  setIce(amount) {
+    iceUniforms.uIce.value = amount;
+    if (this.ice) this.ice.visible = amount > 0;
+  }
+
   /** Mist (0-1) and low cloud ({ amount, base, top }): src/world/mist.js weatherFor. */
   setWeather(w) {
     this.weather = w;
@@ -1091,6 +1098,13 @@ export class World {
     if (this.hills) {
       this.scene.add(this.hills);
       this.builtScenery.push(this.hills);
+    }
+    // Ice on them all, in winter.
+    this.ice = makeIce();
+    if (this.ice) {
+      this.ice.visible = iceUniforms.uIce.value > 0;
+      this.scene.add(this.ice);
+      this.builtScenery.push(this.ice);
     }
     this.ponds = makeLakes();
     const d = LOCATION.data;

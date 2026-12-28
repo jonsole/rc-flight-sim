@@ -18,7 +18,8 @@ import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
 import { PositionBox, whereabouts } from './view/whereabouts.js';
 import { SmokeTrail } from './view/smoke.js';
 import { Wake } from './view/wake.js';
-import { water, waterAt, waterBase } from './sim/water.js';
+import { surfaceAt, water, waterAt, waterBase } from './sim/water.js';
+import { iceFor, setIce } from './sim/ice.js';
 import { Debris } from './view/debris.js';
 import { wingFlex } from './view/wingFlex.js';
 import { modelPoints, SnowTracks, snowDepth } from './world/snowTracks.js';
@@ -215,7 +216,7 @@ let modelBack = 0; // how far the model reaches behind its middle (m; set in rep
 
 /** Swap in another aircraft: new flight model, 3D model and camera mounts. */
 // (Broken-off parts float.)
-const debris = new Debris(world.scene, { heightAt: (x, z) => Math.max(ground.heightAt(x, z), (waterAt(x, z)?.level ?? -1e9) - 0.02) });
+const debris = new Debris(world.scene, { heightAt: (x, z) => Math.max(ground.heightAt(x, z), surfaceAt(ground, x, z) - 0.02) });
 const smoke = new SmokeTrail();
 const smokeLight = world.sun.color.clone();
 const sunLight = world.sun.color.clone();
@@ -406,6 +407,10 @@ function applyTime() {
   const snow = { ...weatherSnow, cover: Math.max(weatherSnow.cover, snowAtHeight(ground0 + (LOCATION.layout.snowMade ?? 0), snowLine)) };
   world.setSnow(snow, snowLine.line - ground0, snowLine.aspect, LOCATION.data?.ski ? weatherSnow.cover : snow.cover);
   setSnowCover(snow.cover);
+  // Ice on the water, by the time of year.
+  const ice = iceFor(settings, day);
+  setIce(ice);
+  world.setIce(ice);
   // Snowing: the sky is overcast (grey stratocumulus).
   world.setClouds(Math.max(Number(settings.cloudCover), snow.falling > 0 ? 0.75 + 0.25 * snow.falling : 0));
   world.setCloudType(snow.falling > 0 ? 'strato' : settings.cloudType && settings.cloudType !== 'auto' ? settings.cloudType : cloudTypeFor(day, hours));
