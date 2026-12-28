@@ -549,7 +549,9 @@ was done in each. *Colour the levels of detail*
 paints detailed trees, plain ones and flat pictures different colours.
 *Show position* puts the field, the plane's and camera's positions (metres east
 and south) and the spot in the middle of the view on the screen, to report
-problems by; tap it to copy it.
+problems by; tap it to copy it. *Move the view by hand* stops everything and
+lets you take the camera anywhere (drag to look, hold the buttons or W A S D,
+Q and E to move, *Hide buttons* or H for a clean picture, Esc to fly on).
 
 Leafy trees and bushes switch to distant pictures according to crown size,
 camera height and zoom. Small hedges switch sooner than mature trees.

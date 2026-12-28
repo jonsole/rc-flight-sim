@@ -139,12 +139,17 @@ export const waterUniforms = {
  * The lake's meshes ({ bed, water }), or null without a lake.
  * @param {object} groundTexture  the terrain's grass texture (repeat set)
  */
+export const WATER_CELL = 48; // m
+
 export function makeLake(groundTexture) {
   if (!LAKE) return null;
   const half = lakeExtent();
   const bed = LAKE.bohinj ? makeShallows(groundTexture) : makeBed(half, groundTexture);
   // The water.
-  const waterGeo = LAKE.bohinj ? new PlaneGeometry(LAKE.rx * 2, LAKE.rz * 2) : new PlaneGeometry(half * 2, half * 2, 1, 1);
+  // (In squares: over one triangle kilometres long, graphics cards work out
+  // the depth too roughly, and the bed a hand below comes up through it.)
+  const [wide, deep] = LAKE.bohinj ? [LAKE.rx * 2, LAKE.rz * 2] : [half * 2, half * 2];
+  const waterGeo = new PlaneGeometry(wide, deep, Math.ceil(wide / WATER_CELL), Math.ceil(deep / WATER_CELL));
   waterGeo.rotateX(-Math.PI / 2);
   const mat = new MeshLambertMaterial({ color: LAKE.bohinj ? new Color(.008,.118,.105) : LAKE.alpine ? new Color(.012, .178, .19) : new Color(0.035, 0.06, 0.05), transparent: true, depthWrite: false });
   mat.onBeforeCompile = (shader) => {

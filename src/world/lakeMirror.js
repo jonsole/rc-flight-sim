@@ -4,8 +4,9 @@
 // their real shapes, and go through the seasons and the snow with them.
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget } from 'three';
 import { heightAt } from '../sim/terrain.js';
-import { LAKE } from '../sim/lake.js';
+import { LAKE, LAKE_GLSL } from '../sim/lake.js';
 import { AZ, FRAME, ROWS } from './impostor.js';
+import { withShore } from './shoreMap.js';
 import { snowUniforms } from './snow.js';
 import { trunkThickness } from './species.js';
 import { leafUniforms } from './trees.js';
@@ -170,35 +171,40 @@ function skyline(source) {
 /** The lake's reflections; its `trees(lods, atlas)` puts the woods in, `season()` keeps them up to date. */
 export function lakeMirror(water, town, width, light) {
   const scene = new Scene();
-  const target = new WebGLRenderTarget(width, Math.round(width*9/16));
+  const target = new WebGLRenderTarget(width, Math.round(width*9/16), { samples: 4 });
   const clear = new Color();
   water.userData.reflection = target.texture;
   const uniforms = { ...light, uSnow: snowUniforms.uSnow, uSnowLine: snowUniforms.uSnowLine, uBare: leafUniforms.uBare };
   function add(geometry, hills=false) {
     const mat = new ShaderMaterial({
-      vertexColors:true, side: DoubleSide, uniforms,
+      vertexColors:true, side: DoubleSide, uniforms: { ...uniforms },
       vertexShader: `
         uniform vec3 uSunDir;
         varying vec3 tint;
         varying float height;
-        varying float up, reach;
+        varying float up;
+        varying vec2 at;
         void main() {
           vec3 p = position;
-          reach = max(0., length(position.xz) - 60.);
+          at = p.xz;
           up = normal.y;
           tint = color * (.62 + .52*max(0.,dot(normal,uSunDir)));
           height = p.y - (${LAKE.level.toFixed(1)});
+          ${hills ? `// (From the lake's bed they'd meet the water anywhere but its edge:
+          // level with it instead, and cut off there.)
+          height = max(height, 0.);
+          p.y = (${LAKE.level.toFixed(1)}) + height;` : ''}
           p.y -= 2.*height;
           gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
         }`,
       fragmentShader: `
         ${LIT}
         varying vec3 tint;
-        varying float height, up, reach;
+        varying float height, up;
+        varying vec2 at;
+        ${hills ? LAKE_GLSL : ''}
         void main() {
-          ${hills ? `// (Far off they're too coarse to meet the water right at its edge:
-          // they run on under it a little, or the sky'd show in between.)
-          if (height < -min(5., reach / 300.)) discard;` : 'if (height < 0.) discard;'}
+          ${hills ? 'if (shoreDistance(at) < 0.) discard; // (they stop at the water)' : 'if (height < 0.) discard;'}
           vec3 c = tint;
           ${hills ? `
           // (The wooded slopes: brown once the beeches are bare.)
@@ -210,6 +216,7 @@ export function lakeMirror(water, town, width, light) {
           gl_FragColor = lit(c);
         }`,
     });
+    if (hills) withShore(mat);
     const mesh = new Mesh(geometry,mat);
     // The vertex shader reflects positions outside the source bounding sphere.
     mesh.frustumCulled = false;

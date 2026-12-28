@@ -652,6 +652,8 @@ export class Panel {
     return [
       this.#check('Show position', 'debugPosition'),
       el('p', { class: 'hint' }, 'Shows where the plane and the camera are, to report a problem by. Tap it to copy it.'),
+      el('div', { class: 'row' }, el('button', { onclick: () => this.opts.onMoveView() }, 'Move the view by hand')),
+      el('p', { class: 'hint' }, 'Stops the plane where it is, and lets you move the camera anywhere: drag to look, hold the arrows to move. For taking pictures of something.'),
       this.#select('Drawing times', 'debugStats', { off: 'Off', times: 'Frame rate and totals', parts: 'Everything, by part' }),
       el('p', { class: 'hint' }, 'Shows how long each frame takes, and whether the processor or the graphics card is holding it back. "By part" also times trees, grass, buildings and so on, which slows things a little itself. Graphics card times need Chrome or Edge, and not every phone gives them; triangles and draws always show.'),
       this.#check('Colour the levels of detail', 'debugLod'),

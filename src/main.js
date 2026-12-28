@@ -13,6 +13,7 @@ import { AIRCRAFT, getAircraft, loadModelFile, loadModelFiles, onModelLoaded } f
 import { AircraftPreview } from './ui/preview.js';
 import { Input } from './input/input.js';
 import { TouchControls, isTouchDevice } from './input/touch.js';
+import { FreeView } from './view/freeView.js';
 import { CameraRig, CAMERA_LABELS } from './view/cameras.js';
 import { PositionBox, whereabouts } from './view/whereabouts.js';
 import { SmokeTrail } from './view/smoke.js';
@@ -195,6 +196,7 @@ const editor = new Editor({
 applyScenery();
 function openEditor() {
   if (editor.active) return;
+  free.close();
   setMenu(false);
   pauseFor('editor', true);
   showGoogle(false);
@@ -857,6 +859,7 @@ const panel = new Panel(document.getElementById('panel'), {
   mp,
   newRoomCode,
   inviteLink: () => `${location.origin}${location.pathname}?room=${encodeURIComponent(mp.baseRoom ?? mp.room)}${LOCATION.id !== 'home' ? `&field=${LOCATION.id}` : ''}${settings.mpServer ? `&server=${encodeURIComponent(settings.mpServer)}` : ''}`,
+  onMoveView: () => moveView(),
   onMpConnect: () => {
     mpConnect();
     panel.render();
@@ -929,9 +932,17 @@ const panel = new Panel(document.getElementById('panel'), {
 
 // Where you are, on the screen and in the results you copy (Menu → Debug).
 const positionBox = new PositionBox((text) => toast(text));
+// Moving the view by hand (Debug tab), with everything stopped.
+const free = new FreeView(rig.camera, ground.heightAt, () => pauseFor('free', false));
+function moveView() {
+  setMenu(false);
+  pauseFor('free', true);
+  free.open();
+}
+
 function position() {
   const plane = ai.pilots.find((p) => p.id === watching)?.pilot.ac ?? aircraft;
-  return whereabouts({ field: LOCATION.id, plane, camera: rig.camera, view: CAMERA_LABELS[rig.mode], heightAt: ground.heightAt });
+  return whereabouts({ field: LOCATION.id, plane, camera: rig.camera, view: free.active ? 'moved by hand' : CAMERA_LABELS[rig.mode], heightAt: ground.heightAt });
 }
 
 // On-screen sticks and buttons (shown on touch screens; see Transmitter tab).
@@ -981,6 +992,11 @@ input.onKnob = (name, v) => {
 
 input.onAction = (code) => {
   if (editor.active) return; // the editor has the keyboard
+  if (free.active && !panel.visible) { // (and so has the view, moved by hand)
+    if (code === 'Escape') free.close();
+    else if (code === 'KeyH') free.setBare(!document.body.classList.contains('free-bare'));
+    return;
+  }
   sound.start();
   switch (code) {
     case 'KeyR':
@@ -1293,7 +1309,7 @@ function frame(now) {
   updateFlex(aircraft, paused ? 0 : dt);
   navLights.update(world.night, now / 1000, rig.camera, window.innerHeight, aircraft.broken);
 
-  const fpv = rig.mode === 'fpv';
+  const fpv = rig.mode === 'fpv' && !free.active;
   const cockpitCam = fpv && settings.fpvMount === 'cockpit';
   // (The AI flyer being watched, if any: gone, e.g. fewer flyers now, back to you.)
   const watched = watchedPilot();
@@ -1303,6 +1319,7 @@ function frame(now) {
   }
   model.setPilotVisible(!cockpitCam || !!watched, cockpitCam && !watched ? entry.views.cockpit : null);
   if (editor.active) editor.update(dt);
+  else if (free.active) free.update(dt, panel.visible ? undefined : input.keys);
   else {
     // Towing (the insect net): the chase camera stands back to see it.
     rig.towReach = !watched && aircraft.tow && !aircraft.tow.snapped ? aircraft.tow.cordLength + aircraft.tow.diameter * 2 : 0;
@@ -1406,7 +1423,7 @@ function frame(now) {
   perf.mark('FPV picture', goggles);
   if (goggles) fpvVideo.draw(renderer, videoLink, dt);
   perf.mark('Readings');
-  if (editor.active) osd.clear();
+  if (editor.active || free.active) osd.clear();
   else osd.draw(rig.mode, aircraft, {
     stall,
     showLoads: settings.showLoads,
