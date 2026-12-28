@@ -624,6 +624,7 @@ export class Panel {
       this.#check('Leaves face the camera (off: face the screen, as before)', 'cardsFaceCamera'),
       this.#check('Sun glare', 'sunGlare'),
       this.#fpsLimit(),
+      this.#check('Lower the sharpness when needed to keep it smooth', 'autoSharpness'),
       this.#check('Vsync (in step with the screen)', 'vsync'),
       el('p', { class: 'hint' }, 'With vsync on, the frame rate can\'t go above the screen\'s refresh rate, so a higher limit does nothing. A limit saves battery and heat, and a steady 30 can feel smoother than a rate that jumps about. With vsync off, the game draws as fast as it can up to the limit: slightly less delay on the sticks, but more heat, and the browser still shows only as many frames as the screen can.'),
       el('p', { class: 'hint' }, 'Lower these if the picture is jerky. Low draws simpler trees and fewer pixels; a shorter distance leaves out far trees and brings the haze in. Leafy trees lose their leaves in winter; classic ones are a little quicker to draw. Changing quality, scenery distance or tree style reloads the simulator.')),

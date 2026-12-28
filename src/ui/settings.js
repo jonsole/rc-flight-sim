@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS = {
   // Graphics (src/world/quality.js); blank = chosen for the device on first run
   graphics: '',          // 'low' | 'medium' | 'high'
   fpsLimit: 0,           // frames a second at most; 0 = no limit (src/view/pacer.js)
+  autoSharpness: true,   // fewer pixels while the graphics card can't keep up (src/view/sharpness.js)
   vsync: true,           // draw in step with the screen's refreshes
   viewDistance: '',      // metres as a string, '0' = unlimited
   grassDistance: 'auto', // follows graphics quality until overridden

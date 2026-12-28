@@ -549,6 +549,11 @@ default) the frame rate can't pass the screen's refresh rate. A limit saves
 battery and heat. With vsync off the game draws as fast as it can, up to the
 limit; the browser still shows at most one frame a refresh, so nothing tears.
 
+**Lower the sharpness when needed to keep it smooth** (on by default) draws
+fewer pixels while the graphics card can't manage 50 frames a second (or your
+limit), and goes back up when it can (`src/view/sharpness.js`). It leaves the
+picture alone when the processor is what's slow, or when fewer pixels don't help.
+
 Solid things are drawn nearest first (`src/world/layers.js`): hills' depth,
 trees by distance, everything else, the ground, then the sky. The graphics
 card then skips the pixels hidden behind them.

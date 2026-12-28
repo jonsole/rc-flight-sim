@@ -17,6 +17,7 @@ import { addLandingShadows } from './landing.js';
 import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
 import { Solids } from './solids.js';
 import { LAYER } from './layers.js';
+import { inBlocks } from './blocks.js';
 
 const KIND = { path: 0, ruts: 1, gravel: 2, worn: 3, asphalt: 4, rail: 5, paving: 6, guideway: 7, drain: 8, line: 9, court: 10 };
 // m drawn beyond the road's edge: its ragged shoulder
@@ -492,7 +493,7 @@ export function drawRoads({ roads, rail = [], courts = [] }) {
   mesh.receiveShadow = true;
   mesh.renderOrder = LAYER.road;
   mesh.userData.kind = 'roads';
-  root.add(mesh);
+  root.add(inBlocks(mesh, 400));
   if (rail.length) root.add(overhead(rail));
   return root;
 }
