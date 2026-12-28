@@ -9,12 +9,12 @@
 // shallows (the bed shows), dark peaty green-brown where it's deep. Built on
 // a Lambert material so it takes the scene's light, haze and mist.
 import { hang, hangSkirts } from './skirts.js';
-import { BufferGeometry, PlaneGeometry, Mesh, MeshLambertMaterial, Color, Vector3, Vector2, Float32BufferAttribute } from 'three';
+import { Box3, Sphere, BufferGeometry, PlaneGeometry, Mesh, MeshLambertMaterial, Color, Vector3, Vector2, Float32BufferAttribute } from 'three';
 import { FLOAT_GLSL, rippleUniforms } from '../view/floatRipples.js';
 import { bohinjReflection } from './lakeMirror.js';
 import { bridge, halfSpan } from '../sim/dolomites.js';
 import { LAKE, LAKE_GLSL, lakeExtent } from '../sim/lake.js';
-import { SHORE_FROM, SHORE_WIDE, WATERLINE, shoreDistance } from '../sim/bohinj.js';
+import { SHORE_FROM, SHORE_WIDE, WATERLINE, shoreDistance, wellOut } from '../sim/bohinj.js';
 import { withShore } from './shoreMap.js';
 import { OUTLET } from '../sim/routes.js';
 import { addTurfRelief } from './relief.js';
@@ -154,109 +154,150 @@ export function makeLake(groundTexture) {
   const [wide, deep] = LAKE.bohinj ? [LAKE.rx * 2, LAKE.rz * 2] : [half * 2, half * 2];
   const waterGeo = new PlaneGeometry(wide, deep, Math.ceil(wide / WATER_CELL), Math.ceil(deep / WATER_CELL));
   waterGeo.rotateX(-Math.PI / 2);
-  const mat = new MeshLambertMaterial({ color: LAKE.bohinj ? new Color(...BOHINJ_WATER) : LAKE.alpine ? new Color(.012, .178, .19) : new Color(0.035, 0.06, 0.05), transparent: true, depthWrite: false });
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, waterUniforms);
-    if (LAKE.bohinj) {
-      withShore(shader);
-      shader.uniforms.lakeView = { value: water.userData.reflection };
-      shader.vertexShader = 'varying vec4 mirrorClip;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nmirrorClip=gl_Position;');
-      shader.fragmentShader = 'varying vec4 mirrorClip; uniform sampler2D lakeView;\n' + shader.fragmentShader;
-    }
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;')
-      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-        vWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vWaterWorld;
-        uniform float uWaterTime;
-        uniform vec2 uWaterWind;
-        uniform vec2 uWaterDrift;
-        uniform vec3 uSkyHorizon;
-        uniform vec3 uSkyZenith;
-        uniform vec3 uSunDir;
-        ${FLOAT_GLSL}
-        uniform vec3 uSunGlint;
-        uniform vec3 uTreeLine;
-        ${LAKE_GLSL}
-        // Ripple slope at p (dh/dx, dh/dz): see rippleGlsl.
-        ${rippleGlsl()}`)
-      .replace('#include <opaque_fragment>', /* glsl */ `
-        {
-          vec2 xz = vWaterWorld.xz;
-          // Cut to the lake (the banks hide the water past the edge).
-          if (lakeQ(xz) > 1.12${LAKE.bohinj ? ` || dot(xz - vec2(${OUTLET.x.toFixed(3)}, ${OUTLET.z.toFixed(3)}), vec2(${OUTLET.dx.toFixed(5)}, ${OUTLET.dz.toFixed(5)})) > 0.1` : ''}) discard; // (Bohinj: the river takes over at the bridge, overlapping a little: no hairline between)
-          float depth = max(0.0, LAKE_LEVEL - lakeCarve(xz)); // to the bed (m)
-          ${LAKE.bohinj ? `// Towards the bridge it deepens from the bank as the river does, and
-          // hides its bed as well as that: there's no line where they meet.
-          float outlet = smoothstep(-30.0, -3.0, xz.x) * step(abs(xz.y), 40.0);
-          #ifdef SHORE_MAP
-          float off = -shoreDistance(xz);
-          if (off > 0.0) depth = mix(depth, 0.05 + 1.9 * (1.0 - exp(-off / 4.5)), outlet);
-          #endif` : 'const float outlet = 0.0;'}
-          vec3 toEye = cameraPosition - vWaterWorld;
-          float dist = length(toEye);
-          vec3 v = toEye / dist;
-          // Ripples, each fading out where it's too small to see (far off,
-          // a smooth sheet).
-          vec2 fw = fwidth(xz);
-          vec2 wake = floatSlope(xz, max(fw.x, fw.y));
-          vec2 sl = ripple(xz, max(fw.x, fw.y)) + wake;
-          vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
-          vec3 p = vWaterWorld;
-          vec2 slope = sl;
-          ${WATER_SHADE_GLSL}
-          float cosv = max(dot(n, v), 0.02);
-          // Fresnel (water, Schlick): ~2% looking straight down, all of it
-          // at a grazing angle.
-          float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
-          vec3 r = reflect(-v, n);
-          vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.6, r.y));
-          // Low down it reflects the trees round the far banks, not sky
-          // (their tops ~0.1 above the horizon from across the lake), raggedly.
-          float az = atan(r.z, r.x);
-          float tops = 0.07 + 0.025 * sin(az * 9.0 + 1.0) + 0.015 * sin(az * 23.0 + 2.0) + 0.008 * sin(az * 57.0);
-          sky = mix(uTreeLine, sky, smoothstep(tops - 0.03, tops + 0.03, r.y));
-          // The water itself: the bed through the shallows, peaty and dark
-          // where deep (the lit colour of the material, as the scene lights it).
-          vec3 body = outgoingLight * waveLight(wake, v);
-          ${LAKE.bohinj ? bohinjReflection : LAKE.alpine ? `
-          // Intersect the reflected ray with the viaduct elevation.
-          float spanZ = ${bridge.z.toFixed(1)} - xz.y;
-          float travel = spanZ / (abs(r.z) > .001 ? r.z : .001);
-          vec2 hit = vWaterWorld.xy + travel * r.xy;
-          float pier = mod(hit.x + ${bridge.pitch / 2}.0, ${bridge.pitch}.0) - ${bridge.pitch / 2}.0;
-          if (travel > 0. && abs(hit.x) < ${halfSpan}.0 && hit.y < ${bridge.deck + 1}
-            && length(vec2(pier, max(0., hit.y - ${bridge.spring}.0))) >= ${bridge.radius}) {
-            sky = mix(uTreeLine, uSkyHorizon, .23) * vec3(1.15,.94,.75);
-          }
-          body *= .65 + .35 * smoothstep(2., 7., abs(spanZ));` : ''}
+  // Lake Bohinj's middle, where nothing shows through: solid, so it isn't
+  // blended, and hides what's behind (its depth set back a little, for what
+  // lies on it).
+  const surface = (solid) => {
+    const mat = new MeshLambertMaterial({ color: LAKE.bohinj ? new Color(...BOHINJ_WATER) : LAKE.alpine ? new Color(.012, .178, .19) : new Color(0.035, 0.06, 0.05), transparent: !solid, depthWrite: solid, polygonOffset: solid, polygonOffsetFactor: 1, polygonOffsetUnits: 80 });
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, waterUniforms);
+      if (LAKE.bohinj) {
+        withShore(shader);
+        shader.uniforms.lakeView = { value: water.userData.reflection };
+        shader.vertexShader = 'varying vec4 mirrorClip;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nmirrorClip=gl_Position;');
+        shader.fragmentShader = 'varying vec4 mirrorClip; uniform sampler2D lakeView;\n' + shader.fragmentShader;
+      }
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;')
+        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+          vWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vWaterWorld;
+          uniform float uWaterTime;
+          uniform vec2 uWaterWind;
+          uniform vec2 uWaterDrift;
+          uniform vec3 uSkyHorizon;
+          uniform vec3 uSkyZenith;
+          uniform vec3 uSunDir;
+          ${FLOAT_GLSL}
+          uniform vec3 uSunGlint;
+          uniform vec3 uTreeLine;
+          ${LAKE_GLSL}
+          // Ripple slope at p (dh/dx, dh/dz): see rippleGlsl.
+          ${rippleGlsl()}`)
+        .replace('#include <opaque_fragment>', /* glsl */ `
+          {
+            vec2 xz = vWaterWorld.xz;
+            // Cut to the lake (the banks hide the water past the edge).
+            if (lakeQ(xz) > 1.12${LAKE.bohinj ? ` || dot(xz - vec2(${OUTLET.x.toFixed(3)}, ${OUTLET.z.toFixed(3)}), vec2(${OUTLET.dx.toFixed(5)}, ${OUTLET.dz.toFixed(5)})) > 0.1` : ''}) discard; // (Bohinj: the river takes over at the bridge, overlapping a little: no hairline between)
+            float depth = max(0.0, LAKE_LEVEL - lakeCarve(xz)); // to the bed (m)
+            ${LAKE.bohinj ? `// Towards the bridge it deepens from the bank as the river does, and
+            // hides its bed as well as that: there's no line where they meet.
+            float outlet = smoothstep(-30.0, -3.0, xz.x) * step(abs(xz.y), 40.0);
+            #ifdef SHORE_MAP
+            float off = -shoreDistance(xz);
+            if (off > 0.0) depth = mix(depth, 0.05 + 1.9 * (1.0 - exp(-off / 4.5)), outlet);
+            #endif` : 'const float outlet = 0.0;'}
+            vec3 toEye = cameraPosition - vWaterWorld;
+            float dist = length(toEye);
+            vec3 v = toEye / dist;
+            // Ripples, each fading out where it's too small to see (far off,
+            // a smooth sheet).
+            vec2 fw = fwidth(xz);
+            vec2 wake = floatSlope(xz, max(fw.x, fw.y));
+            vec2 sl = ripple(xz, max(fw.x, fw.y)) + wake;
+            vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
+            vec3 p = vWaterWorld;
+            vec2 slope = sl;
+            ${WATER_SHADE_GLSL}
+            float cosv = max(dot(n, v), 0.02);
+            // Fresnel (water, Schlick): ~2% looking straight down, all of it
+            // at a grazing angle.
+            float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+            vec3 r = reflect(-v, n);
+            vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.6, r.y));
+            // Low down it reflects the trees round the far banks, not sky
+            // (their tops ~0.1 above the horizon from across the lake), raggedly.
+            float az = atan(r.z, r.x);
+            float tops = 0.07 + 0.025 * sin(az * 9.0 + 1.0) + 0.015 * sin(az * 23.0 + 2.0) + 0.008 * sin(az * 57.0);
+            sky = mix(uTreeLine, sky, smoothstep(tops - 0.03, tops + 0.03, r.y));
+            // The water itself: the bed through the shallows, peaty and dark
+            // where deep (the lit colour of the material, as the scene lights it).
+            vec3 body = outgoingLight * waveLight(wake, v);
+            ${LAKE.bohinj ? bohinjReflection : LAKE.alpine ? `
+            // Intersect the reflected ray with the viaduct elevation.
+            float spanZ = ${bridge.z.toFixed(1)} - xz.y;
+            float travel = spanZ / (abs(r.z) > .001 ? r.z : .001);
+            vec2 hit = vWaterWorld.xy + travel * r.xy;
+            float pier = mod(hit.x + ${bridge.pitch / 2}.0, ${bridge.pitch}.0) - ${bridge.pitch / 2}.0;
+            if (travel > 0. && abs(hit.x) < ${halfSpan}.0 && hit.y < ${bridge.deck + 1}
+              && length(vec2(pier, max(0., hit.y - ${bridge.spring}.0))) >= ${bridge.radius}) {
+              sky = mix(uTreeLine, uSkyHorizon, .23) * vec3(1.15,.94,.75);
+            }
+            body *= .65 + .35 * smoothstep(2., 7., abs(spanZ));` : ''}
 
-          float murk = 1.0 - exp(-depth * mix(2.2, 2.6, outlet));
-          // The sun's glint.
-          float glint = pow(max(dot(r, uSunDir), 0.0), 600.0) * 60.0 + pow(max(dot(r, uSunDir), 0.0), 60.0) * 0.6;
-          // Blended over the bed already drawn: what's reflected, plus what
-          // comes up through the water (its own colour where it's deep, the
-          // bed's where it's shallow: that part is the bed showing through).
-          murk *= mix(0.95, 1.0, outlet);
-          float a = 1.0 - (1.0 - fres) * (1.0 - murk);
-          // (A soft edge where it meets the bank.)
-          a *= smoothstep(0.0, 0.04, depth);
-          vec3 col = (sky * fres + body * (1.0 - fres) * murk) * surfaceShade + uSunGlint * glint * sunGlint;
-          outgoingLight = col / max(a, 0.001);
-          diffuseColor.a = a;
-        }
-        #include <opaque_fragment>`);
+            float murk = 1.0 - exp(-depth * mix(2.2, 2.6, outlet));
+            // The sun's glint.
+            float glint = pow(max(dot(r, uSunDir), 0.0), 600.0) * 60.0 + pow(max(dot(r, uSunDir), 0.0), 60.0) * 0.6;
+            // Blended over the bed already drawn: what's reflected, plus what
+            // comes up through the water (its own colour where it's deep, the
+            // bed's where it's shallow: that part is the bed showing through).
+            murk *= mix(0.95, 1.0, outlet);
+            ${LAKE.bohinj ? `#ifdef SHORE_MAP
+            murk = mix(murk, 1.0, smoothstep(8.0, 14.0, off)); // (its bed isn't drawn further out)
+            #endif` : ''}
+            float a = 1.0 - (1.0 - fres) * (1.0 - murk);
+            // (A soft edge where it meets the bank.)
+            a *= smoothstep(0.0, 0.04, depth);
+            vec3 col = (sky * fres + body * (1.0 - fres) * murk) * surfaceShade + uSunGlint * glint * sunGlint;
+            outgoingLight = col / max(a, 0.001);
+            diffuseColor.a = a;
+          }
+          #include <opaque_fragment>`);
+    };
+    mat.customProgramCacheKey = () => 'lakeWater';
+    return addCloudShadows(mat);
   };
-  mat.customProgramCacheKey = () => 'lakeWater';
-  addCloudShadows(mat);
-  const water = new Mesh(waterGeo, mat);
-  water.position.set(LAKE.x, LAKE.level, LAKE.z);
-  water.renderOrder = LAYER.water;
-  water.receiveShadow = LAKE.bohinj; // (as the river it runs into does)
-  water.userData.kind = 'water';
-  return { bed, water };
+  waterGeo.translate(LAKE.x, LAKE.level, LAKE.z);
+  const middle = LAKE.bohinj ? splitWater(waterGeo) : null;
+  const sheet = (geometry, solid) => {
+    const m = new Mesh(geometry, surface(solid));
+    m.renderOrder = LAYER.water;
+    m.receiveShadow = !!LAKE.bohinj; // (as the river it runs into does)
+    m.userData.kind = 'water';
+    return m;
+  };
+  const water = sheet(waterGeo, false);
+  // (`middle` is drawn among the solid things: world.js puts it in order.)
+  return { bed, water, ...(middle && { middle: sheet(middle, true) }) };
+}
+
+/**
+ * Leave the lake's sheet only the squares along its shores; the ones well out
+ * go in a sheet of their own (returned), and those all on land in neither.
+ */
+function splitWater(geo) {
+  const p = geo.attributes.position;
+  const all = geo.index.array;
+  const [edge, out] = [[], []];
+  for (let k = 0; k < all.length; k += 6) {
+    const six = [...all.subarray(k, k + 6)];
+    const [xs, zs] = [six.map((i) => p.getX(i)), six.map((i) => p.getZ(i))];
+    const [x0, z0, x1, z1] = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+    if (wellOut(x0, z0, x1, z1)) out.push(...six);
+    else if (shoreDistance((x0 + x1) / 2, (z0 + z1) / 2) < 40) edge.push(...six);
+  }
+  const middle = new BufferGeometry();
+  for (const [name, a] of Object.entries(geo.attributes)) middle.setAttribute(name, a);
+  geo.setIndex(edge);
+  middle.setIndex(out);
+  for (const g of [geo, middle]) {
+    g.boundingBox = new Box3();
+    for (const i of g.index.array) g.boundingBox.expandByPoint(new Vector3().fromBufferAttribute(p, i));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new Sphere());
+  }
+  return middle;
 }
 
 /**
@@ -290,7 +331,7 @@ function makeShallows(groundTexture) {
       near = Math.min(near, d);
       far = Math.max(far, d);
     }
-    if (near < 8 && far > -40) {
+    if (near < 8 && far > -22) {
       const [a, b, c, d] = [add(x, LAKE.level - WATERLINE, z), add(x, LAKE.level - WATERLINE, z + C), add(x1, LAKE.level - WATERLINE, z), add(x1, LAKE.level - WATERLINE, z + C)];
       index.push(a, b, c, c, b, d);
     }

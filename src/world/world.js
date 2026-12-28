@@ -17,7 +17,7 @@ import {
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
   Object3D, BoxGeometry, ConeGeometry, Group, Vector3, MathUtils, DoubleSide, Float32BufferAttribute,
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
-  Box3, Sphere, BufferAttribute,
+  Box3, Sphere, BufferAttribute, Frustum,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { heightAt, normalAt, gridHeight, gridCoordinate, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
@@ -45,6 +45,8 @@ import { iceUniforms, makeIce } from './ice.js';
 import { makeLakes, makeRiver } from './river.js';
 import { makeReeds } from './reeds.js';
 import { drawRoads } from './roads.js';
+import { inBlocks } from './blocks.js';
+import { wellOut } from '../sim/bohinj.js';
 import { drawGoals, drawPower } from './power.js';
 import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
@@ -430,7 +432,7 @@ function inCells(list, size) {
  * those out of view aren't drawn. They share the corners, colours and slopes
  * worked out for the whole, so there are no seams.
  */
-export function inTiles(geo, material, seg, n) {
+export function inTiles(geo, material, seg, n, hidden = null) {
   const group = new Group();
   const whole = geo.index.array; // (six corners a square, row by row)
   const p = geo.attributes.position;
@@ -439,13 +441,15 @@ export function inTiles(geo, material, seg, n) {
   for (let tz = 0; tz < n; tz++) {
     for (let tx = 0; tx < n; tx++) {
       const [x0, x1, z0, z1] = [edge(tx), edge(tx + 1), edge(tz), edge(tz + 1)];
-      const index = new whole.constructor((x1 - x0) * (z1 - z0) * 6);
+      let index = new whole.constructor((x1 - x0) * (z1 - z0) * 6);
       const box = new Box3();
       for (let z = z0, at = 0; z < z1; z++) {
         const row = whole.subarray((z * seg + x0) * 6, (z * seg + x1) * 6);
         index.set(row, at);
         at += row.length;
       }
+      if (hidden) index = index.filter((_, k) => !hidden(x0 + (Math.floor(k / 6) % (x1 - x0)), z0 + Math.floor(k / 6 / (x1 - x0))));
+      if (!index.length) continue;
       for (const i of index) box.expandByPoint(v.fromBufferAttribute(p, i));
       const tile = new BufferGeometry();
       for (const [name, a] of Object.entries(geo.attributes)) tile.setAttribute(name, a);
@@ -461,12 +465,24 @@ export function inTiles(geo, material, seg, n) {
   return group;
 }
 
+/** f(a, b) for small whole numbers, remembered (inTiles asks for each square six times). */
+function memo(f) {
+  const known = new Map();
+  return (a, b) => {
+    const k = a * 65536 + b;
+    if (!known.has(k)) known.set(k, f(a, b));
+    return known.get(k);
+  };
+}
+
 /** The ground's slope at (x, z) as a plane [nx, ny, nz, d]: nx x + ny y + nz z + d is the height above it. */
 export function groundPlane(x, z) {
   const n = normalAt(x, z, new Vector3());
   return [n.x, n.y, n.z, -(n.x * x + n.y * heightAt(x, z) + n.z * z)];
 }
 
+const _seen = new Frustum();
+const _seenMatrix = new Matrix4();
 const HILLY = 40; // m between a site's highest and lowest ground, to be worth hillDepth
 
 /**
@@ -510,6 +526,7 @@ export class World {
   constructor(obstacles, opts = {}) {
     this.obstacles = obstacles;
     this.quality = opts.quality ?? QUALITY.high;
+    this.pixelsHigh = 1080; // the picture's height (set by main.js)
     setScanDetail(this.quality.scanPx);
     // The ground, trees, buildings and fences drawn from the site data, which
     // Google's photorealistic tiles replace when they're on.
@@ -970,6 +987,14 @@ export class World {
     if (this.volClouds?.enabled) this.volClouds.render(renderer, camera);
   }
 
+  /** Draw what Lake Bohinj reflects, if it's in view (before the scene). */
+  drawReflection(renderer, camera) {
+    if (!this.mirror) return;
+    _seen.setFromProjectionMatrix(_seenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const { water, middle } = this.lake;
+    if ([water, middle].some((m) => m?.visible && _seen.intersectsBox(m.geometry.boundingBox))) this.mirror.draw(renderer, camera);
+  }
+
   /** 3D clouds (Medium and High graphics) on or off. */
   setVolumetricClouds(on) {
     // Avoid generating the 3D noise texture and allocating render targets
@@ -1073,7 +1098,9 @@ export class World {
       this.scene.add(this.alpine.group);
       this.builtScenery.push(this.alpine.group);
     }
-    const ground = inTiles(geo, addLandingShadows(mat), seg, GROUND_TILES);
+    // (Not the bed of Lake Bohinj, out where the water hides it.)
+    const under = LOCATION.layout.bohinj && memo((ix, iz) => wellOut(gridCoordinate(ix), gridCoordinate(iz), gridCoordinate(ix + 1), gridCoordinate(iz + 1)));
+    const ground = inTiles(geo, addLandingShadows(mat), seg, GROUND_TILES, under);
     this.scene.add(ground);
     this.terrainMesh = ground;
     ground.userData.kind = 'terrain';
@@ -1082,7 +1109,8 @@ export class World {
     const lake = makeLake(tex);
     if (lake) {
       if (lake.bed) lake.bed.renderOrder = SOLID.ground;
-      const meshes = [lake.bed, lake.water].filter(Boolean);
+      const meshes = [lake.bed, lake.water, lake.middle].filter(Boolean);
+      if (lake.middle) lake.middle.renderOrder = SOLID.ground;
       this.scene.add(...meshes);
       this.builtScenery.push(...meshes);
       this.lake = lake;
@@ -1319,11 +1347,12 @@ export class World {
     this.roofSnow = null;
     if (ob.buildings.length) {
       this.buildingDetails = new BuildingDetails(this.quality);
-      const houses = buildingsMesh(ob.buildings, LOCATION.id, this.buildingDetails);
-      addSnowCover(addCloudShadows(houses.material), { roofs: true });
+      const all = buildingsMesh(ob.buildings, LOCATION.id, this.buildingDetails);
+      all.userData.kind = 'building';
+      const houses = inBlocks(all);
+      addSnowCover(addCloudShadows(all.material), { roofs: true });
       snowUniforms.uRoofDepth.value = LOCATION.data?.ski ? 2.4 : 1; // (a mountain winter's)
       this.roofSnow = new RoofSnow(houses.userData.roofs, this.quality);
-      houses.userData.kind = 'building';
       this.scene.add(houses, this.buildingDetails.mesh, this.roofSnow.group);
     }
     for (const f of ob.fences) {
@@ -1455,6 +1484,7 @@ export class World {
     const lodTrees = [];
     const lodConifers = [];
     this.trees = { trunks: [], conTrunks: [], crowns: [], conifers: [] };
+    this.farTrunks = [];
     for (const set of sets) {
       if (!set.trees.length) continue;
       const count = set.trees.length;
@@ -1507,6 +1537,15 @@ export class World {
         m.userData.kind = 'tree';
         m.userData.trees = set.trees; // instance order isn't tree order: see treeAt in the editor
         this.scene.add(m);
+      }
+      // (How thick the thickest here is, at the foot: see updateLod.)
+      if (set.trunks[0] === farTrunk) {
+        for (const [m, d] of [[trunks[0], 0.044], [conTrunks, 0.036]]) {
+          if (!m.count) continue;
+          let widest = 0;
+          for (let i = 0; i < m.count; i++) widest = Math.max(widest, Math.hypot(...m.instanceMatrix.array.subarray(i * 16, i * 16 + 3)));
+          this.farTrunks.push({ mesh: m, thick: d * widest });
+        }
       }
       this.trees.trunks.push(...trunks);
       this.trees.conTrunks.push(conTrunks);
@@ -1743,6 +1782,14 @@ export class World {
     const all = !view || !!this.shadows?.light.shadow.needsUpdate;
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z, false, camPos.y, zoom, view, all)) this.#syncTwigs(lod);
     this.ski?.move(this.liftTime, this.lodAt, view);
+    this.river?.boulders.userData.near(camPos);
+    // Distant trunks, below their crowns' pictures: not once even the
+    // thickest there is only a third of a pixel wide.
+    const wide = ((camera?.isPerspectiveCamera ? camera.projectionMatrix.elements[5] : 2.4) * this.pixelsHigh) / 2;
+    for (const { mesh, thick } of (!this.googleMode && this.farTrunks) || []) {
+      const { center, radius } = mesh.boundingSphere;
+      mesh.visible = thick * wide > 0.33 * (center.distanceTo(camPos) - radius);
+    }
     // (The nearest ground first: see layers.js.)
     for (const o of this.terrainMesh?.children ?? []) o.renderOrder = SOLID.ground + byDistance(o.geometry.boundingBox.distanceToPoint(camPos));
   }

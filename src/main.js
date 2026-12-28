@@ -43,6 +43,7 @@ import { cloudSettingKey, loadSettings, saveSettings } from './ui/settings.js';
 import { EngineSound } from './audio/engine.js';
 import { LOCATION, listedLocations, clubAngle, clubToWorld, pilotSpot } from './sim/location.js';
 import { FramePacer } from './view/pacer.js';
+import { Sharpness } from './view/sharpness.js';
 import { QUALITY, qualityPreset, viewDistance } from './world/quality.js';
 import { tunedDef, loadTuning } from './sim/tuning.js';
 import { GoogleTiles } from './world/googleTiles.js';
@@ -890,7 +891,7 @@ const panel = new Panel(document.getElementById('panel'), {
     if (key === 'aircraft' || key === 'aiFlyers' || key === 'aiAircraft') applyAi();
     if (key === 'aiFlyers') panel.render(); // shows or hides the AI aircraft choice
     if (key === 'windDir' || key === 'windSpeed') updateAiStripSoon();
-    if (key === 'fpsLimit' || key === 'vsync') applyPacing();
+    if (['fpsLimit', 'vsync', 'autoSharpness'].includes(key)) applyPacing();
     if (key === 'location') changeField(value);
     if (key === 'grassDistance') world.setGrassDistance(value);
     // The scenery is built for these once, so they take effect on a reload.
@@ -917,7 +918,7 @@ const panel = new Panel(document.getElementById('panel'), {
   onReset: resetAircraft,
   perfReport: () => perf.report([
     `${LOCATION.name} · ${qualityPreset(settings).name} · ${CAMERA_LABELS[rig.mode]} · day ${settings.dayOfYear}, ${settings.timeOfDay} h · snow ${Math.round(world.snow.cover * 100)}%`,
-    `Scenery distance ${settings.viewDistance || 'unlimited'} · grass ${settings.grassDistance} · ${settings.aiFlyers} AI flyers · ${settings.fpsLimit ? `limit ${settings.fpsLimit} fps` : 'no frame rate limit'} · vsync ${settings.vsync ? 'on' : 'off'} · ${window.innerWidth}×${window.innerHeight} at ${window.devicePixelRatio}×`,
+    `Scenery distance ${settings.viewDistance || 'unlimited'} · grass ${settings.grassDistance} · ${settings.aiFlyers} AI flyers · ${settings.fpsLimit ? `limit ${settings.fpsLimit} fps` : 'no frame rate limit'} · vsync ${settings.vsync ? 'on' : 'off'} · ${window.innerWidth}×${window.innerHeight} at ${window.devicePixelRatio}× · sharpness ${Math.round(sharp * 100)}%${settings.autoSharpness ? '' : ' (fixed)'}`,
     navigator.userAgent,
     ...position(),
     '',
@@ -1195,10 +1196,22 @@ document.getElementById('start').addEventListener('click', () => {
 });
 window.addEventListener('pointerdown', () => sound.start(), { once: true });
 
+// Fewer pixels while the graphics card can't keep up (src/view/sharpness.js).
+const sharpness = new Sharpness();
+const fullRatio = () => Math.min(window.devicePixelRatio, MAX_DPR);
+let sharp = 1; // now
+let sharpNext = 1; // from the next frame
+function setSharpness(k) {
+  if (k === sharp) return;
+  sharp = k;
+  renderer.setPixelRatio(fullRatio() * k);
+}
+
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.setSize(w, h, false);
+  world.pixelsHigh = h * fullRatio();
   rig.resize(w / h);
   osd.resize(w, h, Math.min(window.devicePixelRatio, MAX_DPR));
 }
@@ -1225,13 +1238,19 @@ const windsockPos = new Vector3(obstacles.windsock?.x ?? 0, obstacles.windsock?.
 function applyPacing() {
   pacer.limit = perf.limit = Math.max(0, Number(settings.fpsLimit) || 0);
   pacer.vsync = perf.vsync = settings.vsync !== false;
+  sharpness.limit = pacer.limit;
+  sharpness.on = settings.autoSharpness !== false;
+  sharpness.reset();
+  sharpNext = 1;
 }
 
 function frame(now) {
   pacer.idle = paused;
+  setSharpness(sharpNext); // (first: it clears the picture)
   perf.begin('Flight');
   // (The first frame's timestamp can be just before `last`.)
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  const sinceLast = now - last;
+  const dt = Math.min(0.05, Math.max(0, sinceLast / 1000));
   last = now;
 
   const ctl = input.update(dt);
@@ -1422,6 +1441,7 @@ function frame(now) {
     perf.mark('3D clouds', true);
     world.renderClouds(renderer, rig.camera); // (3D clouds on Medium and High)
     perf.mark('Drawing the view', true);
+    world.drawReflection(renderer, rig.camera);
     renderer.render(world.scene, rig.camera);
     glare.draw(renderer);
   }
@@ -1459,6 +1479,7 @@ function frame(now) {
   sound.paused = paused && performance.now() > volumeHeardUntil;
   sound.update(heard, heard === aircraft ? dist : eye.distanceTo(heard.position), fpv, eye);
   perf.end(!paused);
+  if (!paused) sharpNext = sharpness.frame(sinceLast, fullRatio());
 }
 
 // Before the Fly button comes on: get the graphics card ready, so the first
@@ -1481,6 +1502,7 @@ setStage('Preparing the graphics…', 0.6);
 await nextFrame();
 world.updateShadows(); // (first: so the trees behind you are there for the shadow map)
 world.updateLod(rig.camera.position, rig.camera);
+world.drawReflection(renderer, rig.camera);
 renderer.render(world.scene, rig.camera);
 {
   // Wait for the graphics card to have done it: drawing is queued, so

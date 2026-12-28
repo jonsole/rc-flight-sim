@@ -7,7 +7,7 @@
 // by the banks (each piece of the pattern travels a few metres, then a new
 // one fades in: two at a time). Glacier melt: milky grey-green, clear only
 // in the last few decimetres at the edge.
-import { BufferGeometry, ShapeUtils, Vector2, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
+import { BufferGeometry, ShapeUtils, Vector2, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
 import { BANK, JOIN, OUTLET, RIVER, RIVER_REACH, carved, riverAt, stations } from '../sim/routes.js';
 import { riverRocks, rockRadius } from '../sim/rocks.js';
 import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
@@ -109,16 +109,21 @@ function bed(texture) {
 /** The boulders along both banks and in the rapids (src/sim/rocks.js: planes hit them). */
 function boulders() {
   const root = new Group();
-  const lump = new IcosahedronGeometry(1, 1);
-  const p = lump.attributes.position;
+  const stretches = [];
   const v = new Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    v.multiplyScalar(rockRadius(v.x, v.y, v.z));
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  lump.deleteAttribute('uv');
-  lump.computeVertexNormals(); // (each face its own: broken stone)
+  const [plain, lump] = [0, 1].map((detail) => {
+    const g = new IcosahedronGeometry(1, detail);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).normalize();
+      v.multiplyScalar(rockRadius(v.x, v.y, v.z));
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.deleteAttribute('uv');
+    g.computeVertexNormals(); // (each face its own: broken stone)
+    return g;
+  });
+  const dark = new MeshBasicMaterial();
   const mat = addSnowCover(addCloudShadows(stone(new MeshLambertMaterial({ color: '#ffffff' }))));
   const o = new Object3D();
   const c = new Color();
@@ -126,7 +131,7 @@ function boulders() {
   // (In stretches, so those out of sight aren't drawn.)
   for (let from = 0; from < rocks.length;) {
     let to = from;
-    while (to < rocks.length && rocks[to].s >= rocks[from].s && rocks[to].s - rocks[from].s < 180) to++;
+    while (to < rocks.length && rocks[to].s >= rocks[from].s && rocks[to].s - rocks[from].s < 90) to++;
     const m = new InstancedMesh(lump, mat, to - from);
     for (let i = from; i < to; i++) {
       const k = rocks[i];
@@ -138,10 +143,27 @@ function boulders() {
       m.setColorAt(i - from, c.setRGB(...k.tone));
     }
     m.computeBoundingSphere();
-    m.receiveShadow = m.castShadow = true;
-    root.add(m);
+    m.receiveShadow = true;
+    // Its shadow: the plain shape, only for the shadow map (its layer: see
+    // useShadowLayers), which is drawn once, wherever you were then.
+    const sh = new InstancedMesh(plain, dark, to - from);
+    sh.instanceMatrix = m.instanceMatrix;
+    sh.boundingSphere = m.boundingSphere;
+    sh.castShadow = true;
+    sh.layers.set(1);
+    root.add(m, sh);
+    stretches.push(m);
     from = to;
   }
+  // The full shape close by, a plainer one further off, and none at all
+  // where the largest would be a pixel or two.
+  root.userData.near = (at) => {
+    for (const m of stretches) {
+      const d = m.boundingSphere.center.distanceTo(at) - m.boundingSphere.radius;
+      m.visible = d < 450;
+      m.geometry = d < 45 ? lump : plain;
+    }
+  };
   return root;
 }
 

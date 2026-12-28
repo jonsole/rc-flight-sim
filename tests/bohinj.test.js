@@ -177,3 +177,14 @@ it('runs its banks on unbroken past the old bridge, from the lake to the river',
     expect(Math.abs(heightAt(-x - 0.1, side * z) - heightAt(-x, side * z))).toBeLessThan(0.15);
   }
 });
+
+it('leaves out the bed of the lake only where the water is solid over it', async () => {
+  const { shoreDistance, wellOut } = await import('../src/sim/bohinj.js');
+  let out = 0;
+  for (let x = -4200; x < -20; x += 48) for (let z = -1100; z < 400; z += 48) {
+    if (!wellOut(x, z, x + 48, z + 48)) continue;
+    out++;
+    for (let i = 0; i <= 16; i++) for (let j = 0; j <= 16; j++) expect(shoreDistance(x + i * 3, z + j * 3)).toBeLessThan(-14);
+  }
+  expect(out).toBeGreaterThan(700);
+});

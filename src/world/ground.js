@@ -314,6 +314,9 @@ export function addGroundDetail(material, opts = {}) {
         ${river?.cutOut ?? ''}
 #ifdef SHORE_MAP
         float offShore = shoreDistance(p);
+        // (Out where the water's solid: its depth is set back a little, so what's
+        // just under it would win. water.js.)
+        if (offShore < -16.0 && vGroundWorld.y < LAKE_LEVEL) discard;
   #ifdef SHORE_MESH
         // The bank, and just under the water (water.js).
         if (offShore < 0.0 && p.x < ${SHORE_FROM.toFixed(1)} && vGroundWorld.y > LAKE_LEVEL - ${(WATERLINE - 0.002).toFixed(3)}) discard;

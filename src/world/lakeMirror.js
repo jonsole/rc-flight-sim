@@ -224,7 +224,8 @@ export function lakeMirror(water, town, width, light) {
   }
   add(valley(),true);
   add(skyline(town.geometry));
-  water.onBeforeRender = (renderer, _, camera) => {
+  /** Draw what the lake reflects, before the picture it's in: stopping halfway through that to do it costs a phone dear. */
+  const draw = (renderer, camera) => {
     const previous = renderer.getRenderTarget();
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(clear);
@@ -251,6 +252,7 @@ export function lakeMirror(water, town, width, light) {
   });
   let woods = null;
   return {
+    draw,
     trees(lods, atlas) {
       if (woods) {
         scene.remove(woods.mesh);

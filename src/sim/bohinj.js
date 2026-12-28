@@ -72,6 +72,16 @@ export function shoreQ(x, z) {
   return Math.max(0, 1 + shoreDistance(x, z) / REACH);
 }
 
+const DEEP = 15; // m from the shore: from here on the water hides its bed (src/world/water.js)
+/** Is all of this rectangle well out in the lake, where its bed can't be seen? */
+export function wellOut(x0, z0, x1, z1) {
+  const [n, m] = [x1 - x0, z1 - z0].map((l) => Math.max(1, Math.ceil(l / 8)));
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    if (shoreDistance(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * j) / m) > -DEEP - 6) return false;
+  }
+  return true;
+}
+
 /** Depth of the lake `inside` m in from its edge: a pale shelf, then a steep drop. */
 export function shelf(inside) {
   const t = Math.min(1, Math.max(0, (inside - 9) / 38));
