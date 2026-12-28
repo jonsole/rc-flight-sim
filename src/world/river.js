@@ -11,7 +11,8 @@ import { BufferGeometry, ShapeUtils, Vector2, Color, DataTexture, DataUtils, Flo
 import { BANK, JOIN, OUTLET, RIVER, RIVER_REACH, carved, riverAt, stations } from '../sim/routes.js';
 import { riverRocks, rockRadius } from '../sim/rocks.js';
 import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
-import { heightAt } from '../sim/terrain.js';
+import { gridSurfaceAt, heightAt } from '../sim/terrain.js';
+import { hang, hangSkirts } from './skirts.js';
 import { LOCATION } from '../sim/location.js';
 import { addGroundDetail, groundTint } from './ground.js';
 import { addCloudShadows, WATER_SHADE_GLSL } from './clouds.js';
@@ -70,12 +71,29 @@ function bed(texture) {
       groundTint(x, z, h, tint).toArray(col, col.length);
     },
   );
+  // (On steep banks they aren't quite as high as each other.)
+  const add = (x, y, z) => {
+    pos.push(x, y, z);
+    uv.push(x / 6, -z / 6);
+    groundTint(x, z, y, tint).toArray(col, col.length);
+  };
+  const skirts = hangSkirts(pos, index, add, (x, z) => riverAt(x, z, true)?.d ?? 99, BANK + 0.2, (y, x, z) => [Math.max(y, gridSurfaceAt(x, z)), Math.min(y, gridSurfaceAt(x, z)) - 1]);
+  // (And across its end by a lake, where the terrain stops being cut.)
+  if (OUTLET) for (let u = -30; u < 30; u += 0.5) {
+    const up = (v) => {
+      const [x, z] = [OUTLET.x - OUTLET.dz * v, OUTLET.z + OUTLET.dx * v];
+      const [y, h] = [heightAt(x, z), gridSurfaceAt(x, z)];
+      return [x, Math.max(y, h), Math.min(y, h) - 1, z];
+    };
+    hang(pos, index, add, [up(u), up(u + 0.5)], skirts);
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   g.setIndex(index);
   g.computeVertexNormals();
+  for (const k of skirts) g.attributes.normal.setXYZ(k, 0, 1, 0); // (lit as the ground is)
   const map = texture.clone();
   map.repeat.set(1, 1);
   // (The same meadow and forest floor as the ground it meets.)

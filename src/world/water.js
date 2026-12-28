@@ -8,6 +8,7 @@
 // glints where the sun's reflection falls, and underneath it's clear in the
 // shallows (the bed shows), dark peaty green-brown where it's deep. Built on
 // a Lambert material so it takes the scene's light, haze and mist.
+import { hang, hangSkirts } from './skirts.js';
 import { BufferGeometry, PlaneGeometry, Mesh, MeshLambertMaterial, Color, Vector3, Vector2, Float32BufferAttribute } from 'three';
 import { FLOAT_GLSL, rippleUniforms } from '../view/floatRipples.js';
 import { bohinjReflection } from './lakeMirror.js';
@@ -254,6 +255,8 @@ function makeShallows(groundTexture) {
   const uv = [];
   const col = [];
   const index = [];
+  const bank = []; // (its triangles)
+  const skirts = [];
   const tint = new Color();
   const add = (x, y, z) => {
     pos.push(x, y, z);
@@ -284,26 +287,42 @@ function makeShallows(groundTexture) {
       if (!at.has(k)) {
         const [px, pz] = [x + ((x1 - x) * i) / n, z + (C * j) / n];
         // (Lying just over the ground where it runs out.)
-        at.set(k, add(px, heightAt(px, pz) + 0.03 * Math.min(1, Math.max(0, shoreDistance(px, pz) - SHORE_WIDE + 2)), pz));
+        // Never below the floor: a square reaching from the deep to dry land
+        // would dip under it past the water's edge, where the floor stops,
+        // leaving a slit with the sky showing through.
+        const y = heightAt(px, pz) + 0.03 * Math.min(1, Math.max(0, shoreDistance(px, pz) - SHORE_WIDE + 2));
+        at.set(k, add(px, Math.max(y, LAKE.level - WATERLINE + 0.004), pz));
       }
       return at.get(k);
     };
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const ds = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => [x + ((x1 - x) * a) / n, z + (C * b) / n]);
       const off = ds.map(([a, b]) => shoreDistance(a, b));
+      // (And one along its end by the bridge, on the ground's side of it.)
+      if (i === n - 1 && x1 === SHORE_FROM) for (let k = 0; k < 4; k++) {
+        const up = (f) => { const v = ds[1][1] + (ds[3][1] - ds[1][1]) * f; const y = gridSurfaceAt(x1, v); return [x1 + 0.03, y, y - 2, v]; };
+        hang(pos, index, add, [up(k / 4), up((k + 1) / 4)], skirts);
+      }
       if (Math.max(...off) < 0) continue;
       // (Past the bank, only where the ground there is still too low.)
       if (Math.min(...off) > SHORE_WIDE && ds.every(([a, b]) => heightAt(a, b) - gridSurfaceAt(a, b) < 0.01)) continue;
       const [a, b, c, d] = [corner(i, j), corner(i, j + 1), corner(i + 1, j), corner(i + 1, j + 1)];
-      index.push(a, b, c, c, b, d);
+      bank.push(a, b, c, c, b, d);
     }
   }
+  // Along the water, where the bank is trimmed to the shoreline a step above
+  // the lake's floor, and where the hillside takes over.
+  // (Twice: down the lake the squares are big enough for the first to stray
+  // over the line, and be trimmed off.)
+  const [shore, inland] = [0.25, 1.4].map((at) => hangSkirts(pos, bank, add, shoreDistance, at, (y) => [y, Math.min(y, LAKE.level - WATERLINE) - 0.02]));
+  const hillside = hangSkirts(pos, bank, add, shoreDistance, SHORE_WIDE, (y, x, z) => [Math.max(y, gridSurfaceAt(x, z)), Math.min(y, gridSurfaceAt(x, z)) - 1], (x) => (x > -300 ? 4 : 1));
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
-  g.setIndex(index);
+  g.setIndex(index.concat(bank));
   g.computeVertexNormals();
+  for (const list of [skirts, shore, inland, hillside]) for (const k of list) g.attributes.normal.setXYZ(k, 0, 1, 0); // (lit as the ground is)
   const mat = addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { alpine: true, shore: true }));
   const bed = new Mesh(g, addSnowCover(addCloudShadows(mat), { sparkle: true }));
   bed.receiveShadow = true;

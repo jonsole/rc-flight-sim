@@ -288,7 +288,7 @@ export function addGroundDetail(material, opts = {}) {
         // has come up to the field).
         float lakeK = lakeCarve(p);
   #ifdef LAKE_BED
-        if (lakeK > -0.002) discard;
+        if (lakeK > -0.0003) discard; // (overlapping a little, or pinholes show)
   #else
         if (lakeK <= -0.002) discard;
   #endif
@@ -298,8 +298,8 @@ export function addGroundDetail(material, opts = {}) {
         float offShore = shoreDistance(p);
   #ifdef SHORE_MESH
         // The bank, and just under the water (water.js).
-        if (offShore < 0.0 && vGroundWorld.y > LAKE_LEVEL - ${(WATERLINE - 0.002).toFixed(3)}) discard;
-        if (offShore > 0.0 && vGroundWorld.y < LAKE_LEVEL - ${(WATERLINE - 0.002).toFixed(3)} && offShore > 0.4) discard;
+        if (offShore < 0.0 && p.x < ${SHORE_FROM.toFixed(1)} && vGroundWorld.y > LAKE_LEVEL - ${(WATERLINE - 0.002).toFixed(3)}) discard;
+        if (offShore > 0.0 && vGroundWorld.y < LAKE_LEVEL - ${(WATERLINE - 0.002).toFixed(3)} && offShore > 2.0) discard;
   #else
         // The grid leaves it out: its triangles meet the water in steps.
         if (p.x < ${SHORE_FROM.toFixed(1)} && offShore < ${(SHORE_WIDE - 0.5).toFixed(1)} && (offShore > 0.0 || vGroundWorld.y > LAKE_LEVEL - ${(WATERLINE + 0.01).toFixed(3)})) discard;

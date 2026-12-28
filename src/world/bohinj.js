@@ -233,7 +233,7 @@ function drawChurch(s) {
 
 /** Wooden piers on posts, and the smaller bridges: a deck and railings. */
 function drawDecks(s) {
-  for (const { a, b, w, y, posts, rail } of decks()) {
+  for (const { a, b, w, y, y1 = y, posts, rail } of decks(heightAt)) {
     const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
     const l = Math.hypot(dx, dz);
     const turn = [0, -Math.atan2(dz, dx), 0];
@@ -252,14 +252,25 @@ function drawDecks(s) {
       }
     } else {
       const [x, z] = at(.5, 0);
-      s.box(x, y - .05, z, l + .6, .1, w - .5, '#6f6c67', turn);
-      s.box(x, y - .32, z, l + .6, .5, w, '#a39c8e', turn);
+      const mid = (y + y1) / 2;
+      const lean = [0, turn[1], Math.atan2(y1 - y, l)];
+      s.box(x, mid - .05, z, l + .6, .1, w - .5, '#6f6c67', lean);
+      s.box(x, mid - .32, z, l + .6, .5, w, '#a39c8e', lean);
+      // Stone abutments in the banks, under both ends.
+      s.masonry = true;
+      for (const t of [.6 / l, 1 - .6 / l]) {
+        const [u, v] = at(t, 0);
+        const top = y + (y1 - y) * t - .5;
+        const foot = Math.min(...[-.5, 0, .5].map((o) => heightAt(...at(t, o * w)))) - .8;
+        if (top - foot > .3) s.box(u, (top + foot) / 2, v, 1.4, top - foot, w + .2, '#958879', turn);
+      }
+      s.masonry = false;
       if (rail) for (const o of [-w / 2 + .08, w / 2 - .08]) {
         const [u, v] = at(.5, o);
-        for (const h of [.55, 1]) s.box(u, y + h, v, l + .4, .09, .07, '#6b513a', turn);
+        for (const h of [.55, 1]) s.box(u, mid + h, v, l + .4, .09, .07, '#6b513a', lean);
         for (let k = 0; k <= Math.ceil(l / 2); k++) {
           const [p, q] = at(k / Math.ceil(l / 2), o);
-          s.box(p, y + .5, q, .11, 1.05, .11, '#5e4632', turn);
+          s.box(p, y + (y1 - y) * k / Math.ceil(l / 2) + .5, q, .11, 1.05, .11, '#5e4632', turn);
         }
       }
     }

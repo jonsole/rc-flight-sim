@@ -8,6 +8,7 @@
 // distance. All in one mesh, the lesser roads first, so that a main road
 // runs unbroken across the ones that join it.
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
+import { decks } from '../sim/bohinj.js';
 import { LOCATION } from '../sim/location.js';
 import { TERRAIN_SEGMENTS, gridCoordinate, gridIndex, heightAt } from '../sim/terrain.js';
 import { addCloudShadows } from './clouds.js';
@@ -66,6 +67,22 @@ export function onTerrain(poly, emit) {
   }
 }
 
+/** A piece of road, less what a bridge's deck carries (it'd run down the bank under it). */
+export function offDecks(poly, bridges) {
+  let left = [poly];
+  for (const { a, b, w } of bridges) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [ux, uz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const [from, to] = [ux * a[0] + uz * a[1] + 0.3, ux * b[0] + uz * b[1] - 0.3];
+    left = left.flatMap((q) => {
+      // (Only a road running along it: its middle within the deck.)
+      const across = q.reduce((t, [x, z]) => t + (x - a[0]) * uz - (z - a[1]) * ux, 0) / q.length;
+      return Math.abs(across) > w / 2 ? [q] : [cut(q, ux, uz, from), cut(q, -ux, -uz, -to)].filter((r) => r.length >= 3);
+    });
+  }
+  return left;
+}
+
 /** The points of a line that it needs: straight stretches in one piece (up to 24 m). */
 function straightened(pts) {
   const out = [[pts[0], pts[1]]];
@@ -88,6 +105,7 @@ function ribbons(lines) {
   const nor = [];
   const road = [];
   const normal = new Vector3();
+  const bridges = LOCATION.layout.bohinj ? decks(heightAt).filter((d) => d.rail) : [];
   const put = ([x, z, u, s], w, kind) => {
     pos.push(x, heightAt(x, z), z);
     // (The broad slope, as the terrain's smoothed shading has it.)
@@ -111,7 +129,7 @@ function ribbons(lines) {
       const quad = [[...sides[i - 1][0], half, s], [...sides[i - 1][1], -half, s], [...sides[i][1], -half, s + l], [...sides[i][0], half, s + l]];
       s += l;
       // (Paint in the kind's fraction: .25 a centre line, .5 edge lines too.)
-      onTerrain(quad, (poly) => {
+      for (const part of offDecks(quad, bridges)) onTerrain(part, (poly) => {
         for (let k = 1; k < poly.length - 1; k++) {
           // Facing up, whichever way round it came.
           const [a, b, c] = [poly[0], poly[k], poly[k + 1]];

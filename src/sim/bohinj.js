@@ -3,7 +3,7 @@
 // bridge, which runs along z (the site's survey, src/locations/bohinj.json,
 // is turned to match: tools/bake_bohinj.py).
 import { LOCATION } from './location.js';
-import { OUTLET, channel } from './routes.js';
+import { BANK, OUTLET, channel, riverAt } from './routes.js';
 
 // How far each point is from the mapped shoreline (m; negative in the lake),
 // on a STEP m grid: exact within REACH of it, just REACH beyond.
@@ -195,15 +195,16 @@ export function villageShapes(ground) {
     ...churchShapes().map((b) => ({ type: 'building', name: 'St John the Baptist', b })),
     { type: 'cone', name: 'St John the Baptist', x: churchAt(church.tower.x, church.tower.z)[0], z: churchAt(church.tower.x, church.tower.z)[1], r: 2.6, y0: church.tower.eave, h: church.tower.spire - church.tower.eave },
     ...wall,
-    ...deckShapes(),
+    ...deckShapes(ground),
   ];
 }
 
 /**
  * The lake's piers and the smaller bridges, as decks: { a, b (ends, [x, z]),
- * w, y (top), posts, rail, name }.
+ * w, y (top), y1 (at b, if it slopes), posts, rail, name }. `height(x, z)` is
+ * the ground's.
  */
-export function decks() {
+export function decks(height) {
   const d = LOCATION.data;
   const out = [];
   const level = LOCATION.layout.lake.level;
@@ -232,12 +233,33 @@ export function decks() {
       for (let i = 0; i < n; i++) out.push({ a: [pts[2 * i], pts[2 * i + 1]], b: [pts[2 * i + 2], pts[2 * i + 3]], w, y: level + 0.55, posts: true, name: 'a pier' });
     }
   }
-  for (const { w, y, pts } of d?.bridges ?? []) out.push({ a: [pts[0], pts[1]], b: [pts[2], pts[3]], w, y, rail: true, name: 'a bridge' });
+  for (const { w, pts } of d?.bridges ?? []) {
+    // From the road's height on one side to its height on the other, each end
+    // reaching out over the bank to where the ground levels off.
+    const l = Math.hypot(pts[2] - pts[0], pts[3] - pts[1]);
+    const [ux, uz] = [(pts[2] - pts[0]) / l, (pts[3] - pts[1]) / l];
+    const [a, b] = [[pts[0], pts[1], -1], [pts[2], pts[3], 1]].map(([x, z, s]) => {
+      const at = (out) => [x + ux * s * out, z + uz * s * out];
+      let far = 0;
+      while (far < 14 && ((riverAt(...at(far))?.d ?? 99) < BANK || height(...at(far + 2)) - height(...at(far)) > 0.16)) far += 0.5;
+      return at(far);
+    });
+    out.push({ a, b, w, y: height(...a) + 0.07, y1: height(...b) + 0.07, rail: true, name: 'a bridge' });
+  }
   return out.filter(({ a, b }) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 1);
 }
 
 /** The decks as solid shapes: slabs, and a bridge's railings. */
-const deckShapes = () => decks().flatMap(({ a, b, w, y, rail, name }) => {
+const deckShapes = (height) => decks(height).flatMap(({ a, b, w, y, y1 = y, rail, name }) => {
+  // (One that slopes, in level pieces.)
+  const n = Math.max(1, Math.ceil(Math.abs(y1 - y) / 0.06));
+  if (n > 1) return Array.from({ length: n }, (_, k) => {
+    const [p, q] = [k / n, (k + 1) / n].map((t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    return deckShape({ a: p, b: q, w, y: y + ((y1 - y) * (k + 0.5)) / n, rail, name });
+  }).flat();
+  return deckShape({ a, b, w, y, rail, name });
+});
+const deckShape = ({ a, b, w, y, rail, name }) => {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const [ux, uz] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
   const slab = (c, half, y0, y1) => {
@@ -249,4 +271,4 @@ const deckShapes = () => decks().flatMap(({ a, b, w, y, rail, name }) => {
     } };
   };
   return [slab(0, w / 2, y - (rail ? 0.6 : 0.2), y), ...(rail ? [slab(w / 2 - 0.08, 0.08, y, y + 1.05), slab(0.08 - w / 2, 0.08, y, y + 1.05)] : [])];
-});
+};

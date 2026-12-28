@@ -101,6 +101,7 @@ function treeMaterial(atlas, uniforms) {
         trunk = position.z;
         if (trunk > .5) {
           p += right*position.x*aBark.w;
+          p.xz -= to*.6; // (behind its crown: in the same plane they'd flicker)
           p.y = mix(aSize.w,aAt.y,position.y);
         } else {
           p += right*position.x*aSize.x;
@@ -180,9 +181,10 @@ export function lakeMirror(water, town, width, light) {
         uniform vec3 uSunDir;
         varying vec3 tint;
         varying float height;
-        varying float up;
+        varying float up, reach;
         void main() {
           vec3 p = position;
+          reach = max(0., length(position.xz) - 60.);
           up = normal.y;
           tint = color * (.62 + .52*max(0.,dot(normal,uSunDir)));
           height = p.y - (${LAKE.level.toFixed(1)});
@@ -192,9 +194,11 @@ export function lakeMirror(water, town, width, light) {
       fragmentShader: `
         ${LIT}
         varying vec3 tint;
-        varying float height, up;
+        varying float height, up, reach;
         void main() {
-          if (height < 0.) discard;
+          ${hills ? `// (Far off they're too coarse to meet the water right at its edge:
+          // they run on under it a little, or the sky'd show in between.)
+          if (height < -min(5., reach / 300.)) discard;` : 'if (height < 0.) discard;'}
           vec3 c = tint;
           ${hills ? `
           // (The wooded slopes: brown once the beeches are bare.)

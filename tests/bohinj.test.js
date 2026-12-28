@@ -148,3 +148,20 @@ it('has level ground under the whole mown strip, as it is drawn (a flat sheet)',
     expect(Math.abs(env.ground.baseHeightAt(x + a, z + b) - y)).toBeLessThan(0.002);
   }
 });
+
+it('joins its smaller bridges to the road at both ends', async () => {
+  const { heightAt } = await import('../src/sim/terrain.js');
+  const { decks } = await import('../src/sim/bohinj.js');
+  const bridges = decks(heightAt).filter((d) => d.rail);
+  expect(bridges).toHaveLength(10);
+  for (const { a, b, y, y1 } of bridges) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    // No step on to it, nor steep, and the ground doesn't come up through it.
+    for (const [p, h, s] of [[a, y, -1], [b, y1, 1]]) {
+      const on = [p[0] + (s * (b[0] - a[0])) / l, p[1] + (s * (b[1] - a[1])) / l];
+      expect(Math.abs(heightAt(...on) - h)).toBeLessThan(0.3);
+    }
+    expect(Math.abs(y1 - y) / l).toBeLessThan(0.15); // (a footpath on a hillside is the steepest)
+    for (let t = 0; t <= 1; t += 0.05) expect(heightAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)).toBeLessThan(y + (y1 - y) * t + 0.05);
+  }
+});
