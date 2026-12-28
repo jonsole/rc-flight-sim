@@ -237,6 +237,42 @@ describe('marks in the snow', async () => {
     expect(t2.used).toBe(0);
   });
 
+  it('thin snow is pressed right through; a narrow tail wheel leaves a narrow track', async () => {
+    const width = (t, z) => {
+      let n = 0;
+      for (let d = -0.1; d < 0.1; d += 0.0025) if (t.at(1, z + d).deep > 0.3) n++;
+      return n * 0.0025;
+    };
+    const run = (cover) => {
+      const t = new SnowTracks();
+      const a = plane();
+      a.contacts = [
+        { type: 'wheel', trackWidth: 0.046, pos: new Vector3(0, -0.1, 0.3), onGround: true, load: 4 },
+        { type: 'wheel', trackWidth: 0.01, pos: new Vector3(-0.6, -0.1, 0), onGround: true, load: 2 },
+      ];
+      roll(t, a, { cover, falling: 0 }, 3);
+      return t;
+    };
+    const [deep, thin] = [run(1), run(0.15)];
+    expect(thin.at(1, 0.3).deep).toBeGreaterThan(0.95);
+    expect(deep.at(1, 0.3).deep).toBeLessThan(0.95);
+    expect(width(deep, 0)).toBeLessThan(0.6 * width(deep, 0.3));
+    const { bedAt } = await import('../src/world/snowTracks.js');
+    for (let x = 0; x < 50; x += 5) {
+      const [r, g, b, much] = bedAt(x, 2 * x);
+      expect(Math.min(r, g, b)).toBeGreaterThan(0);
+      expect(much).toBeGreaterThan(0.15);
+      expect(much).toBeLessThan(1.5);
+    }
+  });
+
+  it('the Super Cub\'s tail wheel is far narrower than its main tyres', async () => {
+    const { buildEntry } = await import('../src/aircraft/defs.js');
+    const cub = (await import('../src/aircraft/models/fms-super-cub-1300.json')).default;
+    const by = Object.fromEntries(buildEntry(cub).def.contacts.map((c) => [c.name, c]));
+    expect(by['tail-wheel'].trackWidth).toBeLessThan(0.3 * by['wheel-L'].trackWidth);
+  });
+
   it('the snow going clears them', () => {
     const t = new SnowTracks();
     const a = plane();

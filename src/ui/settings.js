@@ -4,6 +4,7 @@ const KEY = 'rcsim.settings.v1';
 export const DEFAULT_SETTINGS = {
   cameraMode: 'los',
   aircraft: 'eflite-se5a-900', // see src/aircraft/index.js
+  fieldLaunches: {}, // selected launch site per field
   startMode: 'runway', // 'runway' | 'air' | 'saved' (your saved position: X)
   location: 'waterbeach', // flying field, see src/sim/location.js
   assist: 'as3x',      // 'off' | 'as3x' | 'safe'
@@ -58,6 +59,7 @@ export const DEFAULT_SETTINGS = {
   // AI flyers (src/ml/aiFlyers.js)
   aiFlyers: '0',         // how many, '0'..'6'
   aiAircraft: 'mix',     // 'mix' | 'same' (as yours) | an aircraft id
+  aiLabels: true,        // their names over them, and markers at the edge of the screen
   // Misc
   volume: 0.6,
   muted: false,
@@ -72,6 +74,7 @@ export const DEFAULT_SETTINGS = {
   // Debugging (src/view/perf.js)
   debugStats: 'off',     // 'off' | 'times' | 'parts'
   debugLod: false,       // colour the levels of detail
+  debugPosition: false,  // where the plane and camera are, on the screen
   fullscreen: true,      // phones and tablets: full screen when you press Fly (src/ui/fullscreen.js)
   // Touch screens
   touchControls: 'auto', // 'auto' | 'on' | 'off'

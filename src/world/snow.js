@@ -358,7 +358,14 @@ export function addSnowCover(material, opts = {}) {
           float s = smoothstep(t - e, t + e, n) * onTop * ${strength};
           #ifdef HAS_LAKE
           // None on the lake's bed under its water.
+          #ifdef SHORE_MAP
+          // (Lapped away along the very edge.)
+          // (By the bridge, where the outline runs on into the river, by height.)
+          if (sp.x < 6.0) s *= mix(smoothstep(0.25, 0.75, shoreDistance(sp) + 0.5 * (snNoise(sp / 1.9 + 3.0) - 0.5) + 0.2 * (snNoise(sp / 0.4) - 0.5)),
+            smoothstep(-0.01, 0.03, vSnowWorld.y - LAKE_LEVEL), smoothstep(-20.0, -15.0, sp.x));
+          #else
           if (lakeQ(sp) < 1.15) s *= smoothstep(-0.01, 0.03, vSnowWorld.y - LAKE_LEVEL);
+          #endif
           #endif
           vec3 snowCol = snowColour(sp, n);
           normal = normalize(mix(normal, SNOW_NORMAL, 0.6 * s * smoothstep(0.0, 0.08, snowHere)));
@@ -367,6 +374,19 @@ export function addSnowCover(material, opts = {}) {
           // A mountain snow line can be active while the valley is dry.
           // The upward-facing bonus alone must never whiten a summer tree.
           s *= smoothstep(0.0, 0.08, snowHere);
+          #ifdef FAR_GROUND
+          // Mountains: woods show dark through it (their trees aren't drawn
+          // so far off), bare in winter or evergreen, and where it's too
+          // steep for snow it's rock, not grass.
+          {
+            float wintry = smoothstep(0.2, 0.8, snowHere);
+            float bareL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            vec3 rock = vec3(1.08, 1.0, 0.92) * clamp(1.5 * bareL, 0.07, 0.24);
+            vec3 trees = vec3(0.98, 1.0, 0.92) * clamp(1.1 * bareL, 0.018, 0.05);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(rock, trees, smoothstep(0.0, 0.5, farWood)), 0.85 * farLook * wintry);
+            s *= 1.0 - 0.92 * farWood;
+          }
+          #endif
           snowMask = s;
           ${sparkle ? FIELD_SNOW : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, s);

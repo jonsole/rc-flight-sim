@@ -9,6 +9,7 @@ import { CAMERA_LABELS } from '../view/cameras.js';
 import { AIRCRAFT, getAircraft } from '../aircraft/index.js';
 import { formatHours } from '../world/sun.js';
 import { formatDay } from '../world/seasons.js';
+import { launches, launchOptions } from '../sim/launch.js';
 import { listedLocations, LOCATION } from '../sim/location.js';
 import { QUALITY, DISTANCES, GRASS_RANGES, grassRange, qualityPreset } from '../world/quality.js';
 import { googleSessions } from '../world/googleTiles.js';
@@ -157,7 +158,12 @@ export class Panel {
         el('div', { class: 'fly-col' },
           sub('Flying field'),
           this.#pick('location', Object.fromEntries(listedLocations(LOCATION.id).map((l) => [l.id, l.name]))),
-          el('p', { class: 'hint' }, LOCATION.data?.ski ? LOCATION.summary : 'Changing field reloads the simulator.'),
+          sub('Launch site'),
+          entry.def.floats && LOCATION.layout.water
+            ? el('p', { class: 'hint' }, 'Float planes start on the water.')
+            : this.#pick('launchSite', launchOptions(LOCATION.id)),
+          el('p', { class: 'hint' }, launches[LOCATION.id][this.settings.launchSite]?.hint ??
+            (LOCATION.data?.ski ? LOCATION.summary : 'Changing field reloads the simulator.')),
           sub('Challenge'),
           el('div', { class: 'pair' },
             this.#pick('challenge', Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.title]))),
@@ -179,7 +185,7 @@ export class Panel {
           (() => {
             const has = !!this.opts.hasSavedSpot?.();
             const shown = this.settings.startMode === 'saved' && !has ? 'runway' : this.settings.startMode;
-            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch downhill' : 'On the treeline strip') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
+            return this.#pick('startMode', { runway: LOCATION.data?.ski ? (entry.def.handLaunch ? 'Hand launch' : 'On the strip') : 'On the runway', air: 'In the air (30 m)', saved: 'Saved position' }, has ? [] : ['saved'], shown);
           })(),
           el('p', { class: 'hint' }, this.opts.savedSpotText?.() ?? ''),
           ...this.#aiRows(sub),
@@ -254,7 +260,7 @@ export class Panel {
     return [
       sub('AI flyers'),
       this.#pick('aiFlyers', Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((n) => [String(n), n ? String(n) : 'None']))),
-      ...(Number(this.settings.aiFlyers) ? [this.#pick('aiAircraft', kinds)] : []),
+      ...(Number(this.settings.aiFlyers) ? [this.#pick('aiAircraft', kinds), this.#check('Show their labels', 'aiLabels')] : []),
       el('p', { class: 'hint' }, 'Aeroplanes flown by small neural networks trained in this simulator: circuits, landings and aerobatics (or just flying round) on the far side from you. Only you see them; you can collide with them.'),
     ];
   }
@@ -644,13 +650,15 @@ export class Panel {
       },
     }, 'Copy results');
     return [
+      this.#check('Show position', 'debugPosition'),
+      el('p', { class: 'hint' }, 'Shows where the plane and the camera are, to report a problem by. Tap it to copy it.'),
       this.#select('Drawing times', 'debugStats', { off: 'Off', times: 'Frame rate and totals', parts: 'Everything, by part' }),
       el('p', { class: 'hint' }, 'Shows how long each frame takes, and whether the processor or the graphics card is holding it back. "By part" also times trees, grass, buildings and so on, which slows things a little itself. Graphics card times need Chrome or Edge, and not every phone gives them; triangles and draws always show.'),
       this.#check('Colour the levels of detail', 'debugLod'),
       el('div', { class: 'lod-key' }, Object.entries(LOD_COLOURS).map(([name, { css, what }]) =>
         el('div', {}, el('span', { class: 'swatch', style: `background:${css}` }), `${name}: ${what}`))),
       ...(report
-        ? [el('p', { class: 'hint' }, 'Your last ten seconds of flying:'), box, el('div', { class: 'row' }, copy)]
+        ? [el('p', { class: 'hint' }, 'Where you are, and your last ten seconds of flying if the times are on:'), box, el('div', { class: 'row' }, copy)]
         : [el('p', { class: 'hint' }, 'Turn the times on and fly for ten seconds, then come back here to copy the results.')]),
     ];
   }
@@ -799,7 +807,7 @@ export class Panel {
         el('li', {}, 'Line of sight: you stand at the flight line like a real RC pilot. Auto-zoom keeps the model visible at distance.'),
         el('li', {}, "FPV: from the pilot's seat looking past the guns and the radiator, or a top-wing camera pod. Adjust uptilt and FOV under View."),
         el('li', {}, 'Chase: a follow camera, handy for learning.')),
-      ...(LOCATION.data ? [el('h3', {}, `${LOCATION.name} scenery`), el('p', { class: 'hint' }, LOCATION.data.credits)] : []),
+      ...(LOCATION.data || LOCATION.credits ? [el('h3', {}, `${LOCATION.name} scenery`), el('p', { class: 'hint' }, LOCATION.data?.credits ?? LOCATION.credits)] : []),
     ];
   }
 

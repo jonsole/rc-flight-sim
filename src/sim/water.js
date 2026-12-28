@@ -4,15 +4,15 @@
 import { LOCATION } from './location.js';
 import { LAKE, lakeQ } from './lake.js';
 import { nearestLake, heightAt } from './terrain.js';
-import { riverAt, carved } from './routes.js';
+import { riverAt, carved, standingWave } from './routes.js';
 import { Obstacles } from './obstacles.js';
 
 const SHORE = 3; // m: this far past the edge still counts (the ground, rising, ends it)
 
-/** The river's current (m/s) `inside` m in from its bank: slack at the edge. (River's shader draws the same.) */
-export function riverSpeed(inside) {
+/** The river's current (m/s) `inside` m in from its bank, where the middle runs at `v`: slack at the edge. (River's shader draws the same.) */
+export function riverSpeed(inside, v) {
   const t = Math.min(1, Math.max(0, (inside + 0.5) / 8.5));
-  return 2.1 * (0.22 + 0.78 * t * t * (3 - 2 * t));
+  return v * (0.22 + 0.78 * t * t * (3 - 2 * t));
 }
 
 /**
@@ -27,8 +27,8 @@ export function waterAt(x, z, out = {}) {
   }
   const r = riverAt(x, z);
   if (r && r.d < SHORE && carved(x, z) > 0.99) {
-    const v = riverSpeed(-r.d);
-    return Object.assign(out, { level: r.level, flowX: r.dx * v, flowZ: r.dz * v, waves: 0.5 });
+    const v = riverSpeed(-r.d, r.v);
+    return Object.assign(out, { level: r.level + standingWave(r.s, r.u, -r.d, r.v, r.phase), flowX: r.dx * v, flowZ: r.dz * v, waves: 0.5 });
   }
   return null;
 }
@@ -96,4 +96,10 @@ export function waterBase(windDir, windSpeed, obstacles) {
     }
   }
   return best;
+}
+
+const _top = {};
+/** What a shadow falls on at (x, z): the ground, or the water over it. */
+export function surfaceAt(ground, x, z) {
+  return Math.max(ground.heightAt(x, z), waterAt(x, z, _top)?.level ?? -Infinity);
 }

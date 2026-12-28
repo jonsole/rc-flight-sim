@@ -267,8 +267,11 @@ published leaves the live page on the older build.
 
 Pick the **FMS Super Cub on floats** and it starts on the water, with you on
 the shore: the lake at the Country Flying Club, the big lake west of Barrack
-Field, the long one south of High School Field, or the Drau at the Austrian
-Valley. The Ski Resort has no water: there it slides on the snow or grass.
+Field, the long one south of High School Field, the Drau at the Austrian
+Valley, or off the beach by the bridge at Lake Bohinj. The Ski Resort has no water: there it slides on the snow or grass.
+
+Moving floats leave ripples on both lakes and rivers. The waves spread, drift with the current and fade after liftoff. They affect the reflections only.
+Planes' shadows fall on the water too, broken up by the ripples.
 
 - **Taxi** at about a fifth throttle, steering with the rudder (it turns the
   water rudders too). Let go and it turns into the wind by itself.
@@ -283,8 +286,11 @@ slice has the buoyancy of the water it moves aside, planing lift from its
 speed and angle (after Savitsky's planing hull figures), skin friction, and
 its sides' grip on the water. Behind the step the water is left in a trough,
 so the plane can rotate and unstick. Wind raises small waves
-(JONSWAP, for 100 m of water), and the river carries the plane downstream at
-the speed it is drawn flowing. `src/sim/water.js` says where the water is. Any other
+(JONSWAP, for 100 m of water), and a river carries the plane downstream:
+its speed comes from how steeply it falls, how wide it is and how much water it
+carries (Manning's formula; `discharge` in `src/sim/location.js` is an estimate).
+The Drau runs at about 2 m/s, Lake Bohinj's river at 1 to nearly 4, standing in
+waves where it's fast. Slack by the banks. `src/sim/water.js` says where the water is. Any other
 plane that comes down in water floats, drags to a stop and drowns its motor.
 FMS sells a float set for this model but publishes no sizes, so the floats'
 size and weight are estimates.
@@ -393,7 +399,21 @@ default. A multiplayer invite (`room=`) can be added to the same link.
 
 Pick the field on the start screen or under *Menu → Flying → Flying field*
 (changing it reloads the page; `?field=waterbeach` in the URL opens Barrack Field).
-Barrack Field is the default:
+Use **Launch site** below the field picker before pressing **Fly**, or in **Menu → Flying**.
+The simulator remembers the last site at each field. Switching sites moves the pilot and resets the aircraft.
+Alternate starts face along the chosen lane regardless of wind. Float planes use the water where available.
+A link can specify a site, for example `?field=home&launch=lakeside`.
+
+| Field | Default | Alternatives |
+|---|---|---|
+| Barrack Field | Cricket pitch | South playing field, Tree avenue |
+| Country Flying Club | Club runway | Lakeside meadow, West treeline |
+| High School Field | Central trees | West playing field, East playing field |
+| Austrian Valley Flying Club | Club flight line | North runway end, South runway end |
+| Ski Resort | Silver Jet gondola | Forest clearing, Chalet meadow |
+| Lake Bohinj · Slovenia | Stara Fužina, by the lake | River meadow by the bridge, Ribčev Laz meadow |
+
+Barrack Field is the default.
 
 | Field | Notes |
 | --- | --- |
@@ -402,6 +422,24 @@ Barrack Field is the default:
 | **High School Field** | The sports field at Impington Village College, Cambridgeshire, made the same way: with the guided busway, pitch markings, tennis courts, pylons, Cawcutts Lake and Impington Mill. `?field=impington`. |
 | **Austrian Valley Flying Club** | The Hotel Glocknerhof's model airfield at Berg im Drautal, Carinthia (Austria), in the Drau valley under the hotel: a 200 m mown grass runway running roughly north-south between the access road and a maize field, the pits behind a 5 m safety net, the big green and white pyramid tent, cars along the road. You stand at the net near the north end, facing east. 2 × 2 km round it from the BEV's 1 m laser-scan heights (ground, ~5000 trees, conifers told from broadleaves by how dark they are from above, building heights), coloured from basemap.at aerial photos, with OpenStreetMap building outlines; and 14 × 14 km of the mountains round the valley (up to ~2500 m) from the same heights every 32 m, coloured from the aerial photos. The roads, farm tracks and railway are surfaces of their own (asphalt with its paint and repairs, gravel, ballast and rails, masts and wires), following OpenStreetMap, and the Drau flows past south of the field in its own channel: glacier water with ripples carried on the current, reflections, foam and boulders along the banks. `?field=glocknerhof`. |
 | **Ski Resort** | [The slopes at the top of the Silver Jet](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm), the main gondola of the Reiteralm ski area above Schladming, at 1362 m, facing north over the Enns valley to the Dachstein. The strip lies just below the top station with the gondola passing on your left; hand-launch models point downhill. The seasons are real: groomed pistes, skiers and running lifts from about late November to mid-April, a mown alpine meadow in the summer (*Weather → Snow → Off* for bare ground whatever the date). The separate 30 m start and saved positions also work. |
+| **Lake Bohinj · Slovenia** | [The eastern end of the real lake](https://jonsole.github.io/rc-flight-sim/dev/?field=bohinj), from laser scans: its shoreline and piers, both rivers, the villages of Ribčev Laz and Stara Fužina, every wood and the Julian Alps behind. Take off from the hay meadows at Stara Fužina straight out over the lake, or from the river meadow by the church, then go round over the water and fly through either arch of Janezov most (about 4 m of clearance at the crown). The church is measured from the scan too. The mown strips are fictional. |
+
+Bohinj is baked by `python3 tools/bake_bohinj.py <cache folder>` (`pip install numpy scipy pillow
+rasterio pyproj laspy[lazrs] shapely tifffile`; about 2 GB of downloads) into
+`src/locations/bohinj.json`: heights, trees, bushes and roofs from the [laser scan of
+Slovenia](https://gis.arso.gov.si/evode/) (© Slovenian Environment Agency, ARSO), mountains from the
+Copernicus DEM GLO-30, colours from Copernicus Sentinel-2 (June 2025, and April 2025 to tell
+evergreens from beech), and the shoreline, rivers, roads and buildings from [©
+OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). The site is turned 7°
+so that the old bridge runs along z. The bridge's arches and the church's details are drawn from
+photos: [Janezov most](https://commons.wikimedia.org/wiki/Category:Janez%27s_bridge) and [St John
+the Baptist](https://www.bohinj.si/en/church-of-st-john-the-baptist/).
+
+
+In **Flying → Launch site**, choose the Silver Jet gondola, the [forest clearing](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm&launch=forest&plane=buschtrottel-shockcub) or the [chalet meadow](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm&launch=meadow&plane=buschtrottel-highlander).
+The two extra strips are fictional. Blue and white poles mark the near end and middle, orange and white the far end.
+The forest strip is 32 m long with a gap to the left halfway down and another to the right at the far end. The meadow gives you 56 m.
+Selecting a site moves the pilot and restarts the aircraft. You can fly between all three without reloading.
 
 The Ski Resort (Reiteralm) covers 30.72 × 30.72 km, with the terrain grid 8 m near the field and
 coarser further out. Within 1.6 km everything is from the Austrian survey's
@@ -509,6 +547,9 @@ graphics card's time, and draws and triangles for each part of the scenery
 results* copies the last ten seconds as text, with the longest frames and what
 was done in each. *Colour the levels of detail*
 paints detailed trees, plain ones and flat pictures different colours.
+*Show position* puts the field, the plane's and camera's positions (metres east
+and south) and the spot in the middle of the view on the screen, to report
+problems by; tap it to copy it.
 
 Leafy trees and bushes switch to distant pictures according to crown size,
 camera height and zoom. Small hedges switch sooner than mature trees.
@@ -516,6 +557,9 @@ Zooming in restores detail up to the range set by graphics quality.
 Detail reaches a quarter further round the plane you're watching, and less far
 towards the edges of the view. As a tree changes, its picture is blended away
 over the solid leafy tree, over about a second and a half.
+Bushes' pictures are matched to their leafy models in brightness and height, and
+bushes the scan found hanging over a river or lake stand back on its bank, so
+the change doesn't show against the water.
 The change is visual only. Collisions and wind still use the full scenery.
 
 Barrack Field and High School Field scenery contains Environment Agency LIDAR data (heights and intensity) © Environment Agency
@@ -795,7 +839,8 @@ npm run train:eval -- --policy ml/runs/hold-hobbyzone-aeroscout/best.json
 
 See [ml/README.md](ml/README.md) for the tasks, rewards, observations and options.
 
-**AI flyers.** *Menu → Flying → AI flyers* puts up to six aeroplanes in the
+**AI flyers.** (*Show their labels* there turns off the names over them.)
+*Menu → Flying → AI flyers* puts up to six aeroplanes in the
 sky with you, each flown by small trained networks (`src/ml/aiFlyers.js`,
 `src/ml/aiPilot.js`). A model with its take-off and landing skills flies a
 club day: taxi out (or carried out), take off into wind, circuits on the far

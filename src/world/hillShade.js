@@ -18,11 +18,10 @@ map.needsUpdate = true;
 
 export const hillUniforms = { hillMap: { value: map }, hillScale: { value: new Vector2(1 / TERRAIN_SIZE, 1 / NEAR) } };
 
-/** (Vertex shader) At p (m): -1 or less in the hills' shadow .. 0 or more clear of it. */
-export const HILL_VERTEX = /* glsl */ `
+/** (GLSL) hillSun(p), p in m: -1 or less in the hills' shadow .. 0 or more clear of it. */
+export const HILL_GLSL = /* glsl */ `
 uniform sampler2D hillMap;
 uniform vec2 hillScale;
-varying float vHillSun;
 float hillSun(vec3 p) {
   float wide = (p.y - texture2D(hillMap, p.xz * hillScale.x + 0.5).r) / 8.0;
   vec2 at = p.xz * hillScale.y;
@@ -94,4 +93,14 @@ export function updateHillShade(towards) {
     data[2 * i + 1] = DataUtils.toHalfFloat(Math.max(nearShade[i], near[i] - CLEAR));
   }
   map.needsUpdate = true;
+}
+
+/** Can the sun (or moon) be seen from here, for hills? 0 behind them, 1 clear of them. */
+export function clearOfHills(x, y, z) {
+  if (!far) return 1;
+  const close = Math.max(Math.abs(x), Math.abs(z)) < NEAR * 0.45;
+  const size = close ? NEAR : TERRAIN_SIZE;
+  const cell = (v) => Math.min(N - 1, Math.max(0, Math.floor((v / size + 0.5) * N)));
+  const up = (y - (close ? nearShade : farShade)[cell(z) * N + cell(x)]) / (close ? 2 : 8);
+  return Math.min(1, Math.max(0, up + 1));
 }

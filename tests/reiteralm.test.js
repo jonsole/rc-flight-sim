@@ -158,10 +158,10 @@ const models = import.meta.glob('../src/aircraft/models/*.json', { eager: true, 
 for (const [file, model] of Object.entries(models)) {
   const { def } = buildEntry(model);
   if (def.handLaunch) continue;
-  it(`takes off from rest on packed snow with ${file.split('/').pop()}`, () => {
+  it.each(['gondola', 'forest', 'meadow'])(`%s takes off from rest on packed snow with ${file.split('/').pop()}`, (launch) => {
     terrain.setSnowCover(1);
     const ac = new Aircraft(def, { ground: terrain.physicsGround, obstacles });
-    const { x, z, h } = ski.skiStart(0, false);
+    const { x, z, h } = ski.skiStart(0, false, launch);
     ac.resetOnGround(x, z, h);
     ac.assistMode = 'off';
     ac.update(1);
@@ -223,4 +223,37 @@ it("turns the snow scan's heights into slopes that tile", () => {
   expect(slope(4, 3)).toBe(0);
   expect(t[(3 * n + 4) * 4 + 1]).toBe(128); // level the other way
   expect(t[2]).toBe(110);
+});
+
+it.each(['forest', 'meadow'])('keeps the %s multiplayer lanes on short grass or packed snow', (launch) => {
+  for (const lane of [-1.5, -.5, 0, .5, 1.5]) {
+    const { x, y, z } = ski.skiStart(lane, false, launch);
+    for (const d of [0, 10, 20]) {
+      expect(terrain.heightAt(x, z - d)).toBe(y);
+      terrain.setSnowCover(0);
+      expect(terrain.bareSurfaceAt(x, z - d)).toBe(terrain.SURFACES.runway);
+      terrain.setSnowCover(1);
+      expect(terrain.bareSurfaceAt(x, z - d)).toBe(terrain.SURFACES.piste);
+    }
+    const air = ski.skiStart(lane, true, launch);
+    expect(air.y - terrain.heightAt(air.x, air.z)).toBeCloseTo(30);
+  }
+  const { x, z } = ski.skiStart(0, false, launch);
+  for (const t of obstacles.shapes) {
+    if (t.type === 'cone' && t.z <= z + 6 && t.z > z - 76) expect(Math.abs(t.x - x) - t.r).toBeGreaterThan(7);
+  }
+});
+
+it('keeps trees close to both sides of the clearing with offset exits for circuits', () => {
+  const { x, z } = ski.skiStart(0, false, 'forest');
+  for (const side of [-1, 1]) {
+    const trees = obstacles.trees.filter(t => (t.x - x) * side > 0 && (t.x - x) * side < 32 && Math.abs(t.z - z + 15) < 30);
+    expect(trees.length).toBeGreaterThan(0);
+    const islandZ = z - (side < 0 ? 30 : 44);
+    const distance = t => Math.hypot(t.x - x - side * 24, t.z - islandZ);
+    expect(obstacles.trees.some(t => distance(t) <= 7)).toBe(true);
+    for (const t of obstacles.trees) {
+      if (distance(t) > 7) expect(distance(t)).toBeGreaterThanOrEqual(33);
+    }
+  }
 });

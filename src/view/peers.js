@@ -150,7 +150,7 @@ export class Peers {
    * @param {Map} peers  Multiplayer.peers
    * @param {number} dt
    * @param {import('three').PerspectiveCamera} camera
-   * @param {object} me  { aircraft, id (aircraft type), solid } this player
+   * @param {object} me  { aircraft, id (aircraft type), solid, watching, aiLabels } this player
    * @returns {{ peer, sample, relSpeed }|null} a collision with this player's aeroplane
    */
   update(peers, dt, camera, me) {
@@ -219,8 +219,9 @@ export class Peers {
         v.sweep = {};
       }
 
-      // The one the camera is following (watching an AI flyer): no label.
-      if (peer.id === me?.watching) {
+      // The one the camera is following (watching an AI flyer): no label. Nor
+      // for any AI flyer, if they're turned off.
+      if (peer.id === me?.watching || (peer.ai && me?.aiLabels === false)) {
         v.tag.visible = false;
         v.label.style.display = 'none';
         continue;

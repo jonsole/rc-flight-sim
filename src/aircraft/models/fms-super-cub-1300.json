@@ -18,7 +18,7 @@
   "aeroDihedralDeg": 1.5,
   "tailIncidenceDeg": 1,
   "downThrustDeg": 6,
-  "throwsDeg": { "aileron": 25, "elevator": 19, "rudder": 20, "flap": 40 },
+  "throwsDeg": { "aileron": 25, "elevator": 19, "rudder": 40, "flap": 40 },
   "prop": { "diameterIn": 11, "pitchIn": 7, "blades": 2, "rpm": 8400, "staticThrust": 16.4, "current": 26 },
   "battery": { "cells": 3, "capacity": 2200 },
   "defaultAssist": "as3x",

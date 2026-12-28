@@ -2,6 +2,7 @@
 // and the collisions (src/sim/obstacles.js). Tower positions are the mapped
 // ones (tools/bake_reiteralm.py); their heights are worked out from the
 // ground, so the rope always carries its cabins clear of it.
+import { skiStrips } from './skiLaunch.js';
 import { clubAngle } from './location.js';
 import { heightAt } from './terrain.js';
 
@@ -166,7 +167,13 @@ export function carrierAt(line, time, phase) {
 }
 
 // Separate lanes on the level strip or farther downhill for the explicit air start.
-export function skiStart(lane, high) {
+export function skiStart(lane, high, launch = 'gondola') {
+  const strip = skiStrips[launch];
+  if (strip) {
+    const x = strip.x + lane * 4;
+    const z = strip.z - (high ? 45 : 6);
+    return { x, z, y: heightAt(x, z) + (high ? 30 : 0), h: Math.PI / 2 };
+  }
   const distance = high ? 45 : 8;
   const h = -clubAngle();
   const x = distance * Math.cos(h) + lane * 4 * Math.sin(h);

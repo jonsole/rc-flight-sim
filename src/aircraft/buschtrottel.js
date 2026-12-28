@@ -310,7 +310,7 @@ export function buildBuschtrottel(style) {
       // Big foam wheels roll more easily over grass (rollScale).
       { name: 'wheel-L', pos: [W.x, W.y - W.radius, -W.z], type: 'wheel', k: 250, c: 3.5, rollScale: 0.7, crashSpeed: 5 },
       { name: 'wheel-R', pos: [W.x, W.y - W.radius, W.z], type: 'wheel', k: 250, c: 3.5, rollScale: 0.7, crashSpeed: 5 },
-      { name: 'tail-wheel', pos: [TW.x, TW.y - TW.radius, 0], type: 'wheel', k: 500, c: 5, crashSpeed: 4, steer: 25 * deg },
+      { name: 'tail-wheel', pos: [TW.x, TW.y - TW.radius, 0], type: 'wheel', k: 500, c: 5, crashSpeed: 4, steer: 25 * deg, trackWidth: 0.008 },
       { name: 'prop-low', pos: [L.prop.x + 0.005, L.prop.y - L.prop.radius, 0], type: 'prop', k: 1000, c: 8, crashSpeed: 0 },
       hard('nose', high ? [0.218, -0.025, 0] : [0.21, -0.045, 0], 3),
       hard('wing-tip-L', [tipX, tipY, -HALF]),

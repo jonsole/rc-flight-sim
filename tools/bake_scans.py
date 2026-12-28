@@ -37,6 +37,10 @@ SCANS = {
     'sward': ('leafy_grass', 0.1, 0.8, 11),
     'meadow': ('aerial_grass_rock', 0.2, 0.9, 12),
     'trail': ('rocky_trail', 0.12, 0.7, 13),
+    'limestone': ('stone_wall_04', 0.15, 0.6, 65),
+    'slates': ('roof_slates_02', 0.15, 0.6, 62),
+    'rock': ('marble_rock_01', 0.13, 0.6, 50),  # a boulder's face
+    'pebbles': ('dry_river_pebbles', 0.13, 0.45, 48),
 }
 SIZE = 512
 OUT = Path(__file__).resolve().parent.parent / 'src/world/scans'
@@ -58,21 +62,24 @@ def fetch(scan, folder):
 
 def bake(name, folder):
     scan, broad, chroma, quality = SCANS[name]
+    size = 1024 if name in ('limestone','slates') else SIZE
     colour, height = fetch(scan, folder)
-    c = np.asarray(Image.open(colour).convert('RGB').resize((SIZE, SIZE), Image.LANCZOS), float) / 255
+    c = np.asarray(Image.open(colour).convert('RGB').resize((size, size), Image.LANCZOS), float) / 255
     c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     mean = c.mean((0, 1))
-    smooth = lambda a: gaussian_filter(a, broad * SIZE, mode='wrap')
+    smooth = lambda a: gaussian_filter(a, broad * size, mode='wrap')
     c /= np.stack([smooth(c[..., k]) for k in range(3)], -1)
     c /= c.mean((0, 1))
     grey = (c * mean).sum(-1, keepdims=True) / mean.sum()
     c = grey + (c - grey) * chroma
-    h = np.asarray(Image.open(height).convert('F').resize((SIZE, SIZE), Image.LANCZOS), float)
+    h = np.asarray(Image.open(height).convert('F').resize((size, size), Image.LANCZOS), float)
     h -= smooth(h)
     lo, hi = np.percentile(h, [0.5, 99.5])
     h = np.clip((h - lo) / (hi - lo), 0, 1)
     pair = np.concatenate([np.clip(c / 2, 0, 1), np.repeat(h[..., None], 3, 2)], 1)
-    path = OUT / f'{name}.webp'
+    target = OUT.parent / 'bohinjScans' if name in ('pebbles','slates','limestone') else OUT
+    target.mkdir(exist_ok=True)
+    path = target / f'{name}.webp'
     Image.fromarray((pair * 255 + 0.5).astype(np.uint8)).save(path, quality=quality, method=6)
     return f'{name}: {path.stat().st_size // 1024} KB, average (linear) {mean.round(3)}'
 

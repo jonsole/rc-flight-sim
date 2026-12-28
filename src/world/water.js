@@ -8,11 +8,18 @@
 // glints where the sun's reflection falls, and underneath it's clear in the
 // shallows (the bed shows), dark peaty green-brown where it's deep. Built on
 // a Lambert material so it takes the scene's light, haze and mist.
-import { PlaneGeometry, Mesh, MeshLambertMaterial, Color, Vector3, Vector2, Float32BufferAttribute } from 'three';
+import { BufferGeometry, PlaneGeometry, Mesh, MeshLambertMaterial, Color, Vector3, Vector2, Float32BufferAttribute } from 'three';
+import { FLOAT_GLSL, rippleUniforms } from '../view/floatRipples.js';
+import { bohinjReflection } from './lakeMirror.js';
+import { bridge, halfSpan } from '../sim/dolomites.js';
 import { LAKE, LAKE_GLSL, lakeExtent } from '../sim/lake.js';
-import { heightAt } from '../sim/terrain.js';
-import { addGroundDetail } from './ground.js';
-import { addCloudShadows } from './clouds.js';
+import { SHORE_FROM, SHORE_WIDE, WATERLINE, shoreDistance } from '../sim/bohinj.js';
+import { withShore } from './shoreMap.js';
+import { OUTLET } from '../sim/routes.js';
+import { addTurfRelief } from './relief.js';
+import { gridSurfaceAt, heightAt, TERRAIN_SIZE } from '../sim/terrain.js';
+import { addGroundDetail, groundTint } from './ground.js';
+import { addCloudShadows, WATER_SHADE_GLSL } from './clouds.js';
 import { addSnowCover } from './snow.js';
 import { LAYER } from './layers.js';
 
@@ -116,6 +123,7 @@ function rippleGlsl() {
 
 /** Shared by the water's shader: set every frame (World.updateWater). */
 export const waterUniforms = {
+  ...rippleUniforms,
   uWaterTime: { value: 0 },
   uWaterWind: { value: new Vector2(1, 0) }, // the wind over the water (m/s, world x, z), smoothed: World.updateWater
   uWaterDrift: { value: new Vector2() }, // how far the surface has drifted with the wind (m)
@@ -133,33 +141,19 @@ export const waterUniforms = {
 export function makeLake(groundTexture) {
   if (!LAKE) return null;
   const half = lakeExtent();
-  const seg = Math.ceil((half * 2) / BED_STEP);
-
-  // The bed and banks: the same ground material as the terrain (grass,
-  // snow, cloud shadows), drawing only where the lake carves the ground.
-  const bedGeo = new PlaneGeometry(half * 2, half * 2, seg, seg);
-  bedGeo.rotateX(-Math.PI / 2);
-  bedGeo.translate(LAKE.x, 0, LAKE.z);
-  const p = bedGeo.attributes.position;
-  const colors = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) {
-    p.setY(i, heightAt(p.getX(i), p.getZ(i)));
-    // (Vertex colours as light as the terrain's round here.)
-    colors.set([0.9, 0.97, 0.8], i * 3);
-  }
-  bedGeo.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  bedGeo.computeVertexNormals();
-  const bedMat = addSnowCover(addCloudShadows(addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { lakeBed: true })));
-  const bed = new Mesh(bedGeo, bedMat);
-  bed.receiveShadow = true;
-  bed.userData.kind = 'terrain';
-
+  const bed = LAKE.bohinj ? makeShallows(groundTexture) : makeBed(half, groundTexture);
   // The water.
-  const waterGeo = new PlaneGeometry(half * 2, half * 2, 1, 1);
+  const waterGeo = LAKE.bohinj ? new PlaneGeometry(LAKE.rx * 2, LAKE.rz * 2) : new PlaneGeometry(half * 2, half * 2, 1, 1);
   waterGeo.rotateX(-Math.PI / 2);
-  const mat = new MeshLambertMaterial({ color: new Color(0.035, 0.06, 0.05), transparent: true, depthWrite: false });
+  const mat = new MeshLambertMaterial({ color: LAKE.bohinj ? new Color(.008,.118,.105) : LAKE.alpine ? new Color(.012, .178, .19) : new Color(0.035, 0.06, 0.05), transparent: true, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, waterUniforms);
+    if (LAKE.bohinj) {
+      withShore(shader);
+      shader.uniforms.lakeView = { value: water.userData.reflection };
+      shader.vertexShader = 'varying vec4 mirrorClip;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nmirrorClip=gl_Position;');
+      shader.fragmentShader = 'varying vec4 mirrorClip; uniform sampler2D lakeView;\n' + shader.fragmentShader;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -173,6 +167,7 @@ export function makeLake(groundTexture) {
         uniform vec3 uSkyHorizon;
         uniform vec3 uSkyZenith;
         uniform vec3 uSunDir;
+        ${FLOAT_GLSL}
         uniform vec3 uSunGlint;
         uniform vec3 uTreeLine;
         ${LAKE_GLSL}
@@ -182,7 +177,7 @@ export function makeLake(groundTexture) {
         {
           vec2 xz = vWaterWorld.xz;
           // Cut to the lake (the banks hide the water past the edge).
-          if (lakeQ(xz) > 1.12) discard;
+          if (lakeQ(xz) > 1.12${LAKE.bohinj ? ` || dot(xz - vec2(${OUTLET.x.toFixed(3)}, ${OUTLET.z.toFixed(3)}), vec2(${OUTLET.dx.toFixed(5)}, ${OUTLET.dz.toFixed(5)})) > 0.0` : ''}) discard; // (Bohinj: the river takes over at the bridge)
           float depth = max(0.0, LAKE_LEVEL - lakeCarve(xz)); // to the bed (m)
           vec3 toEye = cameraPosition - vWaterWorld;
           float dist = length(toEye);
@@ -190,8 +185,12 @@ export function makeLake(groundTexture) {
           // Ripples, each fading out where it's too small to see (far off,
           // a smooth sheet).
           vec2 fw = fwidth(xz);
-          vec2 sl = ripple(xz, max(fw.x, fw.y));
+          vec2 wake = floatSlope(xz, max(fw.x, fw.y));
+          vec2 sl = ripple(xz, max(fw.x, fw.y)) + wake;
           vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
+          vec3 p = vWaterWorld;
+          vec2 slope = sl;
+          ${WATER_SHADE_GLSL}
           float cosv = max(dot(n, v), 0.02);
           // Fresnel (water, Schlick): ~2% looking straight down, all of it
           // at a grazing angle.
@@ -205,7 +204,19 @@ export function makeLake(groundTexture) {
           sky = mix(uTreeLine, sky, smoothstep(tops - 0.03, tops + 0.03, r.y));
           // The water itself: the bed through the shallows, peaty and dark
           // where deep (the lit colour of the material, as the scene lights it).
-          vec3 body = outgoingLight;
+          vec3 body = outgoingLight * waveLight(wake, v);
+          ${LAKE.bohinj ? bohinjReflection : LAKE.alpine ? `
+          // Intersect the reflected ray with the viaduct elevation.
+          float spanZ = ${bridge.z.toFixed(1)} - xz.y;
+          float travel = spanZ / (abs(r.z) > .001 ? r.z : .001);
+          vec2 hit = vWaterWorld.xy + travel * r.xy;
+          float pier = mod(hit.x + ${bridge.pitch / 2}.0, ${bridge.pitch}.0) - ${bridge.pitch / 2}.0;
+          if (travel > 0. && abs(hit.x) < ${halfSpan}.0 && hit.y < ${bridge.deck + 1}
+            && length(vec2(pier, max(0., hit.y - ${bridge.spring}.0))) >= ${bridge.radius}) {
+            sky = mix(uTreeLine, uSkyHorizon, .23) * vec3(1.15,.94,.75);
+          }
+          body *= .65 + .35 * smoothstep(2., 7., abs(spanZ));` : ''}
+
           float murk = 1.0 - exp(-depth * 2.2);
           // The sun's glint.
           float glint = pow(max(dot(r, uSunDir), 0.0), 600.0) * 60.0 + pow(max(dot(r, uSunDir), 0.0), 60.0) * 0.6;
@@ -216,16 +227,113 @@ export function makeLake(groundTexture) {
           float a = 1.0 - (1.0 - fres) * (1.0 - murk);
           // (A soft edge where it meets the bank.)
           a *= smoothstep(0.0, 0.04, depth);
-          vec3 col = sky * fres + body * (1.0 - fres) * murk + uSunGlint * glint;
+          vec3 col = (sky * fres + body * (1.0 - fres) * murk) * surfaceShade + uSunGlint * glint * sunGlint;
           outgoingLight = col / max(a, 0.001);
           diffuseColor.a = a;
         }
         #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => 'lakeWater';
+  addCloudShadows(mat);
   const water = new Mesh(waterGeo, mat);
   water.position.set(LAKE.x, LAKE.level, LAKE.z);
   water.renderOrder = LAYER.water;
   water.userData.kind = 'water';
   return { bed, water };
+}
+
+/**
+ * Lake Bohinj's bed is the terrain grid's, whose cells meet the water in a
+ * zigzag of steps. So the ground's shader leaves the edge out (ground.js),
+ * and this draws it: the bank as it really lies (src/sim/bohinj.js
+ * withShore), and just under the water a floor a hand deep. (Further in the
+ * water's too murky to see how deep it is.)
+ */
+function makeShallows(groundTexture) {
+  const pos = [];
+  const uv = [];
+  const col = [];
+  const index = [];
+  const tint = new Color();
+  const add = (x, y, z) => {
+    pos.push(x, y, z);
+    uv.push(0.5 + x / TERRAIN_SIZE, 0.5 - z / TERRAIN_SIZE);
+    groundTint(x, z, y, tint).toArray(col, col.length);
+    return pos.length / 3 - 1;
+  };
+  const C = 32;
+  for (let x = LAKE.x - LAKE.rx - C; x < SHORE_FROM; x += C) for (let z = LAKE.z - LAKE.rz - C; z < LAKE.z + LAKE.rz + C; z += C) {
+    const x1 = Math.min(x + C, SHORE_FROM);
+    let near = Infinity;
+    let far = -Infinity;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+      const d = shoreDistance(x + ((x1 - x) * i) / 4, z + (C * j) / 4);
+      near = Math.min(near, d);
+      far = Math.max(far, d);
+    }
+    if (near < 8 && far > -40) {
+      const [a, b, c, d] = [add(x, LAKE.level - WATERLINE, z), add(x, LAKE.level - WATERLINE, z + C), add(x1, LAKE.level - WATERLINE, z), add(x1, LAKE.level - WATERLINE, z + C)];
+      index.push(a, b, c, c, b, d);
+    }
+    if (near > 44 || far < -8) continue;
+    // The bank: 2 m squares, coarser down the lake.
+    const n = x > -700 ? 16 : x > -1500 ? 8 : 4;
+    const at = new Map();
+    const corner = (i, j) => {
+      const k = i * 64 + j;
+      if (!at.has(k)) {
+        const [px, pz] = [x + ((x1 - x) * i) / n, z + (C * j) / n];
+        // (Lying just over the ground where it runs out.)
+        at.set(k, add(px, heightAt(px, pz) + 0.03 * Math.min(1, Math.max(0, shoreDistance(px, pz) - SHORE_WIDE + 2)), pz));
+      }
+      return at.get(k);
+    };
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const ds = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => [x + ((x1 - x) * a) / n, z + (C * b) / n]);
+      const off = ds.map(([a, b]) => shoreDistance(a, b));
+      if (Math.max(...off) < 0) continue;
+      // (Past the bank, only where the ground there is still too low.)
+      if (Math.min(...off) > SHORE_WIDE && ds.every(([a, b]) => heightAt(a, b) - gridSurfaceAt(a, b) < 0.01)) continue;
+      const [a, b, c, d] = [corner(i, j), corner(i, j + 1), corner(i + 1, j), corner(i + 1, j + 1)];
+      index.push(a, b, c, c, b, d);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const mat = addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { alpine: true, shore: true }));
+  const bed = new Mesh(g, addSnowCover(addCloudShadows(mat), { sparkle: true }));
+  bed.receiveShadow = true;
+  bed.userData.kind = 'terrain';
+  return bed;
+}
+
+function makeBed(half, groundTexture) {
+  const seg = Math.ceil((half * 2) / (LAKE.alpine ? 3 : BED_STEP));
+
+  // The bed and banks: the same ground material as the terrain (grass,
+  // snow, cloud shadows), drawing only where the lake carves the ground.
+  const bedGeo = new PlaneGeometry(half * 2, half * 2, seg, seg);
+  bedGeo.rotateX(-Math.PI / 2);
+  bedGeo.translate(LAKE.x, 0, LAKE.z);
+  const p = bedGeo.attributes.position;
+  const colors = new Float32Array(p.count * 3);
+  const tint = new Color();
+  for (let i = 0; i < p.count; i++) {
+    p.setY(i, heightAt(p.getX(i), p.getZ(i)));
+    groundTint(p.getX(i), p.getZ(i), p.getY(i), tint).toArray(colors, i * 3);
+    if (LAKE.alpine) bedGeo.attributes.uv.setXY(i, .5 + p.getX(i) / TERRAIN_SIZE, .5 - p.getZ(i) / TERRAIN_SIZE);
+  }
+  bedGeo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  bedGeo.computeVertexNormals();
+  const bedDetail = addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { lakeBed: true, alpine: LAKE.alpine });
+  const bedMat = addSnowCover(addCloudShadows(LAKE.alpine ? addTurfRelief(bedDetail) : bedDetail));
+  const bed = new Mesh(bedGeo, bedMat);
+  bed.receiveShadow = true;
+  bed.userData.kind = 'terrain';
+
+  return bed;
 }

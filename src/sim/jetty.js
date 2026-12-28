@@ -4,6 +4,14 @@ import { LAKE, lakeQ } from './lake.js';
 import { heightAt } from './terrain.js';
 
 export const JETTY = LAKE && (() => {
+  // (The pier on the promenade, as mapped: float planes start off its end.)
+  if (LAKE.bohinj) return { x: -72.2, z: 54.8, dx: -0.464, dz: -0.886, length: 23, width: 2.4, y: -4.3 };
+  if (LAKE.alpine) {
+    const z = -264;
+    let x = 145;
+    while (x > 0 && lakeQ(x, z) > 1.13) x -= .25;
+    return { x, z, dx: -1, dz: 0, length: 20, width: 1.8, y: LAKE.level + .5 };
+  }
   const l = Math.hypot(LAKE.x, LAKE.z);
   const [dx, dz] = [LAKE.x / l, LAKE.z / l];
   let s = 0;

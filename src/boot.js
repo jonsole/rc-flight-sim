@@ -1,6 +1,7 @@
 // Start-up: pick the flying site, load its baked data (real sites) and the
 // chosen aircraft's 3D model file, then start the simulator. The site is fixed for the session; changing it in the
 // menu reloads the page with ?field=<id>.
+import { selectedLaunch } from './sim/launch.js';
 import { LOCATIONS, listedLocations, setLocation, loadSiteData } from './sim/location.js';
 import { setStage, nextFrame } from './ui/loading.js';
 import { loadSettings, saveSettings } from './ui/settings.js';
@@ -22,6 +23,9 @@ if (settings.location !== site.id) settings.location = site.id;
     const v = q.get(k);
     return v && /^[a-z0-9-]{1,40}$/i.test(v) ? v.toLowerCase() : null;
   };
+  const launch = selectedLaunch(site.id, settings, word('launch'));
+  if (launch !== selectedLaunch(site.id, settings)) settings.startMode = 'runway';
+  settings.fieldLaunches = { ...settings.fieldLaunches, [site.id]: launch };
   const plane = word('plane');
   if (plane && plane !== settings.aircraft) {
     settings.aircraft = plane;
@@ -61,7 +65,7 @@ async function load() {
     await img.decode();
     return img;
   };
-  [data.groundImage, data.farGroundImage, data.reliefImage] = await Promise.all([data.ground, data.farGround, data.relief].map((g) => g && decode(g)));
+  [data.groundImage, data.farGroundImage, data.reliefImage, data.farSlopesImage] = await Promise.all([data.ground, data.farGround, data.relief, data.farSlopes].map((g) => g && decode(g)));
   return data;
 }
 

@@ -88,12 +88,18 @@ export function reedSpots() {
     }
     if (spots.length) out.push(spots);
   };
-  if (LAKE) {
+  if (LAKE?.bohinj) {
+    // (Bohinj's shore is stones: reeds only in the sheltered bay by the bridge.)
+    const s = LOCATION.data.shore;
+    const bay = [];
+    for (let i = 0; i < s.length; i += 2) if (s[i] > -170 && s[i] < -8 && s[i + 1] < -40 && s[i + 1] > -160) bay.push([s[i], s[i + 1]]);
+    if (bay.length > 2) walk(bay, LAKE.level, 8);
+  } else if (LAKE) {
     const ring = [];
     for (let i = 0; i < 180; i++) {
       const a = (i * Math.PI) / 90;
       let r = 0;
-      while (r < 120 && lakeQ(LAKE.x + Math.cos(a) * r, LAKE.z + Math.sin(a) * r) < 0.99) r += 0.25;
+      while (r < Math.max(LAKE.rx, LAKE.rz) * 1.32 && lakeQ(LAKE.x + Math.cos(a) * r, LAKE.z + Math.sin(a) * r) < 0.99) r += 0.25;
       ring.push([LAKE.x + Math.cos(a) * r, LAKE.z + Math.sin(a) * r]);
     }
     walk(ring, LAKE.level, 5);

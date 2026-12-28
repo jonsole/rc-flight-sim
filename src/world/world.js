@@ -5,6 +5,9 @@ import { updateGrassWind } from './grassWind.js';
 import { bakeContacts } from './contacts.js';
 import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
+import { lakeMirror } from './lakeMirror.js';
+import { village } from './bohinj.js';
+import { viaduct } from './viaduct.js';
 import { AlpineScatter } from './alpine.js';
 import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
@@ -27,7 +30,7 @@ import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds
 import { VolumetricClouds } from './volclouds.js';
 import { addLandingShadows } from './landing.js';
 import { updateHillShade } from './hillShade.js';
-import { addStripGrass, addGroundDetail, groundUniforms } from './ground.js';
+import { addStripGrass, addGroundDetail, groundTint, groundUniforms } from './ground.js';
 import { seasonFor } from './seasons.js';
 import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, addLeafShading, leafUniforms } from './trees.js';
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
@@ -510,6 +513,9 @@ export class World {
     // The ground, trees, buildings and fences drawn from the site data, which
     // Google's photorealistic tiles replace when they're on.
     this.builtScenery = [];
+    // Dense gardens use the existing blended tree impostors a little earlier.
+    // Keep the close branches and the long-distance visibility unchanged.
+    this.crownRadius = this.quality.leafy?.radius * (LOCATION.layout.bohinj ? .74 : 1);
     this.viewDistance = opts.viewDistance ?? Infinity;
     // Leafy crowns and bushes (src/world/fluffy.js), or the classic solid ones.
     this.fluffy = opts.treeStyle !== 'classic';
@@ -533,7 +539,7 @@ export class World {
     // the site has the country round about baked (its mountains are cheap
     // to draw and the woods are on their map). Some sites have clearer air
     // (layout.haze: mountain air, where you see the peaks).
-    const closeIn = LOCATION.data?.far ? 0 : 1.3 / (opts.viewDistance ?? Infinity);
+    const closeIn = LOCATION.data?.far || LOCATION.layout.dolomites || LOCATION.layout.bohinj ? 0 : 1.3 / (opts.viewDistance ?? Infinity);
     const haze = Math.max(0.00028 * (LOCATION.layout.haze ?? 1), closeIn);
     // Haze, mist and low cloud: src/world/volfog.js.
     installVolumetricFog(haze);
@@ -1032,10 +1038,6 @@ export class World {
     geo.rotateX(-Math.PI / 2);
     const p = geo.attributes.position;
     const colors = [];
-    // Vertex colours multiply the grass texture, so keep them light.
-    const c1 = new Color('#f2ffd8');
-    const c2 = new Color('#c4d79c');
-    const c3 = new Color('#e8e2c0');
     const tmp = new Color();
     for (let i = 0; i < p.count; i++) {
       const ix = i % (seg + 1);
@@ -1045,10 +1047,7 @@ export class World {
       const h = gridHeight(ix, iz);
       p.setXYZ(i, x, h, z);
       geo.attributes.uv.setXY(i, x / size + .5, .5 - z / size);
-      const n = Math.sin(x * 0.011) * Math.cos(z * 0.013) * 0.5 + 0.5;
-      tmp.copy(c1).lerp(c2, n * 0.8);
-      // (Hills paler, except where a site's map has the real colours.)
-      if (h > 40 && !LOCATION.data?.farGround) tmp.lerp(c3, Math.min(1, (h - 40) / 120));
+      groundTint(x, z, h, tmp);
       colors.push(tmp.r, tmp.g, tmp.b);
     }
     geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
@@ -1075,9 +1074,10 @@ export class World {
     // A lake (src/sim/lake.js): its bed and banks, and the water (water.js).
     const lake = makeLake(tex);
     if (lake) {
-      lake.bed.renderOrder = SOLID.ground;
-      this.scene.add(lake.bed, lake.water);
-      this.builtScenery.push(lake.bed, lake.water);
+      if (lake.bed) lake.bed.renderOrder = SOLID.ground;
+      const meshes = [lake.bed, lake.water].filter(Boolean);
+      this.scene.add(...meshes);
+      this.builtScenery.push(...meshes);
       this.lake = lake;
     }
     // A river (src/world/river.js) and the roads (roads.js) of a real site.
@@ -1099,8 +1099,15 @@ export class World {
       if (o) o.userData.perfPart = name;
       return o;
     };
+    const town = LOCATION.layout.bohinj && village();
+    if (town) {
+      const width = this.quality === QUALITY.low ? 256 : this.quality === QUALITY.medium ? 512 : 768;
+      this.mirror = lakeMirror(lake.water, town, width, waterUniforms);
+    }
     const more = [
       this.ponds,
+      town && part('Ribčev Laz', town),
+      LOCATION.layout.dolomites && part('Stone bridge', viaduct()),
       part('Water', makeReeds()),
       part('Roads and rails', d?.roads && drawRoads(d)),
       part('Fences, cars, tents', d?.goals?.length && drawGoals(d.goals, heightAt)),
@@ -1119,8 +1126,8 @@ export class World {
       const tex = RUNWAY.style === 'cricket' ? cricketPitchTexture(RUNWAY) : runwayTexture();
       const strip = new MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2 });
       const rw = new Mesh(g, addLandingShadows(addSnowCover(addTurfRelief(addStripGrass(addCloudShadows(strip)), true), { sparkle: true })));
-      // Just above the physics ground (y = 0); polygonOffset prevents z-fighting.
-      rw.position.set(RUNWAY.x, 0.002, RUNWAY.z);
+      // Just above the physics ground, which is level there; polygonOffset prevents z-fighting.
+      rw.position.set(RUNWAY.x, heightAt(RUNWAY.x, RUNWAY.z) + 0.002, RUNWAY.z);
       rw.receiveShadow = true;
       rw.userData.kind = 'runway';
       this.club.add(rw);
@@ -1212,6 +1219,7 @@ export class World {
       lod.setSeason(day);
       this.#syncTwigs(lod);
     }
+    this.mirror?.season();
     // Reveal the seasonal brushwood as leaves fall.
     this.twigsOn = s.bare > 0.02 || (this.lods ?? []).some((l) => l.bare.some((b) => b > 0.02));
     for (const m of this.twigMeshes) m.visible = this.twigsOn;
@@ -1257,6 +1265,7 @@ export class World {
     this.lods = [];
     const before = this.scene.children.length;
     this.#trees();
+    if (this.fluffy) this.mirror?.trees(this.lods, this.impAtlas);
     const ob = this.obstacles;
     const q = this.quality;
     const near = { nearDetail: q.bushNear, nearRadius: Math.min(q.nearRadius, 250) };
@@ -1283,7 +1292,7 @@ export class World {
           plainMat: this.#plainWoodMat(),
           closeMat: this.#closeWoodMat(),
         },
-        radius: q.leafy.radius, // (the same as the trees: one fade band)
+        radius: this.crownRadius,
         onDraw: (b, mesh, slot) => (b.drawn = [mesh, slot]),
       }), bushShapes('blob'), 'bush', list);
     } else {
@@ -1391,7 +1400,7 @@ export class World {
     const far = [];
     // Leafy crowns (the costly part on a phone) only near the pilot; solid
     // ones beyond (quality.js `leafy`).
-    const nearR = this.fluffy ? Math.min(q.nearRadius, q.leafy.radius) : q.nearRadius;
+    const nearR = this.fluffy ? Math.min(q.nearRadius, this.crownRadius) : q.nearRadius;
     for (const t of this.obstacles.trees) {
       const d = Math.hypot(t.x, t.z);
       if (d > this.viewDistance) continue;
@@ -1508,7 +1517,7 @@ export class World {
         solidMat: this.#impostorMat(),
         fades: this.changing,
         ground: groundPlane,
-        radius: q.leafy.radius,
+        radius: this.crownRadius,
         // Its species' wood: plain branches with the leafy crown, detailed
         // branches and trunk near the camera.
         wood: {
@@ -1555,7 +1564,7 @@ export class World {
         solidMat: this.#impostorMat(),
         fades: this.changing,
         ground: groundPlane,
-        radius: q.leafy.radius,
+        radius: this.crownRadius,
         wood: {
           closeRadius: q.leafy.close ?? 0,
           plain: (k) => this.#wood('coniferPlain', k, CONIFER_SHAPES[k].sp),
@@ -1693,7 +1702,7 @@ export class World {
     const shapes = [
       // (Drawn from the same cards as the leafy ones at this quality.)
       ...CROWN_SEEDS.map((sd) => (anyBroad ? { leafy: fluffyCrown(sd, this.quality.leafy.detail), twigs: crownWood(sd), stretch: treeR(sd) } : null)),
-      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, bold: 1.8 })) : [null, null]),
+      ...(anyBush ? leafyBushShapes(this.quality.bushNear).map((g, k) => ({ leafy: g, twigs: bushTwigShapes()[k], leafRow: LEAF_ROWS.indexOf('hawthorn'), stretch: bushR, bold: 1.8, gain: this.quality.bushNear === 'blob' ? [1.65, 1.5, 1.62] : [1.4, 1.28, 1.37], round: 0.45 })) : [null, null]),
       ...CONIFER_SHAPES.map(({ sp, c, seed }) => (has.has(sp) ? { leafy: fluffyConifer(c, seed, c.fronds ? 2 : this.quality.leafy.detail), twigs: coniferWood(c, seed), leafRow: LEAF_ROWS.indexOf(leafName(sp)), stretch: coniferR(sp), frame: CONIFER_FRAME } : null)),
     ];
     const atlas = this.impAtlas = bakeImpostors(this.renderer, shapes, this.quality.leafy.tile);

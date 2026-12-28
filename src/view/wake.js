@@ -4,6 +4,7 @@
 import {
   DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
 } from 'three';
+import { FloatRipples } from './floatRipples.js';
 import { LAYER } from '../world/layers.js';
 
 const FOAM = 700;
@@ -70,6 +71,7 @@ function patchMaterial(flat) {
 
 export class Wake {
   constructor() {
+    this.ripples = new FloatRipples();
     this.foam = patches(FOAM, patchMaterial(true), true);
     this.foam.mesh.renderOrder = LAYER.wake;
     this.drops = patches(DROPS, patchMaterial(false), false);
@@ -81,6 +83,7 @@ export class Wake {
   }
 
   clear() {
+    this.ripples.clear();
     for (const p of [this.foam, this.drops]) {
       p.n = 0;
       p.mesh.visible = false;
@@ -117,7 +120,7 @@ export class Wake {
     if (dt <= 0) return;
     const { foam, drops } = this;
     const W = ac.water;
-    if (!W && !foam.n && !drops.n) return;
+    if (!W && !foam.n && !drops.n && !this.ripples.life) return;
     foam.mesh.material.color.copy(light);
     drops.mesh.material.color.copy(light);
     for (let i = foam.n - 1; i >= 0; i--) {
@@ -173,8 +176,9 @@ export class Wake {
         }
         // Sheets of drops, out to both sides and a little back.
         const first = wet[0];
+        at(first.pos);
+        this.ripples.disturb(_r.x, _r.z, _v.x - W.flowX, _v.z - W.flowZ, dt);
         if (speed > 1.8) {
-          at(first.pos);
           const many = Math.min(220, 26 * (speed - 1.8)) * Math.min(1, 0.3 + first.depth / 0.03) * dt + (this.spare ?? 0);
           this.spare = many % 1;
           const [ux, uz] = [vx / speed, vz / speed];
@@ -207,6 +211,7 @@ export class Wake {
       }
       this.wet = now;
     }
+    this.ripples.update(dt, W);
     for (const P of [foam, drops]) {
       P.mesh.visible = P.n > 0;
       P.geo.instanceCount = P.n;

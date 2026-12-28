@@ -7,6 +7,10 @@
 // the site has them baked (`far`: mountains), into the real country round
 // about, on a bigger terrain grid.
 import { LOCATION, inMown, clubAngle, inPolygon } from './location.js';
+import { strips, onStrip } from './skiLaunch.js';
+import { onApproach, withApproach, withLake, withShore } from './bohinj.js';
+import { alpineHeight } from './dolomites.js';
+import { fieldStrips } from './launch.js';
 import { lakeCarve } from './lake.js';
 import { inRiver, roadAt, withRiver } from './routes.js';
 
@@ -99,6 +103,11 @@ function farTerrain() {
   return { ...t, dm: new Int16Array(bytes.buffer) };
 }
 
+/** The heights round about ({ n, cell, x0, z0, dm }), or null without any. */
+export function farHeights() {
+  return LOCATION.data?.far ? (farGrid ??= farTerrain()) : null;
+}
+
 function sampleFar(x, z) {
   const t = farGrid;
   const fx = Math.min(t.n - 1.001, Math.max(0, (x - t.x0) / t.cell));
@@ -171,11 +180,27 @@ function realHeight(x, z) {
     const s = Math.min(1, Math.hypot(dx, dz) / f.fade);
     h *= s * s * (3 - 2 * s);
   }
+  // Other strips levelled out of the ground, each to its own height.
+  for (const f of LOCATION.layout.levels ?? []) {
+    const d = Math.hypot(Math.max(f.x0 - x, 0, x - f.x1), Math.max(f.z0 - z, 0, z - f.z1));
+    if (d >= f.fade) continue;
+    const s = d / f.fade;
+    h = f.y + (h - f.y) * s * s * (3 - 2 * s);
+  }
+  if (LOCATION.data?.ski) for (const strip of strips) {
+    const dx = Math.max(0, Math.abs(x - strip.x) - strip.halfWidth);
+    const dz = Math.max(0, z - strip.z - 8, strip.z - strip.length - z);
+    if (dx >= 24 || dz >= 24) continue;
+    const t = Math.min(1, Math.hypot(dx, dz) / 24);
+    h = strip.level + (h - strip.level) * t * t * (3 - 2 * t);
+  }
   return h;
 }
 
 /** The terrain shape, before it is sampled onto the grid. */
 function shapeHeight(x, z) {
+  if (LOCATION.layout.bohinj) return withApproach(x, z, withLake(x, z, realHeight(x, z), LOCATION.layout.lake.level));
+  if (LOCATION.layout.dolomites) return alpineHeight(x, z, fbm);
   return LOCATION.data ? realHeight(x, z) : homeHeight(x, z);
 }
 
@@ -238,10 +263,14 @@ export function gridHeight(ix, iz) {
  * river (src/sim/routes.js) carved into them: exact, finer than the grid.
  */
 export function heightAt(x, z) {
-  return withRiver(x, z, gridSurfaceAt(x, z) + lakeCarve(x, z));
+  let h = gridSurfaceAt(x, z);
+  if (!LOCATION.layout.bohinj) return withRiver(x, z, h + lakeCarve(x, z));
+  h = withShore(x, z, h, LOCATION.layout.lake.level);
+  const kept = onApproach(x, z);
+  return kept < 1 ? withRiver(x, z, h) * (1 - kept) + h * kept : h;
 }
 
-/** The grid's own surface (its triangles), without the lake or river. */
+/** The grid's own surface. Bohinj has its lake bed in the grid itself. */
 export function gridSurfaceAt(x, z) {
   const fx = gridIndex(x);
   const fz = gridIndex(z);
@@ -286,6 +315,7 @@ export const SURFACES = {
   rough: { name: 'rough grass', roll: 0.22, stiction: 2, drag: 1.5, bump: 0.035 },
 };
 
+const extraStrips = fieldStrips(LOCATION.id);
 const inRect = (r, x, z) => Math.abs(x - r.x) <= r.length / 2 && Math.abs(z - r.z) <= r.width / 2;
 
 // The runway and pad are laid out in the club frame (src/sim/location.js).
@@ -296,9 +326,10 @@ export function bareSurfaceAt(x, z) {
   const cx = x * CLUB_COS + z * CLUB_SIN;
   const cz = -x * CLUB_SIN + z * CLUB_COS;
   // (The groomed strip, while there's snow to groom: meadow in the summer.)
-  if (LOCATION.data?.ski && inRect(RUNWAY, cx, cz)) return snowySurfaces ? SURFACES.piste : SURFACES.runway;
+  if (LOCATION.data?.ski && (inRect(RUNWAY, cx, cz) || onStrip(x, z))) return snowySurfaces ? SURFACES.piste : SURFACES.runway;
   if (RUNWAY.style !== 'none' && inRect(RUNWAY, cx, cz)) return RUNWAY.style === 'cricket' ? SURFACES.pitch : SURFACES.runway;
   if (PILOT_PAD && inRect(PILOT_PAD, cx, cz)) return SURFACES.pad;
+  for (const strip of extraStrips) if (inRect(strip, x, z)) return SURFACES.runway;
   const road = roadAt(x, z);
   if (road === 'asphalt' || road === 'worn' || road === 'paving') return SURFACES.road;
   if (road === 'gravel' || road === 'guideway') return SURFACES.track;

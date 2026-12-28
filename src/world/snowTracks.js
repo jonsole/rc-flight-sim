@@ -7,7 +7,10 @@
 //
 // The snow's shape is kept as a fine height map: square tiles of it, only
 // where something has touched (snowMarks below), so marks that cross or
-// overlap make one surface, however many points pressed them. Each tile is a
+// overlap make one surface, however many points pressed them. How deep is
+// as a share of the snow there: thin on a road, deeper in rough grass, uneven
+// everywhere (bedAt). So in thin snow a wheel goes right through, and what's
+// under it shows: flattened grass, stones, wet tarmac. Each tile is a
 // patch drawn just above the ground, shaded as the ground's own snow is
 // (src/world/snow.js), leaning as the marks lean: sun on one side of a
 // groove, shade on the other and down in it. Only where snow lies, and
@@ -27,7 +30,8 @@ import {
   BufferGeometry, BufferAttribute, DataArrayTexture, LinearFilter, Matrix4, Mesh, MeshLambertMaterial,
   Quaternion, RGFormat, UnsignedByteType, Vector3,
 } from 'three';
-import { heightAt, normalAt } from '../sim/terrain.js';
+import { LOCATION } from '../sim/location.js';
+import { SURFACES, bareSurfaceAt, heightAt, normalAt } from '../sim/terrain.js';
 import { addCloudShadows } from './clouds.js';
 import { addLandingShadows } from './landing.js';
 import { addSnowCover } from './snow.js';
@@ -55,7 +59,36 @@ const MODEL_POINTS = 500; // points on the 3D model
 
 /** How deep the lying snow is (m) for its cover (0-1). */
 export function snowDepth(cover) {
-  return cover > 0.01 ? SNOW_DEPTH * Math.min(1, cover * 1.5) : 0;
+  return cover > 0.01 ? SNOW_DEPTH * Math.min(1, cover) ** 1.35 : 0;
+}
+
+// What's under the snow: its colour (linear; pressed flat, and damp), and how
+// much of the snow lies on it (1: a field's).
+const BEDS = new Map([
+  [SURFACES.piste, [0.62, 0.7, 0.8, 1]], // (hard, icy snow)
+  [SURFACES.runway, [0.1, 0.11, 0.042, 0.85]],
+  [SURFACES.pitch, [0.17, 0.145, 0.085, 0.8]],
+  [SURFACES.pad, [0.2, 0.185, 0.16, 0.75]],
+  [SURFACES.road, [0.062, 0.064, 0.068, 0.3]],
+  [SURFACES.track, [0.17, 0.155, 0.13, 0.55]],
+  [SURFACES.river, [0.17, 0.165, 0.15, 0.7]],
+  [SURFACES.grass, [0.1, 0.105, 0.04, 0.95]],
+  [SURFACES.rough, [0.115, 0.1, 0.045, 1.1]],
+]);
+const _bed = [0, 0, 0, 1];
+/** [r, g, b, how much of the usual snow] at (x, z). (The same array each time.) */
+export function bedAt(x, z) {
+  let surface = bareSurfaceAt(x, z);
+  // (In a ski area the tracks lie under the snow all winter.)
+  if (LOCATION.data?.ski && (surface === SURFACES.road || surface === SURFACES.track)) surface = SURFACES.rough;
+  const bed = BEDS.get(surface);
+  // Blown thinner here and thicker there.
+  const drift = surface === SURFACES.piste ? 0 : 0.13 * Math.sin(x * 0.83 + 1.3 * Math.sin(z * 0.41)) + 0.13 * Math.sin(z * 0.97 + 1.7 * Math.sin(x * 0.33 + 2));
+  _bed[0] = bed[0];
+  _bed[1] = bed[1];
+  _bed[2] = bed[2];
+  _bed[3] = bed[3] * (1 + drift);
+  return _bed;
 }
 const MODEL_HALF = 0.03; // half the width of the groove each one leaves (m)
 const _m = new Matrix4();
@@ -88,6 +121,8 @@ export function modelPoints(model, broken = null) {
     for (const n of model.parts?.[id] ?? []) n.traverse((o) => skip.add(o));
   }
   const root = model.root;
+  // (A tail or nose wheel has a track of its own too.)
+  root.traverse((o) => { if (/wheel/i.test(o.name)) o.traverse((c) => skip.add(c)); });
   root.updateMatrixWorld(true);
   _inv.copy(root.matrixWorld).invert();
   const meshes = [];
@@ -180,6 +215,7 @@ export class SnowTracks {
     this.cover = 0;
     this.firm = 1; // how deep things sink in (less on a groomed strip)
     this.dt = 1 / 60;
+    this.deep = { value: 0 }; // m: how deep the snow lies on a field
     this.fallen = { value: 0 }; // snow fallen so far (for filling in)
     this.state = new WeakMap(); // per thing pressing: where it last pressed
     this.reach = new WeakMap(); // per aircraft's points: how far out they go, and whether any are down
@@ -219,6 +255,7 @@ export class SnowTracks {
     geo.setAttribute('normal', new BufferAttribute(new Float32Array(tiles * verts * 3), 3));
     geo.setAttribute('aMarkUv', new BufferAttribute(uv, 2));
     geo.setAttribute('aTile', new BufferAttribute(new Float32Array(tiles * verts * 2), 2)); // layer, snow fallen when made
+    geo.setAttribute('aBed', new BufferAttribute(new Float32Array(tiles * verts * 4), 4)); // what's under it (bedAt)
     geo.setIndex(new BufferAttribute(index, 1));
     this.geo = geo;
 
@@ -348,7 +385,7 @@ export class SnowTracks {
     const dz = z1 - z0;
     const L2 = dx * dx + dz * dz;
     const edge = this.texel * 1.7;
-    const wide = 0.045; // of the bank
+    const wide = Math.min(0.045, 0.012 + 1.6 * Math.max(h0, h1)); // of the bank (a narrow wheel shoves little aside)
     const reach = Math.max(h0, h1) + wide;
     this.#paint(Math.min(x0, x1) - reach, Math.min(z0, z1) - reach, Math.max(x0, x1) + reach, Math.max(z0, z1) + reach, (px, pz, out) => {
       const t = L2 > 1e-9 ? Math.min(1, Math.max(0, ((px - x0) * dx + (pz - z0) * dz) / L2)) : 0;
@@ -453,7 +490,7 @@ export class SnowTracks {
       }
     }
     // Lie it on the ground.
-    const { position, normal } = this.geo.attributes;
+    const { position, normal, aBed } = this.geo.attributes;
     let v = layer * (GRID + 1) ** 2;
     for (let j = 0; j <= GRID; j++) {
       for (let i = 0; i <= GRID; i++, v++) {
@@ -462,10 +499,12 @@ export class SnowTracks {
         position.setXYZ(v, x, heightAt(x, z) + LIFT, z);
         normalAt(x, z, _p);
         normal.setXYZ(v, _p.x, _p.y, _p.z);
+        aBed.setXYZW(v, ...bedAt(x, z));
       }
     }
     position.needsUpdate = true;
     normal.needsUpdate = true;
+    aBed.needsUpdate = true;
     return tile;
   }
 
@@ -538,6 +577,7 @@ export class SnowTracks {
    */
   update(aircraft, dt, snow, debris = [], firm = 1, others = []) {
     this.cover = snow.cover;
+    this.deep.value = snowDepth(snow.cover);
     this.firm = firm;
     this.dt = Math.max(dt, 1e-3);
     this.clock++;
@@ -554,7 +594,7 @@ export class SnowTracks {
         this.dent(it.thud.x, it.thud.z, it.markHalf * 1.8, 0.9);
         it.thud = null;
       }
-      if (it.touch) this.press(it, it.touch.x, it.touch.z, it.markHalf, 0.7);
+      if (it.touch) this.press(it, it.touch.x, it.touch.z, it.markHalf, this.#sunk(0.7, it.touch.x, it.touch.z));
       else this.lift(it);
     }
     this.mine = false;
@@ -564,6 +604,11 @@ export class SnowTracks {
     }
     this.mine = true;
     this.#send();
+  }
+
+  /** Sinking `m` (as a share of a full field's depth) into the snow at (x, z), as a share of what's there. */
+  #sunk(m, x, z) {
+    return Math.min(1, m / Math.max(0.05, (this.deep.value / SNOW_DEPTH) * bedAt(x, z)[3]));
   }
 
   /** What an aircraft presses into the snow: its wheels and skids, then the rest of it. */
@@ -590,10 +635,10 @@ export class SnowTracks {
         const dz = _p.z - s.z;
         const d = Math.hypot(dx, dz);
         _f.set(1, 0, 0).applyQuaternion(_q).setY(0).normalize();
-        if (d > this.texel * 0.6) half += Math.max(0, FOOT - half) * Math.min(1, Math.abs(dx * _f.z - dz * _f.x) / d);
+        if (d > this.texel * 0.6) half += Math.max(0, Math.min(FOOT, half * 2.5) - half) * Math.min(1, Math.abs(dx * _f.z - dz * _f.x) / d);
       }
       // Deeper the harder it's pressed (its share of the weight, or more).
-      this.press(c, _p.x, _p.z, half, Math.min(1, Math.max(0.35, 0.35 + press * 0.9)));
+      this.press(c, _p.x, _p.z, half, this.#sunk(Math.min(1, Math.max(0.35, 0.35 + press * 0.9)), _p.x, _p.z));
       this.pressed.push(_p.x, _p.z, half);
     }
     // The rest of the airframe: any point down in the snow.
@@ -610,12 +655,18 @@ export class SnowTracks {
         continue;
       }
       _p.copy(s.p).applyQuaternion(_q).add(aircraft.position);
-      const under = heightAt(_p.x, _p.z) + deep - _p.y;
+      const over = _p.y - heightAt(_p.x, _p.z);
+      if (over >= deep * 1.4) { // (clear of the deepest drift)
+        this.lift(s);
+        continue;
+      }
+      const lies = deep * bedAt(_p.x, _p.z)[3];
+      const under = lies - over;
       if (under <= 0 || this.#nearPressed(_p.x, _p.z)) {
         this.lift(s);
         continue;
       }
-      const into = Math.min(1, under / deep);
+      const into = Math.min(1, under / lies);
       this.press(s, _p.x, _p.z, MODEL_HALF, 0.35 + 0.65 * Math.sqrt(into), 0.3 + 0.6 * into, true);
     }
   }
@@ -645,11 +696,12 @@ function markSurface(material, tracks) {
       uMarks: { value: tracks.map },
       uMarksFar: { value: tracks.farMap },
       uFallen: tracks.fallen,
+      uDeep: tracks.deep,
       uTexel: { value: tracks.texel },
     });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aMarkUv;\nattribute vec2 aTile;\nvarying vec2 vMarkUv;\nflat out vec2 vTile;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMarkUv = aMarkUv;\nvTile = aTile;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aMarkUv;\nattribute vec2 aTile;\nattribute vec4 aBed;\nvarying vec4 vBed;\nvarying vec2 vMarkUv;\nflat out vec2 vTile;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMarkUv = aMarkUv;\nvBed = aBed;\nvTile = aTile;');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', /* glsl */ `
         uniform sampler2DArray uMarks;
@@ -658,8 +710,11 @@ function markSurface(material, tracks) {
         uniform float uTexel;
         varying vec2 vMarkUv;
         flat in vec2 vTile;
-        const float SINK = 0.034; // m: the deepest mark
-        const float PILE = 0.018; // m: the highest bank
+        varying vec4 vBed;
+        uniform float uDeep;
+        #define THICK (uDeep * vBed.a) // m of snow here
+        #define SINK (0.88 * THICK) // the deepest mark
+        #define PILE (0.45 * min(THICK, 0.045)) // the highest bank
         // Pressed in and pushed up (0-1), less what's since fallen in them;
         // from the small copy far off.
         vec2 markAt(vec2 at, float far) {
@@ -704,12 +759,17 @@ function markSurface(material, tracks) {
           float round = markAt(mkAt, 1.0).x;
           float shut = clamp(1.15 * mk.x - 0.55 * round, 0.0, 1.0);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.81, 0.93), smoothstep(0.0, 0.6, mk.x)) * (1.0 - 0.3 * shut);
-          // Thin snow is pressed right down to the grass.
-          if (uSnowLine > 9e4) {
-            float thin = (1.0 - smoothstep(0.45, 0.9, uSnow)) * smoothstep(0.45, 0.9, mk.x + 0.4 * (snNoise(vSnowWorld.xz / 0.04) - 0.5));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.13, 0.06), 0.7 * thin);
-          }
-          diffuseColor.a = snowMask * smoothstep(0.012, 0.09, max(mk.x, mk.y));
+          // Where hardly any is left under it, what it lay on shows: first
+          // the tops of the grass or stones, then all of it.
+          float grit = 0.6 * snNoise(vSnowWorld.xz / 0.021 + 7.0) + 0.4 * snNoise(vSnowWorld.xz / 0.009);
+          grit = mix(0.5, grit, near);
+          float left = THICK * (1.0 - mk.x) * (1.0 + 0.5 * (snNoise(vSnowWorld.xz / 0.19 + 11.0) - 0.5));
+          float bare = smoothstep(0.03, 0.2, mk.x) * (1.0 - smoothstep(0.0015, 0.009, left + 0.008 * (grit - 0.5)));
+          vec3 bed = vBed.rgb * (0.55 + 0.9 * grit);
+          diffuseColor.rgb = mix(diffuseColor.rgb, bed, bare);
+          diffuseColor.a = max(snowMask, bare * step(0.02, snowMask)) * smoothstep(0.012, 0.09, max(mk.x, mk.y));
+          // (A road's snow is mostly cleared: little to push up beside it.)
+          diffuseColor.a *= mix(1.0, smoothstep(0.15, 0.6, vBed.a), smoothstep(0.0, 0.05, mk.y) * (1.0 - smoothstep(0.02, 0.12, mk.x)));
           #if NUM_DIR_LIGHTS > 0
           // The near side of a groove shades the bottom from a low sun.
           if (near > 0.0) {

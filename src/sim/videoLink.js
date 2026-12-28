@@ -10,7 +10,7 @@
 
 import { heightAt, TERRAIN_SIZE } from './terrain.js';
 import { insideFootprint, roofAt } from './buildings.js';
-import { getLeafiness } from './obstacles.js';
+import { getLeafiness, Obstacles } from './obstacles.js';
 
 const HALF_EXTENT = TERRAIN_SIZE / 2;
 const WAVELENGTH = 0.0517; // m at 5.8 GHz
@@ -88,6 +88,7 @@ function wallLoss(a, b, len, s) {
   for (let i = 0; i < n; i++) {
     const t = t0 + ((t1 - t0) * (i + 0.5)) / n;
     const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+    if (s.arch != null && !Obstacles.test(s, x, a.y + (b.y - a.y) * t, z)) continue;
     if (bd && !insideFootprint(bd, x, z)) continue;
     const h = (bd ? roofAt(bd, x, z) : top) - (a.y + (b.y - a.y) * t);
     if (h <= 0) continue;

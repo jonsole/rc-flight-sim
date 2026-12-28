@@ -8,7 +8,7 @@ import { LOCATION } from '../sim/location.js';
 import { addFacades, surface as S } from './facades.js';
 import { buildingTrim } from './buildingDetails.js';
 import { drawHotel } from './glocknerhof.js';
-import { drawChalet } from './chalet.js';
+import { drawBarn, drawChalet, drawHayrack } from './chalet.js';
 import { RoofPlanes, roofSeed } from './roofSnow.js';
 
 const WALLS = {
@@ -67,6 +67,8 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
     seedOf = roofSeed(b);
     if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri, details)) continue;
     if (/^(chalet|station)$/.test(b.kind) && drawChalet(b, quad, tri, rnd)) continue;
+    if (b.kind === 'hayrack' && drawHayrack(b, quad)) continue;
+    if (site === 'bohinj' && b.kind === 'shed' && drawBarn(b, quad, tri, rnd)) continue;
     const span = Math.max(b.x1 - b.x0, b.z1 - b.z0);
     const shed = /industrial|warehouse|hangar|barn|shed|garage/.test(b.kind) ||
       (/commercial|yes/.test(b.kind) && span > 22 && b.ridge - b.y0 < 11);
@@ -76,7 +78,7 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
     roofCol.set(pick(b.gable ? ROOFS.pitched : ROOFS.flat)).multiplyScalar(0.9 + rnd() * 0.2);
     const top = b.gable ? b.eave : b.ridge;
     const p = b.pts;
-    const brick = house && site !== 'glocknerhof' && rnd() < .68;
+    const brick = house && !/^(glocknerhof|bohinj)$/.test(site) && rnd() < .68;
     const floors = shed ? 1 : Math.max(1, Math.round((top - b.y0) / (house ? 3 : 3.6)));
     details?.add(b, put => buildingTrim(b, house, shed, floors, put));
     const facade = shed ? S.metal : brick ? S.house : house ? S.render : S.office;

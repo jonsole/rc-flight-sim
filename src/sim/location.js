@@ -300,7 +300,56 @@ const REITERALM = {
 };
 
 /** In the order they're listed; the first is the default. */
-export const LOCATIONS = [WATERBEACH, HOME, IMPINGTON, GLOCKNERHOF, REITERALM];
+const DOLOMITES = {
+  id: 'dolomites',
+  name: 'Dolomites · Alpine Lake',
+  hidden: true, // (left out for now: ?field=dolomites still opens it)
+  summary: 'A fictional alpine lake between limestone towers. Fly north from the meadow through the middle arch of the stone viaduct.',
+  layout: {
+    dolomites: true, angle: -90, pilot: [0, 36], takeoff: { x: 0, z: 28, heading: 0 },
+    runway: { x: -10, z: 0, length: 96, width: 16 },
+    field: { x: 0, z: 0, r: 85 }, pilotPad: null, cars: [],
+    windsock: { x: 0, z: -16, height: 5 },
+    lake: { x: 0, z: -274, rx: 90, rz: 210, angle: 0, level: -1.1, depth: 10, alpine: true },
+    water: { pilot: [135, -250], start: [80, -250] },
+    cells: [[224, 4], [640, 8], [2400, 16], [3500, 44]],
+    coniferMix: [['spruce', 80], ['larch', 20]],
+    alpine: { from: -50 }, haze: .62,
+    snowLine: [[1, 100, 70], [105, 540, 80], [180, 723, 75], [250, 700, 90], [330, 360, 90]],
+  },
+};
+
+const BOHINJ = {
+  id: 'bohinj', name: 'Lake Bohinj · Slovenia',
+  dataUrl: () => import('../locations/bohinj.json?url'),
+  zone: 1,
+  summary: 'The real Lake Bohinj, under the Julian Alps. Take off from the hay meadows at Stara Fužina out over the water, or from the river meadow by St John the Baptist and fly through the twin arches of Janezov most.',
+  layout: {
+    // A strip mown across the hay meadows at Stara Fužina, out towards the lake.
+    bohinj: true, pilot: [-230, -521], takeoff: { x: -238, z: -512, heading: 270 },
+    runway: { x: -285, z: -512, length: 110, width: 16 },
+    field: { x: -285, z: -512, r: 60 }, pilotPad: null, cars: [],
+    windsock: { x: -250, z: -498, height: 5 },
+    noTrees: [{ x: 28.5, z: -60.5, r: 3.5 }], // (the church's spire, as the laser saw it)
+    // Levelled for take-offs: there, by the bridge and in the village (launch.js).
+    levels: [
+      { x0: -350, x1: -222, z0: -530, z1: -495, y: -1.1, fade: 26 },
+      { x0: 110, x1: 130, z0: -222, z1: -156, y: -2.4, fade: 14 },
+      { x0: 260, x1: 280, z0: 222, z1: 288, y: 6.2, fade: 18 },
+    ],
+    lake: { x:-1838, z:-375, rx:2460, rz:750, angle:0, level:-5, depth:12, alpine:true, bohinj:true },
+    // (From the little beach by the bridge.)
+    water: { pilot: [-6.5, 22.6], start: [-44, -9] },
+    // m3/s in the Sava Bohinjka and the Mostnica: lively, with snow melting above.
+    discharge: [30, 10],
+    cells: [[96,4],[512,8],[1088,16],[1600,32],[7168,64],[15360,128]],
+    coniferMix: [['spruce',92],['larch',8]],
+    alpine: { from: -50 }, haze:.48,
+    snowLine: [[1,210,90],[105,1020,100],[180,1820,120],[250,1600,90],[330,650,90]],
+  },
+};
+
+export const LOCATIONS = [WATERBEACH, HOME, IMPINGTON, GLOCKNERHOF, REITERALM, DOLOMITES, BOHINJ];
 
 /**
  * The fields to offer in the lists (start screen, menu): all but any marked

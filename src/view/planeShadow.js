@@ -15,10 +15,12 @@ import {
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { planeShadowUniforms } from '../world/clouds.js';
 import { LAYER } from '../world/layers.js';
+import { surfaceAt } from '../sim/water.js';
 
 const RES = 256;
 const SUN_TAN = Math.tan((0.53 * Math.PI) / 180);
 const SOFTEN = 2.2; // a little softer than strict geometry, as in haze
+const ON_WATER = 0.6; // a decal's strength there: water's mostly reflection, which stays
 let nextLayer = 2;
 /** A render layer of its own for a shadow's silhouette (layers 2-31, shared round). */
 export function takeLayer() {
@@ -119,6 +121,24 @@ export class PlaneShadow {
   }
 
   /**
+   * Where the shadow of something at `position` lands, down the sun's ray: on
+   * the ground, or the water over it. { land, height (above that), wet }
+   */
+  landing(position, towards) {
+    const land = new Vector3().copy(position);
+    let height = 0;
+    let wet = false;
+    // (Below the plane to begin with, then where that puts it.)
+    for (let i = 0; i < 2; i++) {
+      const top = surfaceAt(this.ground, land.x, land.z);
+      wet = top > this.ground.heightAt(land.x, land.z);
+      height = Math.max(0, position.y - top);
+      land.copy(position).addScaledVector(towards, -height / towards.y);
+    }
+    return { land, height, wet };
+  }
+
+  /**
    * @param {import('three').WebGLRenderer} renderer
    * @param {Vector3} position  the aeroplane
    * @param {Vector3} towards   unit vector towards the sun (or moon)
@@ -130,11 +150,7 @@ export class PlaneShadow {
       this.decal.visible = false;
       return;
     }
-    const groundY = this.ground.heightAt(position.x, position.z);
-    const height = Math.max(0, position.y - groundY);
-    // Where the shadow lands (along the sun ray down to the ground).
-    const t = height / towards.y;
-    const land = new Vector3().copy(position).addScaledVector(towards, -t);
+    const { land, height, wet } = this.landing(position, towards);
     // Blur: the sun's angular size times the height (softened a little).
     const blurM = height * SUN_TAN * SOFTEN;
     const half = this.span * 0.6 + blurM * 1.5 + 0.1;
@@ -204,6 +220,7 @@ export class PlaneShadow {
       // (Its own materials don't take this, so it doesn't shade itself.)
       p.psDepth.value = position.dot(towards);
       p.psOn.value = 1;
+      p.psDark.value = strength;
       return;
     }
     // 3. Lay it on the ground. The decal is a flat square big enough for the
@@ -213,11 +230,11 @@ export class PlaneShadow {
     u.right.value.setFromMatrixColumn(cam.matrixWorld, 0);
     u.up.value.setFromMatrixColumn(cam.matrixWorld, 1);
     u.halfSize.value = half;
-    u.strength.value = strength;
+    u.strength.value = strength * (wet ? ON_WATER : 1);
     const stretch = 1 / Math.max(0.15, towards.y);
     const size = half * 2 * stretch + 1;
     this.decal.scale.set(size, 1, size);
-    this.decal.position.set(land.x, groundY + 0.03, land.z);
+    this.decal.position.set(land.x, land.y + 0.03, land.z);
     this.decal.visible = true;
   }
 

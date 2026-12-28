@@ -8,7 +8,8 @@
 //   far    on the buildings' own roofs, per pixel (snow.js addSnowCover with
 //          `roofs`, by each roof corner's `roofAt`)
 //   near   RoofSnow: a grid laid over every roof within reach of the camera and
-//          pushed out to the snow's thickness, sinking into the roof further off
+//          pushed out to the snow's thickness, thinning to nothing further
+//          off, where it lies on the roof and looks the same
 //
 // roofAt: metres along the roof, metres down from its ridge, metres from ridge
 // to eaves (-1: a flat roof; 0: not a roof), and the building's own number.
@@ -109,7 +110,7 @@ vec3 rsPlace() {
   float near = 1.0 - smoothstep(0.6, 0.95, (distance(cameraPosition, middle.xyz) - middle.w) / roofReach);
   float h = rsFlat(roofAt.w, rsCover(position.y));
   if (near <= 0.0 || h <= 0.0) return vec3(0.0, -1e5, 0.0);
-  return position + vec3(0.0, h * near - 0.03 * (1.0 - near), 0.0);
+  return position + vec3(0.0, h * near, 0.0);
 #else
   float u = position.x, v = position.y;
   vec3 top = mix(ridgeA, ridgeB, u), low = mix(eaveA, eaveB, u);
@@ -125,7 +126,7 @@ vec3 rsPlace() {
   float cover = rsCover(top.y);
   float near = 1.0 - smoothstep(0.6, 0.95, distance(cameraPosition, top + T * t) / roofReach);
   float h = level ? rsFlat(seed, cover) + 0.004 : rsDepth((top + T * t).xz, vec4(s, t, D, seed), cover);
-  h = max(h, -0.05) * near - 0.03 * (1.0 - near);
+  h = max(h, -0.05) * near;
   // The edges are well rounded where this piece has the end of the roof:
   // falling away from some way in, bulging out over the edge and curling back
   // under (a flat roof's, all within it).
@@ -146,8 +147,8 @@ vec3 rsPlace() {
   // (Over the ridge the two sides run together in a curve.)
   float off = max(0.0, 1.0 - t / crest);
   float pitch = level ? 0.0 : (top.y - low.y) / D;
-  p.y -= 0.5 * pitch * crest * off * off * step(0.0, h);
-  vec3 out_ = normalize(mix(N, vec3(0.0, 1.0, 0.0), off));
+  p.y -= 0.5 * pitch * crest * off * off * step(0.0, h) * near;
+  vec3 out_ = normalize(mix(N, vec3(0.0, 1.0, 0.0), off * near));
   rsNormal = normalize(out_ * (1.7 * up + 0.02) + T * sin(d) + S * end * sin(a));
   return p;
 #endif
@@ -155,7 +156,9 @@ vec3 rsPlace() {
 `;
 
 function blanket(lid, reach) {
-  const mat = new MeshLambertMaterial({ side: DoubleSide });
+  // (Always in front of the roof it lies on: some steps of the depth buffer
+  // nearer. In FPV those are centimetres at 100 m, and the two would flicker.)
+  const mat = new MeshLambertMaterial({ side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
   addCloudShadows(mat);
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {

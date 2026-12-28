@@ -197,3 +197,28 @@ describe('the club lake', () => {
     expect(wake.foam.n + wake.drops.n).toBe(0);
   });
 });
+
+it('spreads ripples from wet floats, then settles after the plane leaves', () => {
+  const wake = new Wake();
+  const light = { r: 1, g: 1, b: 1, isColor: true };
+  const ac = sea();
+  wake.update(1 / 60, ac, light);
+  expect(wake.ripples.life).toBe(0);
+  run(ac, 1, (a, t) => { takeOff(a, t); wake.update(1 / 60, a, light); });
+  expect(wake.ripples.life).toBeGreaterThan(0);
+  const waves = wake.ripples;
+  const reach = () => {
+    const width = Math.sqrt(waves.current.length);
+    let max = 0;
+    waves.current.forEach((v, i) => {
+      if (Math.abs(v) > .0001) max = Math.max(max, Math.abs(Math.floor(i / width) - width / 2));
+    });
+    return max;
+  };
+  const width = reach();
+  for (let i = 0; i < 30; i++) wake.update(1 / 60, { water: null }, light);
+  expect(reach()).toBeGreaterThan(width);
+  for (let i = 0; i < 245; i++) wake.update(1 / 60, { water: null }, light);
+  expect(waves.life).toBe(0);
+  expect(reach()).toBe(0);
+});

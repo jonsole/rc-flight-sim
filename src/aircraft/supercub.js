@@ -239,9 +239,9 @@ export function buildSuperCub(o) {
     contacts: [
       ...(L.floats ? floatContacts(L.floats) : [
       // Fat tyres on bungee-sprung legs: soft, and they roll over anything.
-      { name: 'wheel-L', pos: [W.x, W.y - W.radius, -W.z], type: 'wheel', k: 650, c: 13, rollScale: 0.5, crashSpeed: 6 },
-      { name: 'wheel-R', pos: [W.x, W.y - W.radius, W.z], type: 'wheel', k: 650, c: 13, rollScale: 0.5, crashSpeed: 6 },
-      { name: 'tail-wheel', pos: [TW.x, TW.y - TW.radius, 0], type: 'wheel', k: 900, c: 9, crashSpeed: 5, steer: 25 * deg },
+      { name: 'wheel-L', pos: [W.x, W.y - W.radius, -W.z], type: 'wheel', k: 650, c: 13, rollScale: 0.5, crashSpeed: 6, trackWidth: W.width },
+      { name: 'wheel-R', pos: [W.x, W.y - W.radius, W.z], type: 'wheel', k: 650, c: 13, rollScale: 0.5, crashSpeed: 6, trackWidth: W.width },
+      { name: 'tail-wheel', pos: [TW.x, TW.y - TW.radius, 0], type: 'wheel', k: 900, c: 9, crashSpeed: 5, steer: 25 * deg, trackWidth: 0.01 },
       ]),
       { name: 'prop-low', pos: [L.prop.x, L.prop.y - L.prop.radius, 0], type: 'prop', k: 1500, c: 10, crashSpeed: 0 },
       hard('nose', [0.3, -0.004, 0], 3),

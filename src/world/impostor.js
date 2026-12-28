@@ -14,7 +14,7 @@
 //   bark    branch colour, alpha = branch there
 import {
   WebGLRenderTarget, OrthographicCamera, Scene, Mesh, ShaderMaterial, BufferGeometry,
-  Float32BufferAttribute, MeshDepthMaterial, RGBADepthPacking, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace, NoBlending, PlaneGeometry,
+  Float32BufferAttribute, MeshDepthMaterial, RGBADepthPacking, LinearFilter, LinearMipmapLinearFilter, DoubleSide, Color, SRGBColorSpace, NoBlending, PlaneGeometry, Vector2,
 } from 'three';
 import { bendGLSL, boughGLSL, boughSnowGLSL, leafTexture, LEAF_ROWS, LEAF_BRIGHT, LEAF_EXPOSURE } from './fluffy.js';
 import { SPECIES, BARK } from './species.js';
@@ -34,7 +34,7 @@ const TALL = 2;
 /** ... and drawn this many times finer first. */
 const FINE = 4;
 /** The card's half-size, in unit crowns (the leaf cards reach ~1.35). */
-const FRAME = 1.45;
+export const FRAME = 1.45;
 /** ... and up and down for a conifer, which is one unit high, not two. */
 export const CONIFER_FRAME = 0.6;
 
@@ -254,7 +254,11 @@ export function bakeImpostors(renderer, shapes, size = 128) {
   shrink.dispose();
   quad.geometry.dispose();
   big.dispose();
-  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns, column, frame: shapes.map((s) => s?.frame ?? FRAME) };
+  return { albedo: albedo.texture, normal: normal.texture, bark: bark.texture, columns, column, frame: shapes.map((s) => s?.frame ?? FRAME),
+    // How much brighter to draw it (a bush's leaves shade each other less than
+    // a crown's), and the shape it was drawn at and how far to keep to that.
+    gain: shapes.map((s) => new Color(...(s?.gain ?? [1, 1, 1]))),
+    round: shapes.map((s) => new Vector2(s?.stretch ?? 1, s?.round ?? 0)) };
 }
 
 /** The impostor card for shape `index` (a quad, -1..1, that knows its shape). */
@@ -334,6 +338,8 @@ export function makeImpostor(material, atlas) {
     uImpCols: { value: atlas.columns },
     uImpColumn: { value: atlas.column },
     uImpFrame: { value: atlas.frame },
+    uImpGain: { value: atlas.gain },
+    uImpRound: { value: atlas.round },
     uImpBarkCol: { value: LEAF_ROWS.map((n) => new Color().setHSL(...(SPECIES[n]?.bark ?? BARK), SRGBColorSpace)) },
   };
   const prev = material.onBeforeCompile;
@@ -351,6 +357,9 @@ export function makeImpostor(material, atlas) {
         attribute float aShape;
         uniform float uImpColumn[${atlas.column.length}];
         uniform float uImpFrame[${atlas.column.length}];
+        uniform vec3 uImpGain[${atlas.column.length}];
+        uniform vec2 uImpRound[${atlas.column.length}];
+        flat out vec3 vImpGain;
         varying float vSunUp;
         flat out vec4 vTreeSun;
         flat out float vTreeSunTop;
@@ -385,7 +394,12 @@ export function makeImpostor(material, atlas) {
           float sy = sqrt(is2.y);
           // A squashed or stretched crown: the picture squashed to match.
           float frame = uImpFrame[int(aShape + 0.5)];
-          float tall = frame * sy * cos(max(el, 0.0)) + ${FRAME.toFixed(2)} * sx * sin(max(el, 0.0));
+          vImpGain = uImpGain[int(aShape + 0.5)];
+          // (Leaves aren't squashed with their bush: a low one is taller than
+          // its shape alone, by what sticks out above and below.)
+          vec2 rounded = uImpRound[int(aShape + 0.5)];
+          float drawn = mix(sy, rounded.x * sx, rounded.y * (1.0 - aBare));
+          float tall = frame * drawn * cos(max(el, 0.0)) + ${FRAME.toFixed(2)} * sx * sin(max(el, 0.0));
           vec3 off = right * position.x * ${FRAME.toFixed(2)} * sx + up * position.y * tall;
           transformed = (transpose(im) * off) / is2;
           // Project the droop into the picture, fading it from overhead.
@@ -420,6 +434,7 @@ export function makeImpostor(material, atlas) {
         ${leafLighting(0)}`)
       .replace('#include <common>', `#include <common>
         flat in float vBend;
+        flat in vec3 vImpGain;
         uniform sampler2D uImpAlbedo;
         uniform sampler2D uImpNormal;
         uniform sampler2D uImpBark;
@@ -481,7 +496,7 @@ export function makeImpostor(material, atlas) {
         if (leaf) {
           // (x0.8: the shade the leafy crowns' own leaves cast inside them,
           // which the picture, taking no shadows, lacks.)
-          diffuseColor.rgb *= alb.rgb / max(alb.a, 0.01) * 0.8;
+          diffuseColor.rgb *= alb.rgb / max(alb.a, 0.01) * 0.8 * vImpGain;
           impN = normalize(nrm.rgb / max(alb.a, 0.01) * 2.0 - 1.0);
         } else if (barkA > 0.0) { // (twigs are thin: keep them joined up)
           // Bark: grey-brown, like the leafy trees' branches seen from afar

@@ -3,6 +3,7 @@
 // goes with the snow. The slopes' own surface: src/world/pisteSnow.js.
 import { CanvasTexture, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, PlaneGeometry, SRGBColorSpace } from 'three';
 import { worldToClub, clubToWorld, clubAngle } from '../sim/location.js';
+import { onStrip, strips } from '../sim/skiLaunch.js';
 import { heightAt } from '../sim/terrain.js';
 import { drawLifts } from './lifts.js';
 import { skiersOn } from './skiers.js';
@@ -13,7 +14,7 @@ const LEVELS = { easy: '#1f5fb4', intermediate: '#cf2027', advanced: '#1b1c1e' }
 /** Is (x, z) in the way of flying: on the strip, or under the climb-out? */
 const inTheWay = (x, z, margin) => {
   const [along, across] = worldToClub(x, z);
-  return along > -14 && along < 170 && Math.abs(across) < margin;
+  return onStrip(x, z, 4) || along > -14 && along < 170 && Math.abs(across) < margin;
 };
 
 /** Marker poles down both sides of each run: its colour, the right-hand ones with an orange top. */
@@ -160,6 +161,20 @@ function netting() {
 
 export function skiArea(ski, lines) {
   const root = new Group();
+  // Paired striped wands mark the threshold, midpoint and far end year round.
+  for (const strip of strips) {
+    const s = new Solids();
+    for (const side of [-1, 1]) for (const f of [0, .5, 1]) {
+      const x = strip.x + side * (strip.halfWidth + .5);
+      const z = strip.z - strip.length * f;
+      const y = heightAt(x, z);
+      const paint = f === 1 ? '#ff5317' : '#1364aa';
+      for (let i = 0; i < 5; i++) {
+        s.bar([x, y + i * .2 - .05, z], [x, y + i * .2 + .15, z], .046, i % 2 ? '#ffffff' : paint, 6);
+      }
+    }
+    root.add(new Mesh(s.geometry(), new MeshLambertMaterial({ vertexColors: true })));
+  }
   const lifts = drawLifts(lines);
   const winter = new Group();
   // Only the runs you can see from here, and none through the strip.

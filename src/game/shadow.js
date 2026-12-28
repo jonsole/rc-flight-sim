@@ -16,6 +16,7 @@ import {
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { takeLayer } from '../view/planeShadow.js';
 import { LAYER } from '../world/layers.js';
+import { surfaceAt } from '../sim/water.js';
 
 const RES = 1024;
 const GRID = 48; // ground sheet squares each way
@@ -201,7 +202,7 @@ export class CourseShadow {
         const x = cx - half + (2 * half * i) / n;
         const z = cz - half + (2 * half * j) / n;
         pos[k++] = x;
-        pos[k++] = this.ground.heightAt(x, z) + 0.05;
+        pos[k++] = surfaceAt(this.ground, x, z) + 0.05;
         pos[k++] = z;
       }
     }
@@ -262,14 +263,14 @@ export function placeBlob(blob, pos, radius, ground, towards, strength) {
     blob.visible = false;
     return;
   }
-  const gy = ground.heightAt(pos.x, pos.z);
+  const gy = surfaceAt(ground, pos.x, pos.z);
   const height = Math.max(0, pos.y - gy);
   const t = height / towards.y;
   const x = pos.x - towards.x * t;
   const z = pos.z - towards.z * t;
   const blur = height * SUN_TAN;
   const d = 2 * radius + blur;
-  blob.position.set(x, ground.heightAt(x, z) + 0.04, z);
+  blob.position.set(x, surfaceAt(ground, x, z) + 0.04, z);
   blob.rotation.set(0, -Math.atan2(towards.z, towards.x), 0);
   blob.scale.set(d / Math.max(0.25, towards.y), 1, d);
   const u = blob.material.uniforms;

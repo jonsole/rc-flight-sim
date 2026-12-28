@@ -6,8 +6,11 @@ const folder = new URL('../src/world/scans/', import.meta.url);
 
 it('has a small picture for every scan, and no others', () => {
   const files = readdirSync(folder).sort();
-  expect(files).toEqual(Object.keys(SCAN).map((n) => `${n}.webp`).sort());
-  const sizes = files.map((f) => statSync(new URL(f, folder)).size);
+  expect(files).toEqual([...Object.keys(SCAN), 'rock'].map((n) => `${n}.webp`).sort()); // (rock: the riverside's own texture)
+  // (Every field loads the rest; the rock, only those with a river or mountains.)
+  const size = (f) => statSync(new URL(f, folder)).size;
+  expect(size('rock.webp')).toBeLessThan(80 * 1024);
+  const sizes = files.filter((f) => f !== 'rock.webp').map(size);
   expect(sizes.reduce((a, b) => a + b)).toBeLessThan(800 * 1024);
   expect(existsSync(new URL('../tools/bake_scans.py', import.meta.url))).toBe(true);
 });

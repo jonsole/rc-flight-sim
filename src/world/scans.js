@@ -4,6 +4,7 @@
 // RGB is the colour relative to the scan's average (0.5 = the average), so
 // it's multiplied into whatever colour a thing has, and fades to exactly that
 // colour with distance. Alpha is the height, for the light to catch.
+import { LOCATION } from '../sim/location.js';
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping } from 'three';
 
 const FILES = {
@@ -19,6 +20,12 @@ const FILES = {
   meadow: new URL('./scans/meadow.webp', import.meta.url).href, // a mountain meadow from the air, 15 m
   trail: new URL('./scans/trail.webp', import.meta.url).href, // a stony mountain track, 2 m
 };
+if (LOCATION.data?.river || LOCATION.layout.alpine) Object.assign(FILES, {
+  rock: new URL('./scans/rock.webp', import.meta.url).href, // a boulder's face, 2 m
+});
+if (LOCATION.layout.bohinj) Object.assign(FILES, {
+  pebbles: new URL('./bohinjScans/pebbles.webp', import.meta.url).href,
+});
 const names = Object.keys(FILES);
 /** Each scan's layer in the texture. */
 export const SCAN = Object.fromEntries(names.map((name, i) => [name, i]));
@@ -37,7 +44,22 @@ export function setScanDetail(pixels, sharp = 4) {
 /** The uniform holding the scans (all plain until their pictures have loaded). */
 export function scanUniform() {
   if (uniform.value) return uniform;
-  const n = size;
+  return loadArray(uniform, FILES, size);
+}
+
+// Only the landmark mesh needs full-resolution stone and slate.
+const village = { value: null };
+export function villageUniform() {
+  if (village.value) return village;
+  return loadArray(village, {
+    limestone: new URL('./bohinjScans/limestone.webp', import.meta.url).href,
+    slates: new URL('./bohinjScans/slates.webp', import.meta.url).href,
+    plaster: FILES.plaster, asphalt: FILES.asphalt,
+  }, size * 2);
+}
+
+function loadArray(uniform, files, n) {
+  const names = Object.keys(files);
   const layer = n * n * 4;
   const data = new Uint8Array(names.length * layer).fill(128);
   const texture = new DataArrayTexture(data, n, n, names.length);
@@ -66,7 +88,7 @@ export function scanUniform() {
       joinScan(g.getImageData(0, 0, 2 * n, n).data, n, data.subarray(i * layer, (i + 1) * layer));
       done();
     };
-    img.src = FILES[name];
+    img.src = files[name];
   });
   return uniform;
 }
