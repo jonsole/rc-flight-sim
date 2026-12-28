@@ -347,7 +347,10 @@ export function addSnowCover(material, opts = {}) {
           #ifndef SNOW_NORMAL
           #define SNOW_NORMAL normal
           #endif
-          float facing = abs(dot(SNOW_NORMAL, upV));
+          float facing = dot(SNOW_NORMAL, upV);
+          #ifndef SNOW_ABOVE // (solid things define it: none under an arch)
+          facing = abs(facing);
+          #endif
           float onTop = smoothstep(${flat}, ${flat} + 0.25, facing);
           // (Not by the ground's colour: its texture's pixels showed.)
           float n = snPatch(sp);

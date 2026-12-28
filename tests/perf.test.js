@@ -37,7 +37,7 @@ function setup({ timer = true } = {}) {
     },
     getQueryParameter: (q, p) => (p === 2 ? true : q.ns),
   };
-  const info = { render: { calls: 0, triangles: 0 } };
+  const info = { autoReset: true, render: { calls: 0, triangles: 0 }, reset() { this.render.calls = this.render.triangles = 0; } };
   const renderer = {
     info, domElement: { width: 640, height: 360 }, getContext: () => gl,
     renderBufferDirect: (camera, s, geometry, material, object) => {
@@ -48,7 +48,7 @@ function setup({ timer = true } = {}) {
   };
   const plain = renderer.renderBufferDirect;
   const draw = () => {
-    info.render.calls = info.render.triangles = 0;
+    if (info.autoReset) info.reset();
     renderer.renderBufferDirect(null, null, null, null, leafy); // the shadow map
     for (const o of [leafy, solid, ground]) renderer.renderBufferDirect(null, scene, null, o.material, o);
   };
@@ -114,6 +114,20 @@ describe('drawing times', () => {
     expect(blind.last.gpu).toBe(null);
     expect(blind.last.drawn['Tree pictures'].triangles).toBe(12);
     expect(blind.report()).toContain('not measurable');
+  });
+
+  it('counts every pass of the frame, not just the last', () => {
+    const { world, renderer, draw } = setup();
+    const perf = quiet(new Perf(renderer, world));
+    perf.setMode('times');
+    for (let i = 0; i < 3; i++) {
+      perf.shownAt = -1e9;
+      frame(perf, () => { draw(); draw(); }); // (the view, and then the goggles' picture of it)
+    }
+    expect(perf.last.draws).toBe(8);
+    expect(perf.last.triangles).toBe(96);
+    perf.setMode('off');
+    expect(renderer.info.autoReset).toBe(true);
   });
 
   it('explains the longest frames', () => {

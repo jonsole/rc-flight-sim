@@ -271,7 +271,11 @@ export const bohinjReflection = `
   vec2 uvMirror = .5 + .5 * mirrorClip.xy/mirrorClip.w;
   vec2 distortion = vec2(dot(sl,vec2(viewMatrix[0].x,viewMatrix[2].x)),dot(sl,v.xz));
   vec4 reflected = texture2D(lakeView, clamp(uvMirror+distortion*vec2(.23,.62),0.,1.));
-  sky = sky*(1.-reflected.a) + reflected.rgb*.84 + uSkyHorizon*.09*reflected.a;
+  vec3 seen = sky*(1.-reflected.a) + reflected.rgb*.84 + uSkyHorizon*.09*reflected.a;
+  // (By the bridge, giving way to the trees along the river's banks, as the
+  // river's own water has them: river.js. There's no line where they meet.)
+  float high = .2 + .06*sin(az*9.) + .04*sin(az*23.);
+  sky = mix(seen, mix(uTreeLine, mix(uSkyHorizon, uSkyZenith, smoothstep(0.,.6,abs(r.y))), smoothstep(high-.1, high+.1, abs(r.y))), smoothstep(-50.,-2.,xz.x));
   body = mix(body,vec3(.019,.166,.153)*uSkyHorizon, .21);
   body *= .52+.48*smoothstep(3.,6.,abs(xz.x)+max(0.,abs(xz.y)-23.));
 `;

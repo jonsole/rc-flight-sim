@@ -28,7 +28,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 .free-pad.left { left: max(18px, env(safe-area-inset-left)); grid-template-columns: repeat(3, 52px); }
 .free-pad.left .forward { grid-area: 1 / 2; } .free-pad.left .left { grid-area: 2 / 1; } .free-pad.left .back { grid-area: 2 / 2; } .free-pad.left .right { grid-area: 2 / 3; }
 .free-pad.right { right: max(66px, calc(env(safe-area-inset-right) + 58px)); grid-template-columns: 52px; }
-.free-bar { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.free-bar { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; }
 #free-view .free-bar button { font-size: 14px; padding: 8px 12px; white-space: nowrap; }
 body.free #touch { display: none !important; }
 body.free-bare .free-pad, body.free-bare .free-bar, body.free-bare #menu-btn, body.free-bare #dev-badge { display: none; }

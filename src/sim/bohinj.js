@@ -106,9 +106,9 @@ export function withShore(x, z, h, level) {
   if (x > SHORE_FROM) return h;
   const d = shoreDistance(x, z);
   if (d >= 40) return h;
-  if (d <= 0) return Math.min(h, level - Math.max(WATERLINE, shelf(-d)));
-  const bank = level - WATERLINE + 0.14 * ease(d) + 0.09 * Math.min(d, SHORE_WIDE);
   const k = ease((SHORE_FROM - x) / 12);
+  if (d <= 0) return h + (Math.min(h, level - Math.max(WATERLINE, shelf(-d))) - h) * k;
+  const bank = level - WATERLINE + 0.14 * ease(d) + 0.09 * Math.min(d, SHORE_WIDE);
   return h + (bank + (Math.max(h, bank) - bank) * ease(d / SHORE_WIDE) - h) * k;
 }
 

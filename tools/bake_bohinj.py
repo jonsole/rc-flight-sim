@@ -627,7 +627,9 @@ def main():
         farSlopes=dict(size=2 * FAR, x0=-FAR, z0=-FAR, jpg=jpg(slopes, 82, subsampling=0)),
         trees=trees, treeKinds=tree_kinds, bushes=bushes, buildings=buildings, roads=roads, piers=piers, bridges=bridges,
         shore=[round(float(v), 1) for q in shore[:-1] for v in q],
-        river={'path': stations(path), 'side': stations(side)})
+        # (From under the middle of the bridge, which hides where the lake's banks and
+        # water become the river's.)
+        river={'path': [[0.0, -1.3, 17.7, 20.2, -5.0, 0.0]] + stations(path), 'side': stations(side)})
     site['terrain']['perMetre'] = 40
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'locations', 'bohinj.json')
     with open(out, 'w') as f:

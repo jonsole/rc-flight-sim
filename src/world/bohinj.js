@@ -323,6 +323,7 @@ function material() {
       .replace('#include <common>', `#include <common>\n${SCAN_GLSL}
         // For the snow: the slope without its stones or shingles; and it stays
         // on these steep roofs, which are rough.
+        #define SNOW_ABOVE
         #define SNOW_NORMAL normalize(normalize(vNormal) + (fabric.x == 1. && faceNormal.y > .4 ? .7 : 0.)*upV)`)
       .replace('#include <color_fragment>', `
         #include <color_fragment>

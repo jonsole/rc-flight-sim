@@ -107,6 +107,9 @@ export class Perf {
     if (mode === this.mode) return;
     this.#endQuery();
     this.mode = mode;
+    // (A frame is drawn in several passes: shadows, reflections, the goggles'
+    // picture. Counted over all of them, not afresh for each.)
+    this.renderer.info.autoReset = mode === 'off';
     this.section = null;
     this.frames = 0;
     this.history = [];
@@ -229,6 +232,7 @@ export class Perf {
     this.had = this.#loaded();
     this.hadWood = this.#wood();
     this.start = this.at = t;
+    this.renderer.info.reset();
     this.section = name;
     if (this.timer) this.#collect();
   }
@@ -241,10 +245,6 @@ export class Perf {
     this.frameJobs[this.section] = (this.frameJobs[this.section] ?? 0) + t - this.at;
     this.at = t;
     this.#endQuery();
-    if (this.section === DRAWING) {
-      this.draws += this.renderer.info.render.calls;
-      this.triangles += this.renderer.info.render.triangles;
-    }
     this.section = name;
     if (draws) this.#query(name);
   }
@@ -273,6 +273,8 @@ export class Perf {
     }
     if (this.mode === 'off') return;
     this.mark(null);
+    this.draws += this.renderer.info.render.calls;
+    this.triangles += this.renderer.info.render.triangles;
     const t = performance.now();
     this.frameBusy = t - this.start;
     this.busy += this.frameBusy;

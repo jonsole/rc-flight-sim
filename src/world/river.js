@@ -19,7 +19,7 @@ import { addCloudShadows, WATER_SHADE_GLSL } from './clouds.js';
 import { addTurfRelief } from './relief.js';
 import { addSnowCover } from './snow.js';
 import { FLOAT_GLSL } from '../view/floatRipples.js';
-import { waterUniforms } from './water.js';
+import { BOHINJ_WATER, waterUniforms } from './water.js';
 import { LAYER } from './layers.js';
 
 /** A strip across the river at each station: `across(o)` gives the offsets (m, + left). */
@@ -325,10 +325,16 @@ vec3 standing(float s, float u, float inside, vec2 run) {
 }
 `;
 
+// Running out of a lake (Bohinj's) it's the lake's own water: the same colour
+// and nearly as smooth at first, paler and livelier as it picks up speed.
+// `gone` (below): 0 at the lake, 1 where it's a river like any other.
+const RIVER_COLOUR = [0.2, 0.3, 0.25];
+const OUT_OF_LAKE = [0.07, 0.235, 0.2]; // ...though still greener than one off the glaciers
+
 /** Running water (the river), or `still` (lakes and ponds: dark, ruffled only by the wind). */
 function waterMaterial(still) {
   const mat = new MeshLambertMaterial({
-    color: still ? new Color(0.052, 0.066, 0.042) : new Color(0.2, 0.3, 0.25), transparent: true, depthWrite: false,
+    color: still ? new Color(0.052, 0.066, 0.042) : new Color(...(OUTLET ? OUT_OF_LAKE : RIVER_COLOUR)), transparent: true, depthWrite: false,
     polygonOffset: !still, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   });
   if (still) mat.defines = { STILL: '' };
@@ -414,6 +420,7 @@ function waterMaterial(still) {
           #ifdef STILL
           inside = 8.0; depth = 2.0;
           #endif
+          ${OUTLET && !still ? 'float gone = smoothstep(4.0, 150.0, vSt.x), stirred = smoothstep(0.0, 70.0, vSt.x);' : 'const float gone = 1.0, stirred = 1.0;'}
           // Livelier over shallow stretches, smooth between.
           float riffle = smoothstep(0.35, 0.75, rvFlow(vec2(vSt.x / 46.0, vSt.y / 24.0)).x);
           #ifndef STILL
@@ -458,6 +465,7 @@ function waterMaterial(still) {
           rough = (0.06 + 0.5 * min(length(uWaterWind) / 9.0, 1.0)) * (0.35 + 0.9 * riffle);
           riffle = 0.0;
           #endif
+          rough *= mix(0.12, 1.0, stirred);
           vec2 sl = wave.yz * rough;
           #ifndef STILL
           // The standing waves, and their crests breaking back upstream.
@@ -476,7 +484,7 @@ function waterMaterial(still) {
           float cosv = max(dot(n, v), 0.02);
           // (Far off, the ripples too small to see still tilt it: less like
           // a mirror at a low angle than flat water.)
-          cosv = max(cosv, 0.17 * smoothstep(0.05, 0.6, pf));
+          cosv = max(cosv, 0.17 * stirred * smoothstep(0.05, 0.6, pf));
           float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
           vec3 r = reflect(-v, n);
           r.y = abs(r.y);
@@ -486,8 +494,10 @@ function waterMaterial(still) {
           float tops = 0.2 + 0.06 * sin(az * 9.0 + vSt.x / 31.0) + 0.04 * sin(az * 23.0 + vSt.x / 13.0);
           sky = mix(uTreeLine, sky, smoothstep(tops - 0.1, tops + 0.1, r.y));
           vec3 body = outgoingLight * waveLight(wake, v);
+          ${OUTLET && !still ? `body = mix(mix(body * vec3(${BOHINJ_WATER.map((v, i) => (v / OUT_OF_LAKE[i]).toFixed(4)).join(', ')}), vec3(0.019, 0.166, 0.153) * uSkyHorizon, 0.21), body, gone);
+          body *= .52+.48*smoothstep(3.,6.,abs(vRiverWorld.x)+max(0.,abs(vRiverWorld.z)-23.)); // (under the bridge, as lakeMirror.js has it)` : ''}
           // Boils of siltier water, brighter crests; browner at the edge.
-          body *= 0.86 + 0.28 * boil + 0.5 * (wave.x - 0.15) * rough;
+          body *= mix(1.0, 0.86 + 0.28 * boil + 0.5 * (wave.x - 0.15) * rough, stirred);
           body = mix(body * vec3(1.05, 0.95, 0.78), body, smoothstep(0.2, 2.5, inside));
           float murk = mix(1.0, 1.0 - exp(-depth * 2.6), vSt.w);
           float spec = max(dot(r, uSunDir), 0.0);
@@ -497,8 +507,8 @@ function waterMaterial(still) {
             #ifndef STILL
             + 0.5 * fast
             #endif
-            ) * smoothstep(0.5, 3.0, inside) * 0.7;
-          foam = max(foam, 0.5 * smoothstep(0.42, 0.62, rvFlow(vec2(vSt.x - uWaterTime * 0.5, vSt.y) / vec2(1.6, 0.5)).x) * (1.0 - smoothstep(0.1, 0.8, abs(inside - 0.35))) * vSt.w);
+            ) * smoothstep(0.5, 3.0, inside) * 0.7 * stirred;
+          foam = max(foam, 0.5 * smoothstep(0.42, 0.62, rvFlow(vec2(vSt.x - uWaterTime * 0.5, vSt.y) / vec2(1.6, 0.5)).x) * (1.0 - smoothstep(0.1, 0.8, abs(inside - 0.35))) * vSt.w * stirred);
           #ifndef STILL
           // Rapids: broken white water, standing where the boulders are.
           float tumble = rvFlow(vRiverWorld.xz / vec2(3.4, 3.1) + 13.0).x * 0.6 + rvFlow(vec2(vSt.x - uWaterTime * 0.8 * max(vRun.x, 1.0), vSt.y) / vec2(2.2, 0.9)).x * 0.5;

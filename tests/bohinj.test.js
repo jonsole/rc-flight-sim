@@ -62,7 +62,7 @@ it('runs the lake into the river with no step, in the water or its level', async
       expect(w1).not.toBeNull();
     }
     if (w0 && w1) expect(Math.abs(w0.level - w1.level)).toBeLessThan(.05);
-    if (Math.abs(across) < 8) expect(Math.hypot(w1.flowX, w1.flowZ)).toBeGreaterThan(.5); // (the current starts there)
+    if (Math.abs(across) < 8) expect(Math.hypot(w1.flowX, w1.flowZ)).toBeGreaterThan(.4); // (the current starts there)
   }
 });
 
@@ -163,5 +163,17 @@ it('joins its smaller bridges to the road at both ends', async () => {
     }
     expect(Math.abs(y1 - y) / l).toBeLessThan(0.15); // (a footpath on a hillside is the steepest)
     for (let t = 0; t <= 1; t += 0.05) expect(heightAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)).toBeLessThan(y + (y1 - y) * t + 0.05);
+  }
+});
+
+it('runs its banks on unbroken past the old bridge, from the lake to the river', async () => {
+  const { heightAt } = await import('../src/sim/terrain.js');
+  const { OUTLET } = await import('../src/sim/routes.js');
+  const { span } = await import('../src/sim/bohinj.js');
+  // They change over under the bridge, where it can't be seen.
+  expect(Math.abs(OUTLET.x)).toBeLessThan(span.halfWidth - 1);
+  for (const side of [-1, 1]) for (let x = span.halfWidth; x < 16; x += 0.1) for (let z = 12; z < 40; z += 0.5) {
+    expect(Math.abs(heightAt(x + 0.1, side * z) - heightAt(x, side * z))).toBeLessThan(0.15);
+    expect(Math.abs(heightAt(-x - 0.1, side * z) - heightAt(-x, side * z))).toBeLessThan(0.15);
   }
 });

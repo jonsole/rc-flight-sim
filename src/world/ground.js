@@ -21,7 +21,7 @@ import { floorUniforms, METRES } from './canopy.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 import { RUNWAY } from '../sim/terrain.js';
 import { LOCATION, clubAngle } from '../sim/location.js';
-import { LAKE_GLSL } from '../sim/lake.js';
+import { LAKE, LAKE_GLSL } from '../sim/lake.js';
 import { OUTLET } from '../sim/routes.js';
 import { SHORE_FROM, SHORE_WIDE, WATERLINE } from '../sim/bohinj.js';
 import { ALPINE_GLSL, alpineGround } from './alpine.js';
@@ -221,6 +221,24 @@ export function groundTint(x, z, h, out) {
   return out;
 }
 
+// Just under Lake Bohinj the ground is drawn as if further off (the picture's
+// the same: only what hides what). Its floor by the shore is a hand below the
+// surface, less than graphics cards can tell apart from a few hundred metres
+// off, most of all through the cockpit camera, which sees from 2 cm out: the
+// floor came up through the water in stripes and blocks. SINK is some 80 of a
+// 24-bit depth buffer's steps. (Not the deep: that's clear of it already, and
+// its depth is drawn beforehand, world.js hillDepth.)
+const SINK = 1e-5;
+const underWater = () => (!LOCATION.layout.bohinj ? '' : /* glsl */ `
+#ifdef SHORE_MAP
+  if (vGroundWorld.x < ${SHORE_FROM.toFixed(1)}) {
+    float under = ${LAKE.level.toFixed(3)} - vGroundWorld.y;
+    // (Kilometres off, never past the far end of the view: half way there at most.)
+    float sink = min(${SINK.toFixed(7)} * gl_Position.w, 0.5 * max(0.0, gl_Position.w - gl_Position.z));
+    gl_Position.z += sink * smoothstep(0.02, 0.09, under) * (1.0 - smoothstep(4.0, 7.0, under));
+  }
+#endif`);
+
 /**
  * Add the ground detail to the terrain's MeshStandardMaterial.
  * @param {{ lakeBed?: boolean, riverBed?: boolean }} [opts]  the lake's or the
@@ -268,7 +286,7 @@ export function addGroundDetail(material, opts = {}) {
     Object.assign(shader.uniforms, river?.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' + underWater());
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${GLSL}\n${alpine ? ALPINE_GLSL : ''}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\n#ifdef FAR_GROUND\nuniform sampler2D farSlopes; uniform vec3 slopesAt;\n#endif\nvec3 farN = vec3(0.0, 1.0, 0.0); float farK = 0.0, farWood = 0.0, farLook = 0.0; // the far country: its slope, how far it is that, its woods, and seen from afar\nfloat floorShade = 0.0; // skylight kept off by the crowns above\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\n${alpine ? SCAN_GLSL : ''}\n${scanned ? `#define BLADES(uv) texture(scans, vec3((uv) * 0.6, ${SCAN.sward}.0))` : 'uniform sampler2D grassFine;\n#define BLADES(uv) texture2D(grassFine, uv)'}\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
