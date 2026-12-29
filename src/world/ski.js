@@ -4,8 +4,11 @@
 import { CanvasTexture, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, PlaneGeometry, SRGBColorSpace } from 'three';
 import { worldToClub, clubToWorld, clubAngle } from '../sim/location.js';
 import { onStrip, strips } from '../sim/skiLaunch.js';
+import { EVENING_RUNS, keepClear } from '../sim/lamps.js';
 import { heightAt } from '../sim/terrain.js';
 import { drawLifts } from './lifts.js';
+import { groomersOn } from './groomers.js';
+import { lampsLit } from './nightLights.js';
 import { skiersOn } from './skiers.js';
 import { SolidCells, Solids } from './solids.js';
 
@@ -181,13 +184,19 @@ export function skiArea(ski, lines) {
   const near = ski.pistes.filter(({ path }) => path.some(([x, z]) => Math.hypot(x, z) < 1100));
   winter.add(markers(near), ...lances(near), netting());
   const skiers = skiersOn(near.filter(({ path }) => !path.some(([x, z]) => inTheWay(x, z, 34))));
-  winter.add(skiers);
+  // (The groomers keep off the runs still open, and out of the way of flying.)
+  const open = ski.pistes.filter((p) => EVENING_RUNS.includes(p.ref));
+  const groomers = groomersOn(ski.pistes, (x, z) => !keepClear(x, z) && !inTheWay(x, z, 45)
+    && !open.some(({ path }) => path.some(([a, b, w]) => Math.hypot(a - x, b - z) < w + 22)) && Math.max(Math.abs(x), Math.abs(z)) < 1540
+    && !lines.some((l) => l.towers.some((t) => Math.hypot(t.x - x, t.z - z) < 15)));
+  winter.add(skiers, groomers);
   const [bx, bz] = clubToWorld(12, 15);
   root.add(lifts, winter, board(bx, bz, -clubAngle() - Math.PI / 2 - 0.45));
   /** Run it all: `time` in seconds, `eye` the camera's position, `view` what it sees (ViewCone; null: everything). */
   root.move = (time, eye, view) => {
     lifts.move(time, eye, view);
-    if (winter.visible) skiers.move(time, view);
+    if (winter.visible) skiers.move(time, view, lampsLit() > 0.5);
+    groomers.move(time, winter.visible ? eye : null, view);
   };
   /** Lying snow (0-1): the ski season's things are only there with some. */
   root.setSnow = (cover) => {
