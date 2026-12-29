@@ -2,11 +2,12 @@
 // going round their loops, on towers with their sheaves, catwalks and
 // ladders, between stations. Where everything runs: src/sim/ski.js, the same
 // as the collisions. Beyond NEAR the carriers are plainer.
-import { Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshPhongMaterial, Object3D, Vector3 } from 'three';
+import { Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshPhongMaterial, Object3D, Vector3 } from 'three';
 import { cablePoint, carrierAt, loopPoint } from '../sim/ski.js';
 import { SolidCells, Solids } from './solids.js';
 import { addSnowCover } from './snow.js';
 import { addCloudShadows } from './clouds.js';
+import { MovingLights, lampsLit, windowUniforms } from './nightLights.js';
 import { seatedSkier } from './skiers.js';
 
 const NEAR = 240; // m: carriers closer than this in full detail
@@ -323,6 +324,36 @@ function station(s, glass, line, end) {
   for (const x of [-1, 1]) for (const z of [-1, 1]) s.box(R + 4.6 + x * 1.25, g + 2.3, 1.5 + z * 1.45, 0.12, 1, 0.12, '#e4e6e6');
 }
 
+const CABIN_MID = 3.1; // m below the rope: the middle of a cabin's windows
+const CABIN_OUT = 1.6; // m: outside its shell
+
+/** Marks a cabin's windows (what's painted `band`), for the light in it. */
+function panes(geo, { band }) {
+  const c = geo.attributes.color.array;
+  const b = new Color(band);
+  const pane = new Float32Array(c.length / 3);
+  for (let i = 0; i < pane.length; i++) pane[i] = Math.hypot(c[i * 3] - b.r, c[i * 3 + 1] - b.g, c[i * 3 + 2] - b.b) < 0.002 ? 1 : 0;
+  geo.setAttribute('pane', new Float32BufferAttribute(pane, 1));
+  return geo;
+}
+
+/** The light in the cabins after dark: their windows glow, more towards the lamp in the roof. */
+function addCabinLight(material) {
+  const before = material.onBeforeCompile;
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    Object.assign(shader.uniforms, windowUniforms);
+    shader.vertexShader = `attribute float pane; varying vec2 vPane;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vPane = vec2(pane, position.y + ${(CABIN_MID + 0.5).toFixed(2)});`)}`;
+    shader.fragmentShader = `uniform vec2 uWindows; varying vec2 vPane;\n${shader.fragmentShader.replace('#include <opaque_fragment>', `
+      outgoingLight += vec3(1.0, 0.72, 0.42) * uWindows.x * smoothstep(0.4, 0.9, vPane.x) * (0.3 + 0.35 * clamp(vPane.y, 0.0, 1.0));
+      #include <opaque_fragment>`)}`;
+  };
+  material.customProgramCacheKey = () => `${key()}|cabinLight`;
+  return material;
+}
+
 /** All the lifts. `move(time, camera position)` runs them. */
 export function drawLifts(lines) {
   const root = new Group();
@@ -362,6 +393,10 @@ export function drawLifts(lines) {
   const at = new Object3D();
   const shiny = paint({ shininess: 80, specular: '#5c666c' });
   const jackets = paint({ shininess: 80, specular: '#5c666c' }); // (its own: these have a colour each)
+  const cabins = addCabinLight(paint({ shininess: 80, specular: '#5c666c' }));
+  // Each lit cabin, from further off.
+  const lights = new MovingLights(lines.reduce((n, l) => n + (l.kind === 'gondola' ? l.count : 0), 0), { size: 2.6, rgb: [0.75, 0.53, 0.3], from: 130 });
+  root.add(lights.mesh);
   const groups = lines.map((line, index) => {
     const n = line.count;
     const livery = LIVERY[line.name] ?? (line.kind === 'gondola' ? LIVERY['Silver Jet'] : LIVERY.chairs);
@@ -375,8 +410,8 @@ export function drawLifts(lines) {
     };
     const seated = line.kind === 'chair_lift' && line.seats;
     const parts = {
-      near: make(line.kind === 'gondola' ? cabin(livery) : seated ? chair(line.seats, livery) : drag(line.kind), shiny),
-      far: make(line.kind === 'gondola' ? cabinFar(livery) : seated ? chairFar(line.seats, livery) : drag(line.kind), shiny),
+      near: line.kind === 'gondola' ? make(panes(cabin(livery), livery), cabins) : make(seated ? chair(line.seats, livery) : drag(line.kind), shiny),
+      far: line.kind === 'gondola' ? make(panes(cabinFar(livery), livery), cabins) : make(seated ? chairFar(line.seats, livery) : drag(line.kind), shiny),
     };
     if (seated && line.bubble) {
       const mat = new MeshPhongMaterial({ color: livery.bubble, shininess: 120, specular: '#ffffff', transparent: true, opacity: 0.24, side: DoubleSide, depthWrite: false });
@@ -399,6 +434,8 @@ export function drawLifts(lines) {
   root.winter = true;
   /** `view`: what the camera sees (ViewCone): the carriers out of it are left out. */
   root.move = (time, eye, view = null) => {
+    const night = eye && lampsLit() > 0;
+    let lit = 0;
     for (const { line, n, parts } of groups) {
       let near = 0;
       let far = 0;
@@ -416,6 +453,13 @@ export function drawLifts(lines) {
         at.rotation.z = runs ? 0.018 * Math.sin(time * 0.9 + i * 2.1) : 0;
         at.scale.setScalar(1);
         at.updateMatrix();
+        if (night && line.kind === 'gondola') {
+          // (On the side of the cabin towards you.)
+          const { x, z } = at.position;
+          const y = at.position.y - CABIN_MID;
+          const k = CABIN_OUT / Math.max(CABIN_OUT, Math.hypot(eye.x - x, eye.y - y, eye.z - z));
+          lights.at.setXYZ(lit++, x + (eye.x - x) * k, y + (eye.y - y) * k, z + (eye.z - z) * k);
+        }
         const close = eye ? at.position.distanceToSquared(eye) < NEAR * NEAR : false;
         if (close) {
           parts.near.setMatrixAt(near, at.matrix);
@@ -440,6 +484,7 @@ export function drawLifts(lines) {
         m.instanceMatrix.needsUpdate = true;
       }
     }
+    lights.show(lit);
   };
   root.move(0, null);
   return root;

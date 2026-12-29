@@ -8,7 +8,7 @@
 // one. The lamps themselves, and houses' windows from a way off, are points of
 // light, all drawn at once.
 import {
-  AdditiveBlending, BufferGeometry, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, InstancedMesh, LinearFilter,
+  AdditiveBlending, BufferGeometry, DataTexture, DataUtils, DynamicDrawUsage, Float32BufferAttribute, Group, HalfFloatType, InstancedMesh, LinearFilter,
   Matrix4, MeshLambertMaterial, Points, RGBAFormat, ShaderMaterial, Vector2, Vector4,
 } from 'three';
 import { LOCATION } from '../sim/location.js';
@@ -273,6 +273,35 @@ function pointCloud(list) {
   g.setAttribute('glow', new Float32BufferAttribute(list.flatMap((q) => [...q.rgb, q.size]), 4));
   g.setAttribute('when', new Float32BufferAttribute(list.flatMap((q) => [q.from, q.when]), 2));
   return g;
+}
+
+/** How far on the lamps are now (0-1). */
+export const lampsLit = () => pointUniforms.uOn.value.x;
+
+/**
+ * Up to `most` points of light that move (a gondola's cabins): write their
+ * places in `at`, then `show(how many)`.
+ */
+export class MovingLights {
+  constructor(most, { size, rgb, from = 0 }) {
+    const g = pointCloud(Array.from({ length: most }, () => ({ x: 0, y: 0, z: 0, size, rgb, from, when: 0 })));
+    this.at = g.attributes.position;
+    this.at.setUsage(DynamicDrawUsage);
+    this.mesh = new Points(g, pointMaterial());
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+    this.mesh.userData.perfPart = 'Lights';
+    this.show(0);
+  }
+
+  show(n) {
+    this.mesh.visible = n > 0;
+    this.mesh.geometry.setDrawRange(0, n);
+    if (!n) return;
+    this.at.clearUpdateRanges();
+    this.at.addUpdateRange(0, n * 3);
+    this.at.needsUpdate = true;
+  }
 }
 
 /** A street lamp, and a floodlight, reaching along +x. */
