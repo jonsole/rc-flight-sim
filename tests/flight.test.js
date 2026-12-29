@@ -271,8 +271,9 @@ for (const entry of AIRCRAFT) {
         const clBeta = ac.lastForces.moment.x / (q * def.wingArea * ac.wingSpan) / beta;
         // Rolls left, raising the right wing. Modest: the models are tuned
         // close to spirally neutral, so rudder doesn't roll them hard.
-        // A model that holds a bank (def.holdsBank) has just a little.
-        expect(clBeta).toBeLessThan(def.holdsBank ? -0.03 : -0.05);
+        // A model that holds a bank (def.holdsBank), or an aerobat with a flat
+        // wing (def.flatWing), has just a little.
+        expect(clBeta).toBeLessThan(def.holdsBank || def.flatWing ? -0.03 : -0.05);
       });
 
       it('rolls back towards level when a bank is released (hands off)', () => {
@@ -375,7 +376,8 @@ for (const entry of AIRCRAFT) {
         const v0 = ac.battery.voltage;
         ac.update(30);
         const fullPower = (def.battery.maxCurrent * 30 * 1000) / 3600; // mAh in 30 s
-        expect(ac.battery.used).toBeGreaterThan(0.8 * fullPower);
+        // (A prop on its real thrust curve unloads at speed, and draws less.)
+        expect(ac.battery.used).toBeGreaterThan((def.motor.advance ? 0.7 : 0.8) * fullPower);
         expect(ac.battery.voltage).toBeLessThan(v0);
       });
     });

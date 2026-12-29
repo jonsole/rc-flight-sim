@@ -28,6 +28,7 @@ function propDiscTexture(coverage) {
 /** A prop as tuned ({ diameterIn, pitchIn, blades, tip }) in the models' terms ({ radius m, pitchIn, blades, tip }). */
 export function propGeometry(p) {
   const g = { radius: (p.diameterIn * 0.0254) / 2, pitchIn: p.pitchIn, blades: p.blades };
+  if (p.color) g.color = p.color; // (wood, say)
   if (p.tip) g.tip = p.tip; // 'square' | 'tapered' (else the model's own)
   return g;
 }
@@ -65,7 +66,7 @@ export function createProp(P, { spinner = 0.011 } = {}) {
     group.add(cone);
   }
   const blades = new Group();
-  const bladeMat = new MeshStandardMaterial({ color: '#1e1e1e', roughness: 0.5, transparent: true });
+  const bladeMat = new MeshStandardMaterial({ color: P.color ?? '#1e1e1e', roughness: 0.5, transparent: true });
   // One blade along +y with the twist of the prop's pitch, copied round the hub.
   const nBlades = P.blades || 2;
   const pitchM = (P.pitchIn || 4) * 0.0254;
