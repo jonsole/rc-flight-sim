@@ -180,13 +180,13 @@ export function tileEdges(lines) {
 /**
  * The ground as a group of tiles.
  * @param {BufferGeometry} geo  the whole grid (n x n corners, row by row, where `lines` cross)
- * @param {{ shades?: object[], shore?: number, hidden?: (ix: number, iz: number) => boolean }} [opts]
+ * @param {{ shades?: object[], shore?: number, keep?: (ix: number, iz: number) => boolean, hidden?: (ix: number, iz: number) => boolean }} [opts]
  *   `shades`: see tileLevels. `shore`: a lake's level (m), near which the
  *   ground is kept as it is: a little up or down moves the water's edge far.
- *   `hidden`: grid squares to leave out
+ *   `keep`: more corners every level has (tileLevels). `hidden`: grid squares to leave out
  * The group's userData.near(eye, wide) sets each tile's level.
  */
-export function groundTiles(geo, material, lines, { shades = [], shore = null, hidden = null } = {}) {
+export function groundTiles(geo, material, lines, { shades = [], shore = null, keep: asked = null, hidden = null } = {}) {
   const n = lines.length;
   const p = geo.attributes.position;
   const height = new Float32Array(n * n);
@@ -198,8 +198,8 @@ export function groundTiles(geo, material, lines, { shades = [], shore = null, h
     for (const [i, j] of [[x - 1, z - 1], [x, z - 1], [x - 1, z], [x, z]]) if (i >= 0 && j >= 0 && i < n - 1 && j < n - 1 && hidden(i, j)) out++;
     return out > 0 && out < 4;
   };
-  const keep = shore === null && !hidden ? null
-    : (x, z) => (shore !== null && atShore(height, n, z * n + x, shore)) || (!!hidden && seam(x, z));
+  const keep = shore === null && !hidden && !asked ? null
+    : (x, z) => !!asked?.(x, z) || (shore !== null && atShore(height, n, z * n + x, shore)) || (!!hidden && seam(x, z));
   const covered = hidden && ((a, b, c) => {
     const [xs, zs] = [[a % n, b % n, c % n], [a, b, c].map((k) => Math.floor(k / n))];
     for (let z = Math.min(...zs); z < Math.max(...zs); z++) for (let x = Math.min(...xs); x < Math.max(...xs); x++) if (!hidden(x, z)) return false;

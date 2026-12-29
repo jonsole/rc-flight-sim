@@ -370,6 +370,9 @@ export function addSnowCover(material, opts = {}) {
           if (lakeQ(sp) < 1.15) s *= smoothstep(-0.01, 0.03, vSnowWorld.y - LAKE_LEVEL);
           #endif
           #endif
+          #ifdef POND_MESH
+          s *= smoothstep(-0.12, 0.12, offPond + 0.15 * (snNoise(sp / 0.4) - 0.5));
+          #endif
           vec3 snowCol = snowColour(sp, n);
           normal = normalize(mix(normal, SNOW_NORMAL, 0.6 * s * smoothstep(0.0, 0.08, snowHere)));
           ${roofs ? ROOF_SNOW : ''}

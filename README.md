@@ -301,6 +301,10 @@ so the plane can rotate and unstick. Wind raises small waves
 (JONSWAP, for 100 m of water), and a river carries the plane downstream:
 its speed comes from how steeply it falls, how wide it is and how much water it
 carries (Manning's formula; `discharge` in `src/sim/location.js` is an estimate).
+The lakes and ponds at Barrack Field and High School Field have rounded, muddy
+banks and shallows you can see into (`src/sim/ponds.js`: their mapped outlines,
+with the same bed and bank for floats, wheels and drawing).
+
 The Drau runs at about 2 m/s, Lake Bohinj's river at 1 to nearly 4, standing in
 waves where it's fast. Slack by the banks. `src/sim/water.js` says where the water is. Any other
 plane that comes down in water floats, drags to a stop and drowns its motor.
@@ -580,6 +584,11 @@ Bushes' pictures are matched to their leafy models in brightness and height, and
 bushes the scan found hanging over a river or lake stand back on its bank, so
 the change doesn't show against the water.
 The change is visual only. Collisions and wind still use the full scenery.
+
+The ground gets simpler further off too (`src/world/groundLevels.js`): it is cut
+into tiles, each drawn with the fewest triangles that keep it within a fraction
+of a pixel of its real shape (a pixel or two on Low). Close by, and for the
+wheels everywhere, it is the full ground.
 
 Barrack Field and High School Field scenery contains Environment Agency LIDAR data (heights and intensity) © Environment Agency
 copyright and/or database right, licensed under the

@@ -43,6 +43,7 @@ import { Snowfall } from './snowfall.js';
 import { makeLake, waterUniforms } from './water.js';
 import { iceUniforms, makeIce } from './ice.js';
 import { makeLakes, makeRiver } from './river.js';
+import { byPonds, makePondBeds } from './ponds.js';
 import { makeReeds } from './reeds.js';
 import { drawRoads } from './roads.js';
 import { inBlocks } from './blocks.js';
@@ -457,7 +458,7 @@ const HILLY = 40; // m between a site's highest and lowest ground, to be worth h
  * The hills' depth, drawn before anything else, so what's behind them costs
  * next to nothing: the ground's own tiles again, with no colour, set back a
  * touch so that the real ground still draws over them. Null where it's flat.
- * `beds`: the lake's and river's, where the ground has holes for them: tiles
+ * `beds`: the lakes', ponds' and river's, where the ground has holes for them: tiles
  * with any of those are left out (or they'd hide the bed).
  */
 export function hillDepth(tiles, beds = [], wet = null) {
@@ -1074,7 +1075,7 @@ export class World {
     const lit = site ? (x, z) => Math.min(x - site.x0, z - site.z0, site.x0 + site.size - x, site.z0 + site.size - z) > 30 : null;
     const shades = [{ of: geo.attributes.normal.array, where: lit }];
     if (!site) shades.push({ of: geo.attributes.color.array });
-    const ground = groundTiles(geo, addLandingShadows(mat), Array.from({ length: seg + 1 }, (_, i) => gridCoordinate(i)), { shades, shore: LOCATION.layout.bohinj ? LOCATION.layout.lake.level : null, hidden: under });
+    const ground = groundTiles(geo, addLandingShadows(mat), Array.from({ length: seg + 1 }, (_, i) => gridCoordinate(i)), { shades, shore: LOCATION.layout.bohinj ? LOCATION.layout.lake.level : null, keep: byPonds(seg + 1), hidden: under });
     this.scene.add(ground);
     this.terrainMesh = ground;
     ground.userData.kind = 'terrain';
@@ -1096,7 +1097,13 @@ export class World {
       this.scene.add(...Object.values(this.river));
       this.builtScenery.push(...Object.values(this.river));
     }
-    this.hills = hillDepth(ground, [this.lake?.bed, this.river?.bed].filter(Boolean), LOCATION.layout.bohinj ? lakeIn : null);
+    const beds = makePondBeds(tex);
+    if (beds) {
+      for (const m of beds.children) m.renderOrder = SOLID.ground;
+      this.scene.add(beds);
+      this.builtScenery.push(beds);
+    }
+    this.hills = hillDepth(ground, [this.lake?.bed, this.river?.bed, ...(beds?.children ?? [])].filter(Boolean), LOCATION.layout.bohinj ? lakeIn : null);
     if (this.hills) {
       this.scene.add(this.hills);
       this.builtScenery.push(this.hills);
