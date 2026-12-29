@@ -248,6 +248,7 @@ const underWater = () => (!LOCATION.layout.bohinj ? '' : /* glsl */ `
  *   has it (alpine.js; with addTurfRelief, whose texture it reads)
  */
 export function addGroundDetail(material, opts = {}) {
+  const tinted = !opts.lakeBed && !opts.riverBed && !opts.shore && LOCATION.data?.farGround && !LOCATION.data.trueColour;
   const lakeBed = !!opts.lakeBed;
   const river = riverGround(!!opts.riverBed);
   // (The ski slopes' own maps leave no room for one more texture: there the
@@ -283,6 +284,12 @@ export function addGroundDetail(material, opts = {}) {
     if (lakeBed) shader.defines = { ...shader.defines, LAKE_BED: '' };
     if (LOCATION.layout.bohinj && !opts.riverBed) withShore(shader);
     if (opts.shore) shader.defines.SHORE_MESH = '';
+    // (groundTint worked out here: distant ground hasn't the corners for it.)
+    if (tinted) {
+      const [a, b] = TINTS.map((c) => `vec3(${c.toArray().map((v) => v.toFixed(4))})`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        diffuseColor.rgb *= mix(${a}, ${b}, 0.8 * (sin(vGroundWorld.x * 0.011) * cos(vGroundWorld.z * 0.013) * 0.5 + 0.5));`);
+    }
     Object.assign(shader.uniforms, river?.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
@@ -561,7 +568,7 @@ ${mownGlsl()}
         #include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${alpine ? '|alpine' : ''}${real ? '|real' : ''}${real?.far ? '|far' : ''}${LOCATION.data?.trueColour ? '|true' : ''}${lakeBed ? '|lakeBed' : ''}${opts.shore ? '|shore' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${alpine ? '|alpine' : ''}${real ? '|real' : ''}${real?.far ? '|far' : ''}${LOCATION.data?.trueColour ? '|true' : ''}${lakeBed ? '|lakeBed' : ''}${opts.shore ? '|shore' : ''}${tinted ? '|tinted' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
   material.needsUpdate = true;
   return material;
 }

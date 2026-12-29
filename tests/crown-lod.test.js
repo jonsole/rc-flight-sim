@@ -1,7 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { BoxGeometry, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
 import { ChangingPictures, CrownLod, FADE_TIME, ViewCone, focusRange } from '../src/world/lod.js';
-import { inTiles } from '../src/world/world.js';
 
 function plants(items) {
   const material = new MeshBasicMaterial();
@@ -90,19 +89,6 @@ it('sends the GPU only the instances in use', () => {
   lod.update(0, 0, false, 2, 1, new ViewCone().set(looking(0)));
   const { count, instanceMatrix } = lod.leafy[0];
   expect(instanceMatrix.updateRanges).toEqual([{ start: 0, count: count * 16 }]);
-});
-
-it('cuts the ground into tiles that cover it exactly once', () => {
-  const seg = 21;
-  const geo = new PlaneGeometry(210, 210, seg, seg);
-  geo.rotateX(-Math.PI / 2);
-  const tiles = inTiles(geo, new MeshBasicMaterial(), seg, 8);
-  expect(tiles.children).toHaveLength(64);
-  const key = (a, i) => `${a[i]},${a[i + 1]},${a[i + 2]}`;
-  const tris = tiles.children.flatMap((m) => Array.from({ length: m.geometry.index.count / 3 }, (_, i) => key(m.geometry.index.array, i * 3)));
-  const whole = Array.from({ length: geo.index.count / 3 }, (_, i) => key(geo.index.array, i * 3));
-  expect(tris.sort()).toEqual(whole.sort());
-  expect(tiles.children[0].geometry.boundingSphere.radius).toBeLessThan(30);
 });
 
 /** A wood of `n` trees, each with its own spot, and what the pictures' buffers say is drawn. */

@@ -17,7 +17,7 @@ import {
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
   Object3D, BoxGeometry, ConeGeometry, Group, Vector3, MathUtils, DoubleSide, Float32BufferAttribute,
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
-  Box3, Sphere, BufferAttribute, Frustum,
+  Box3, Frustum,
 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { heightAt, normalAt, gridHeight, gridCoordinate, TERRAIN_SIZE, TERRAIN_SEGMENTS, RUNWAY, PILOT_PAD } from '../sim/terrain.js';
@@ -46,7 +46,8 @@ import { makeLakes, makeRiver } from './river.js';
 import { makeReeds } from './reeds.js';
 import { drawRoads } from './roads.js';
 import { inBlocks } from './blocks.js';
-import { wellOut } from '../sim/bohinj.js';
+import { groundTiles } from './groundLevels.js';
+import { shoreDistance, wellOut } from '../sim/bohinj.js';
 import { drawGoals, drawPower } from './power.js';
 import { drawLandmarks } from './landmarks.js';
 import { installVolumetricFog, hazeStrength, fog4, FIELD_GLSL } from './volfog.js';
@@ -414,7 +415,6 @@ const _cloudTop = new Color();
 const _cloudSun = new Color();
 
 const TRUNK_CELL = 300; // m: distant trunks are drawn by squares this big
-const GROUND_TILES = 8; // the ground is drawn in this many tiles each way
 
 /** Trees (or anything with x and z) by the square of the map they're in. */
 function inCells(list, size) {
@@ -427,45 +427,7 @@ function inCells(list, size) {
   return [...cells.values()];
 }
 
-/**
- * A grid of ground (`seg` squares each way) as a group of n x n tiles, so
- * those out of view aren't drawn. They share the corners, colours and slopes
- * worked out for the whole, so there are no seams.
- */
-export function inTiles(geo, material, seg, n, hidden = null) {
-  const group = new Group();
-  const whole = geo.index.array; // (six corners a square, row by row)
-  const p = geo.attributes.position;
-  const v = new Vector3();
-  const edge = (k) => Math.round((k * seg) / n);
-  for (let tz = 0; tz < n; tz++) {
-    for (let tx = 0; tx < n; tx++) {
-      const [x0, x1, z0, z1] = [edge(tx), edge(tx + 1), edge(tz), edge(tz + 1)];
-      let index = new whole.constructor((x1 - x0) * (z1 - z0) * 6);
-      const box = new Box3();
-      for (let z = z0, at = 0; z < z1; z++) {
-        const row = whole.subarray((z * seg + x0) * 6, (z * seg + x1) * 6);
-        index.set(row, at);
-        at += row.length;
-      }
-      if (hidden) index = index.filter((_, k) => !hidden(x0 + (Math.floor(k / 6) % (x1 - x0)), z0 + Math.floor(k / 6 / (x1 - x0))));
-      if (!index.length) continue;
-      for (const i of index) box.expandByPoint(v.fromBufferAttribute(p, i));
-      const tile = new BufferGeometry();
-      for (const [name, a] of Object.entries(geo.attributes)) tile.setAttribute(name, a);
-      tile.setIndex(new BufferAttribute(index, 1));
-      tile.boundingBox = box;
-      tile.boundingSphere = box.getBoundingSphere(new Sphere());
-      const mesh = new Mesh(tile, material);
-      mesh.receiveShadow = true;
-      mesh.userData.kind = 'terrain';
-      group.add(mesh);
-    }
-  }
-  return group;
-}
-
-/** f(a, b) for small whole numbers, remembered (inTiles asks for each square six times). */
+/** f(a, b) for small whole numbers, remembered (groundTiles asks for each square several times). */
 function memo(f) {
   const known = new Map();
   return (a, b) => {
@@ -483,6 +445,12 @@ export function groundPlane(x, z) {
 
 const _seen = new Frustum();
 const _seenMatrix = new Matrix4();
+/** Whether any of Lake Bohinj is between two corners (its floor, just under the water, mustn't hide it). */
+function lakeIn(min, max) {
+  for (let x = min.x; x < max.x + 32; x += 32) for (let z = min.z; z < max.z + 32; z += 32) if (shoreDistance(Math.min(x, max.x), Math.min(z, max.z)) < 0) return true;
+  return false;
+}
+
 const HILLY = 40; // m between a site's highest and lowest ground, to be worth hillDepth
 
 /**
@@ -492,7 +460,7 @@ const HILLY = 40; // m between a site's highest and lowest ground, to be worth h
  * `beds`: the lake's and river's, where the ground has holes for them: tiles
  * with any of those are left out (or they'd hide the bed).
  */
-export function hillDepth(tiles, beds = []) {
+export function hillDepth(tiles, beds = [], wet = null) {
   const all = new Box3();
   for (const t of tiles.children) all.union(t.geometry.boundingBox);
   if (!(all.max.y - all.min.y > HILLY)) return null;
@@ -506,6 +474,7 @@ export function hillDepth(tiles, beds = []) {
   const group = new Group();
   for (const t of tiles.children) {
     const { min, max } = t.geometry.boundingBox;
+    if (wet?.(min, max)) continue;
     const m = 40; // (a hole can reach a little past the bed's edge)
     if (holes.some((v) => v.x > min.x - m && v.x < max.x + m && v.z > min.z - m && v.z < max.z + m)) continue;
     const mesh = new Mesh(t.geometry, material);
@@ -1100,7 +1069,12 @@ export class World {
     }
     // (Not the bed of Lake Bohinj, out where the water hides it.)
     const under = LOCATION.layout.bohinj && memo((ix, iz) => wellOut(gridCoordinate(ix), gridCoordinate(iz), gridCoordinate(ix + 1), gridCoordinate(iz + 1)));
-    const ground = inTiles(geo, addLandingShadows(mat), seg, GROUND_TILES, under);
+    // (The country round about has its slopes and tint from its picture: ground.js.)
+    const site = LOCATION.data?.farGround && LOCATION.data.ground;
+    const lit = site ? (x, z) => Math.min(x - site.x0, z - site.z0, site.x0 + site.size - x, site.z0 + site.size - z) > 30 : null;
+    const shades = [{ of: geo.attributes.normal.array, where: lit }];
+    if (!site) shades.push({ of: geo.attributes.color.array });
+    const ground = groundTiles(geo, addLandingShadows(mat), Array.from({ length: seg + 1 }, (_, i) => gridCoordinate(i)), { shades, shore: LOCATION.layout.bohinj ? LOCATION.layout.lake.level : null, hidden: under });
     this.scene.add(ground);
     this.terrainMesh = ground;
     ground.userData.kind = 'terrain';
@@ -1122,7 +1096,7 @@ export class World {
       this.scene.add(...Object.values(this.river));
       this.builtScenery.push(...Object.values(this.river));
     }
-    this.hills = hillDepth(ground, [this.lake?.bed, this.river?.bed].filter(Boolean));
+    this.hills = hillDepth(ground, [this.lake?.bed, this.river?.bed].filter(Boolean), LOCATION.layout.bohinj ? lakeIn : null);
     if (this.hills) {
       this.scene.add(this.hills);
       this.builtScenery.push(this.hills);
@@ -1790,6 +1764,9 @@ export class World {
       const { center, radius } = mesh.boundingSphere;
       mesh.visible = thick * wide > 0.33 * (center.distanceTo(camPos) - radius);
     }
+    // (Low and medium have the ground simpler: about 1.5 and 0.8 of a pixel out at most.)
+    const strict = this.quality === QUALITY.low ? 1 / 4 : this.quality === QUALITY.medium ? 1 / 2 : 1;
+    if (!this.googleMode) this.terrainMesh?.userData.near(camPos, wide * strict);
     // (The nearest ground first: see layers.js.)
     for (const o of this.terrainMesh?.children ?? []) o.renderOrder = SOLID.ground + byDistance(o.geometry.boundingBox.distanceToPoint(camPos));
   }
