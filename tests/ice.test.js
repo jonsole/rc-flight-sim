@@ -129,6 +129,40 @@ describe('a plane on it', () => {
     expect(m.waterAt(x, z)).toBeNull();
   });
 
+  it.each(['fms-super-cub-1300', 'fms-super-cub-1300-floats'])('leaves its tracks in the snow on the ice: %s', async (name) => {
+    const { ac, x, z } = await slide(name, 4, (k) => k.setSnowCover(1));
+    const { SnowTracks } = await import('../src/world/snowTracks.js');
+    const t = new SnowTracks();
+    const snow = { cover: 1, falling: 0 };
+    for (let i = 0; i < 150; i++) {
+      ac.update(1 / 60);
+      t.update(ac, 1 / 60, snow);
+    }
+    expect(ac.position.x - x).toBeGreaterThan(1.5);
+    // On the sheet, not the bed of the lake under it.
+    const { level } = m.iceAt(x, z);
+    expect(m.ground.heightAt(x, z)).toBeLessThan(level - 0.2);
+    const { position, normal, aIce } = t.mesh.geometry.attributes;
+    let marked = 0;
+    for (const tile of t.tiles.values()) for (let v = tile.layer * 49; v < (tile.layer + 1) * 49; v++) {
+      const [px, pz] = [position.getX(v), position.getZ(v)];
+      const at = m.iceAt(px, pz);
+      expect(aIce.getX(v)).toBeCloseTo(at.inside, 3);
+      if (at.inside < 1) continue;
+      expect(position.getY(v)).toBeCloseTo(level + 0.026, 3);
+      expect(normal.getY(v)).toBe(1);
+      marked++;
+    }
+    expect(marked).toBeGreaterThan(40);
+    let deep = 0;
+    for (let d = 0.3; d < 1.4; d += 0.05) for (let w = -0.5; w <= 0.5; w += 0.0125) deep = Math.max(deep, t.at(x + d, z + w).deep);
+    expect(deep).toBeGreaterThan(0.3);
+    // They go when it thaws.
+    m.setIce(0);
+    t.update(null, 1 / 60, snow);
+    expect(t.used).toBe(0);
+  });
+
   it('slides a long way on its floats, further than over grass, and less far with snow on it', async () => {
     const gone = async (set) => { const { ac, x } = await slide('fms-super-cub-1300-floats', 3, set); run(ac, 1.2); return ac.position.x - x; };
     const bare = await gone();

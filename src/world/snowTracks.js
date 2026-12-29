@@ -16,6 +16,9 @@
 // groove, shade on the other and down in it. Only where snow lies, and
 // falling snow slowly fills them in.
 //
+// On a frozen lake or river (src/sim/ice.js) they're in the snow on the ice,
+// where the wind has left any, with the ice showing through.
+//
 // The player's plane, its wreckage and the AI flyers all leave them.
 //
 // The wheels and skids leave theirs from the flight model's contacts; the
@@ -31,8 +34,10 @@ import {
   Quaternion, RGFormat, UnsignedByteType, Vector3,
 } from 'three';
 import { LOCATION } from '../sim/location.js';
-import { SURFACES, bareSurfaceAt, heightAt, normalAt } from '../sim/terrain.js';
+import { iceAt, iceNow, iceTop } from '../sim/ice.js';
+import { SURFACES, bareSurfaceAt, footingAt, heightAt, normalAt } from '../sim/terrain.js';
 import { addCloudShadows } from './clouds.js';
+import { ICE_GLSL, RAISED, iceUniforms } from './ice.js';
 import { addLandingShadows } from './landing.js';
 import { addSnowCover } from './snow.js';
 import { LAYER } from './layers.js';
@@ -74,11 +79,12 @@ const BEDS = new Map([
   [SURFACES.river, [0.17, 0.165, 0.15, 0.7]],
   [SURFACES.grass, [0.1, 0.105, 0.04, 0.95]],
   [SURFACES.rough, [0.115, 0.1, 0.045, 1.1]],
+  [SURFACES.ice, [0.3, 0.38, 0.41, 0.6]], // (blown thin; its colour is worked out where it shows)
 ]);
 const _bed = [0, 0, 0, 1];
 /** [r, g, b, how much of the usual snow] at (x, z). (The same array each time.) */
 export function bedAt(x, z) {
-  let surface = bareSurfaceAt(x, z);
+  let surface = iceNow() && iceTop(x, z) > heightAt(x, z) ? SURFACES.ice : bareSurfaceAt(x, z);
   // (In a ski area the tracks lie under the snow all winter.)
   if (LOCATION.data?.ski && (surface === SURFACES.road || surface === SURFACES.track)) surface = SURFACES.rough;
   const bed = BEDS.get(surface);
@@ -90,6 +96,7 @@ export function bedAt(x, z) {
   _bed[3] = bed[3] * (1 + drift);
   return _bed;
 }
+const _ice = {};
 const MODEL_HALF = 0.03; // half the width of the groove each one leaves (m)
 const _m = new Matrix4();
 const _inv = new Matrix4();
@@ -223,6 +230,7 @@ export class SnowTracks {
     this.samples = []; // points on the 3D model (its own frame): { p }
     this.pressed = []; // where the contacts pressed this frame (x, z)
     this.seed = 4711;
+    this.icy = false; // (the marks were made with ice about)
     this.mesh = this.#makeMesh();
   }
 
@@ -256,6 +264,7 @@ export class SnowTracks {
     geo.setAttribute('aMarkUv', new BufferAttribute(uv, 2));
     geo.setAttribute('aTile', new BufferAttribute(new Float32Array(tiles * verts * 2), 2)); // layer, snow fallen when made
     geo.setAttribute('aBed', new BufferAttribute(new Float32Array(tiles * verts * 4), 4)); // what's under it (bedAt)
+    geo.setAttribute('aIce', new BufferAttribute(new Float32Array(tiles * verts * 2), 2)); // m from the bank, how far the ice reaches (iceAt)
     geo.setIndex(new BufferAttribute(index, 1));
     this.geo = geo;
 
@@ -489,15 +498,23 @@ export class SnowTracks {
         if (from) this.#share(from, tile, a, b);
       }
     }
-    // Lie it on the ground.
-    const { position, normal, aBed } = this.geo.attributes;
+    // Lie it on the ground, or the ice.
+    const { position, normal, aBed, aIce } = this.geo.attributes;
     let v = layer * (GRID + 1) ** 2;
     for (let j = 0; j <= GRID; j++) {
       for (let i = 0; i <= GRID; i++, v++) {
         const x = (ix + i / GRID) * this.size;
         const z = (iz + j / GRID) * this.size;
-        position.setXYZ(v, x, heightAt(x, z) + LIFT, z);
+        let y = heightAt(x, z);
         normalAt(x, z, _p);
+        const ice = iceNow() ? iceAt(x, z, _ice) : null;
+        aIce.setXY(v, ice ? Math.max(-3, ice.inside) : -3, ice ? ice.reach : 0);
+        // (The sheet as it's drawn: ice.js. Past its edge none of this shows.)
+        if (ice && ice.inside > 0 && ice.level + RAISED > y) {
+          y = ice.level + RAISED;
+          _p.set(0, 1, 0);
+        }
+        position.setXYZ(v, x, y + LIFT, z);
         normal.setXYZ(v, _p.x, _p.y, _p.z);
         aBed.setXYZW(v, ...bedAt(x, z));
       }
@@ -505,6 +522,7 @@ export class SnowTracks {
     position.needsUpdate = true;
     normal.needsUpdate = true;
     aBed.needsUpdate = true;
+    aIce.needsUpdate = true;
     return tile;
   }
 
@@ -582,6 +600,11 @@ export class SnowTracks {
     this.dt = Math.max(dt, 1e-3);
     this.clock++;
     this.fallen.value += snow.falling * dt * FILL_RATE;
+    // (Frozen or thawed since: what they lay on has gone.)
+    if (this.icy !== iceNow() > 0) {
+      this.icy = !this.icy;
+      if (this.used) this.clear();
+    }
     if (!(snow.cover > 0.01)) {
       // No snow: nothing to leave marks in (and none left from before).
       if (this.used) this.clear();
@@ -646,7 +669,7 @@ export class SnowTracks {
     let far = this.reach.get(samples);
     if (!far) this.reach.set(samples, (far = { radius: samples.reduce((m, s) => Math.max(m, s.p.length()), 0), low: false }));
     // (Flying: none of them near it.)
-    const low = aircraft.position.y - heightAt(aircraft.position.x, aircraft.position.z) < far.radius + deep + 0.5;
+    const low = aircraft.position.y - footingAt(aircraft.position.x, aircraft.position.z) < far.radius + deep + 0.5;
     if (!low && !far.low) return;
     far.low = low;
     for (const s of samples) {
@@ -655,7 +678,7 @@ export class SnowTracks {
         continue;
       }
       _p.copy(s.p).applyQuaternion(_q).add(aircraft.position);
-      const over = _p.y - heightAt(_p.x, _p.z);
+      const over = _p.y - footingAt(_p.x, _p.z);
       if (over >= deep * 1.4) { // (clear of the deepest drift)
         this.lift(s);
         continue;
@@ -698,10 +721,11 @@ function markSurface(material, tracks) {
       uFallen: tracks.fallen,
       uDeep: tracks.deep,
       uTexel: { value: tracks.texel },
+      ...iceUniforms,
     });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aMarkUv;\nattribute vec2 aTile;\nattribute vec4 aBed;\nvarying vec4 vBed;\nvarying vec2 vMarkUv;\nflat out vec2 vTile;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMarkUv = aMarkUv;\nvBed = aBed;\nvTile = aTile;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aMarkUv;\nattribute vec2 aTile;\nattribute vec4 aBed;\nattribute vec2 aIce;\nvarying vec2 vIce;\nvarying vec4 vBed;\nvarying vec2 vMarkUv;\nflat out vec2 vTile;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMarkUv = aMarkUv;\nvBed = aBed;\nvIce = aIce;\nvTile = aTile;');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', /* glsl */ `
         uniform sampler2DArray uMarks;
@@ -712,6 +736,9 @@ function markSurface(material, tracks) {
         flat in vec2 vTile;
         varying vec4 vBed;
         uniform float uDeep;
+        varying vec2 vIce; // (m from the bank; how far out the ice comes at its most)
+        uniform float uIce;
+        ${ICE_GLSL}
         #define THICK (uDeep * vBed.a) // m of snow here
         #define SINK (0.88 * THICK) // the deepest mark
         #define PILE (0.45 * min(THICK, 0.045)) // the highest bank
@@ -750,6 +777,17 @@ function markSurface(material, tracks) {
           float loose = mk.y * (1.0 - smoothstep(0.0, 0.3, mk.x));
           g += near * (0.9 * loose * snSlope(vSnowWorld.xz / 0.03) + 0.12 * mk.x * snSlope(vSnowWorld.xz / 0.017));
           g /= 1.0 + 0.55 * length(g); // (crumbled, not cliffs)
+          // On ice: the snow that lies there, on the flat (ice.js).
+          float mkIce = smoothstep(-0.05, 0.05, vIce.x) * step(0.001, uIce);
+          vec3 mkIceCol = vec3(0.0);
+          if (mkIce > 0.0) {
+            float in_ = iceIn(vIce), wide = iceWide(vIce);
+            vec2 lies = iceSnowOn(vSnowWorld, in_, wide);
+            snowMask = mix(snowMask, lies.y, mkIce);
+            diffuseColor.rgb = mix(diffuseColor.rgb, snowColour(vSnowWorld.xz, lies.x), mkIce);
+            normal = normalize(mix(normal, nonPerturbedNormal, mkIce));
+            mkIceCol = iceColour(vSnowWorld.xz, in_, wide).rgb;
+          }
           // (Pressed smooth in the bottom.)
           normal = normalize(mix(normal, nonPerturbedNormal, 0.5 * mk.x));
           vec3 mkLean = mat3(viewMatrix) * vec3(-g.x, 0.0, -g.y);
@@ -764,8 +802,9 @@ function markSurface(material, tracks) {
           float grit = 0.6 * snNoise(vSnowWorld.xz / 0.021 + 7.0) + 0.4 * snNoise(vSnowWorld.xz / 0.009);
           grit = mix(0.5, grit, near);
           float left = THICK * (1.0 - mk.x) * (1.0 + 0.5 * (snNoise(vSnowWorld.xz / 0.19 + 11.0) - 0.5));
+          left *= mix(1.0, smoothstep(0.35, 1.0, snowMask), mkIce); // (thinning out round a bare patch of ice)
           float bare = smoothstep(0.03, 0.2, mk.x) * (1.0 - smoothstep(0.0015, 0.009, left + 0.008 * (grit - 0.5)));
-          vec3 bed = vBed.rgb * (0.55 + 0.9 * grit);
+          vec3 bed = mix(vBed.rgb * (0.55 + 0.9 * grit), mkIceCol * (0.9 + 0.2 * grit), mkIce);
           diffuseColor.rgb = mix(diffuseColor.rgb, bed, bare);
           diffuseColor.a = max(snowMask, bare * step(0.02, snowMask)) * smoothstep(0.012, 0.09, max(mk.x, mk.y));
           // (A road's snow is mostly cleared: little to push up beside it.)
