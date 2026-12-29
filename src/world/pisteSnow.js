@@ -253,7 +253,16 @@ export function slopeSurface(mat, ski, half, sharp = 4) {
           vec2 rim2 = min(fuv, 1.0 - fuv) * ${num(2 * half)};
           float away = 1.0 - smoothstep(0.0, 200.0, min(rim2.x, rim2.y));
           float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          float forest = (1.0 - smoothstep(0.035, 0.085, lum)) * away * (1.0 - smoothstep(620.0, 760.0, vSnowWorld.y));
+          // (Near by, not up to the map's edge, where the trees themselves are
+          // drawn, nor above the tree line, about 1750 m: what's dark in the
+          // photo there is brown heath, as round the top stations.)
+          float beyond = 1.0 - smoothstep(-60.0, 0.0, min(rim2.x, rim2.y));
+          float treeless = max(1.0 - beyond, smoothstep(330.0, 460.0, vSnowWorld.y))
+                         * (1.0 - smoothstep(500.0, 1500.0, length(vSnowWorld - cameraPosition)));
+          float forest = (1.0 - smoothstep(0.035, 0.085, lum)) * beyond * (1.0 - treeless) * (1.0 - smoothstep(620.0, 760.0, vSnowWorld.y));
+          #ifdef FAR_GROUND
+          farWood *= (1.0 - run) * (1.0 - treeless); // (nor is a piste ever woods)
+          #endif
           // Ground too steep to hold snow: dead grass and earth, not summer's green.
           diffuseColor.rgb = mix(diffuseColor.rgb, lum * vec3(0.98, 0.88, 0.74), away * smoothstep(-60.0, 60.0, vSnowWorld.y - uSnowLine) * step(uSnowLine, 9e4));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.062, 0.058) + 0.35 * lum, forest * smoothstep(0.0, 0.3, snowHere));
