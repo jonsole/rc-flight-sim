@@ -8,6 +8,8 @@
 //   pixelRatio   cap on the screen resolution (device pixels per CSS pixel)
 //   shadowMap    scenery shadow map size
 //   snowMarks    marks in the snow (src/world/snowTracks.js): metres a texel, how many tiles kept
+//   bentShallows the bed of Lake Bohinj's shallows bent by the ripples, with the sun's
+//                light dancing on it (src/world/shallows.js)
 //   scanPx       pixels along a scanned wall, roof, road or bark picture (src/world/scans.js)
 //   nearRadius   trees within this of the pilot get full-detail crowns (m)
 //   nearDetail   crown detail for them (2 full, 1 medium, 0 low)
@@ -27,8 +29,8 @@
 
 export const QUALITY = {
   low: { name: 'Low (phones)', pixelRatio: 1, shadowMap: 1536, snowMarks: { texel: 0.016, tiles: 256 }, scanPx: 256, nearRadius: 150, nearDetail: 1, farDetail: 'blob', bushDetail: 'blob', bushNear: 'blob', bushDistance: 300, leafy: { radius: 80, detail: 'blob', smooth: false, tile: 64, leafPx: 112, close: 20, softDepth: false } },
-  medium: { name: 'Medium', volumetricClouds: true, pixelRatio: 1.5, shadowMap: 2048, snowMarks: { texel: 0.0125, tiles: 512 }, scanPx: 512, nearRadius: 250, nearDetail: 2, farDetail: 'blob', bushDetail: 'blob', bushNear: 0, bushDistance: 600, leafy: { radius: 140, detail: 1, smooth: true, tile: 96, leafPx: 160, close: 35, softDepth: false } },
-  high: { name: 'High', volumetricClouds: true, pixelRatio: 2, shadowMap: 4096, snowMarks: { texel: 0.01, tiles: 512 }, scanPx: 512, nearRadius: 500, nearDetail: 2, farDetail: 0, bushDetail: 'blob', bushNear: 1, bushDistance: 1000, leafy: { radius: 260, detail: 2, smooth: true, tile: 128, leafPx: 208, close: 50, softDepth: false } },
+  medium: { name: 'Medium', volumetricClouds: true, bentShallows: true, pixelRatio: 1.5, shadowMap: 2048, snowMarks: { texel: 0.0125, tiles: 512 }, scanPx: 512, nearRadius: 250, nearDetail: 2, farDetail: 'blob', bushDetail: 'blob', bushNear: 0, bushDistance: 600, leafy: { radius: 140, detail: 1, smooth: true, tile: 96, leafPx: 160, close: 35, softDepth: false } },
+  high: { name: 'High', volumetricClouds: true, bentShallows: true, pixelRatio: 2, shadowMap: 4096, snowMarks: { texel: 0.01, tiles: 512 }, scanPx: 512, nearRadius: 500, nearDetail: 2, farDetail: 0, bushDetail: 'blob', bushNear: 1, bushDistance: 1000, leafy: { radius: 260, detail: 2, smooth: true, tile: 128, leafPx: 208, close: 50, softDepth: false } },
 };
 
 /** Scenery distance choices (m); 0 = as far as there is scenery. */
