@@ -15,7 +15,7 @@ const CLEAR = 45; // m round where planes take off and land
 
 // The runs open after dark: down to the gondola's bottom station, the ones
 // round the top station, and the race piste above it.
-const EVENING_RUNS = ['1', '1a', '7', '11', '12'];
+export const EVENING_RUNS = ['1', '1a', '7', '11', '12'];
 
 /** Points by area, to ask what's near. */
 class Spots {

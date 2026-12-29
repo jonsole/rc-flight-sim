@@ -395,7 +395,7 @@ export function drawLifts(lines) {
   const jackets = paint({ shininess: 80, specular: '#5c666c' }); // (its own: these have a colour each)
   const cabins = addCabinLight(paint({ shininess: 80, specular: '#5c666c' }));
   // Each lit cabin, from further off.
-  const lights = new MovingLights(lines.reduce((n, l) => n + (l.kind === 'gondola' ? l.count : 0), 0), { size: 2.6, rgb: [0.75, 0.53, 0.3], from: 130 });
+  const lights = new MovingLights(lines.filter((l) => l.kind === 'gondola').flatMap((l) => Array(l.count).fill({ size: 2.6, rgb: [0.75, 0.53, 0.3], from: 130 })));
   root.add(lights.mesh);
   const groups = lines.map((line, index) => {
     const n = line.count;

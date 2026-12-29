@@ -9,7 +9,7 @@
 // light, all drawn at once.
 import {
   AdditiveBlending, BufferGeometry, DataTexture, DataUtils, DynamicDrawUsage, Float32BufferAttribute, Group, HalfFloatType, InstancedMesh, LinearFilter,
-  Matrix4, MeshLambertMaterial, Points, RGBAFormat, ShaderMaterial, Vector2, Vector4,
+  Matrix4, MeshLambertMaterial, Points, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4,
 } from 'three';
 import { LOCATION } from '../sim/location.js';
 import { heightAt } from '../sim/terrain.js';
@@ -23,8 +23,11 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const dark = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat);
 dark.needsUpdate = true;
 
+export const BEAMS = 3; // headlights at once (groomers.js)
 export const lampUniforms = {
   lampMap: { value: dark },
+  beamAt: { value: Array.from({ length: BEAMS }, () => new Vector4()) }, // where each is, and how far on (0-1)
+  beamTo: { value: Array.from({ length: BEAMS }, () => new Vector3(0, 0, 1)) },
   lampSet: { value: new Vector2(0, 1600) }, // how far on (0-1), half the map's width (m)
 };
 
@@ -34,16 +37,35 @@ export const windowUniforms = { uWindows: { value: new Vector2(0, 0) } };
 export const LAMP_DECLS = /* glsl */ `
 uniform sampler2D lampMap;
 uniform vec2 lampSet;
+uniform vec4 beamAt[${BEAMS}];
+uniform vec3 beamTo[${BEAMS}];
+// Headlights: far ahead, and work lights a little way behind.
+vec3 beamLight(vec3 p, vec3 n) {
+  float sum = 0.0;
+  for (int i = 0; i < ${BEAMS}; i++) {
+    if (beamAt[i].w <= 0.0) continue;
+    vec3 d = p - beamAt[i].xyz;
+    float l = length(d);
+    if (l > 90.0) continue;
+    d /= max(l, 0.01);
+    float c = dot(d, beamTo[i]);
+    float k = smoothstep(0.55, 0.99, c) / (1.0 + l * l / 500.0) + 0.45 * smoothstep(0.2, 0.98, -c) / (1.0 + l * l / 80.0)
+      + 0.1 / (1.0 + l * l / 40.0); // (and a little all round, off the snow)
+    sum += beamAt[i].w * k * smoothstep(1.0, 5.0, l) * (1.0 - smoothstep(55.0, 90.0, l)) * (0.4 + 0.6 * max(-dot(n, d), 0.0));
+  }
+  return vec3(2.5, 2.65, 2.75) * sum;
+}
 // The lamps' light on a surface at p facing n.
 vec3 lampLight(vec3 p, vec3 n) {
   if (lampSet.x <= 0.0) return vec3(0.0);
   vec2 uv = p.xz / (2.0 * lampSet.y) + 0.5;
-  if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return vec3(0.0);
+  vec3 beams = beamLight(p, n);
+  if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return beams;
   vec4 m = texture2D(lampMap, uv);
   // Above the lamps it soon fades, and roofs up there face away from them.
   float over = max(p.y - m.a, 0.0) / 6.0;
   float up = max(n.y, 0.0);
-  return m.rgb * lampSet.x * mix(0.4 + 0.6 * up, 0.4 * (1.0 - up), smoothstep(0.0, 0.3, over)) * exp(-over * over);
+  return beams + m.rgb * lampSet.x * mix(0.4 + 0.6 * up, 0.4 * (1.0 - up), smoothstep(0.0, 0.3, over)) * exp(-over * over);
 }
 `;
 
@@ -279,12 +301,12 @@ function pointCloud(list) {
 export const lampsLit = () => pointUniforms.uOn.value.x;
 
 /**
- * Up to `most` points of light that move (a gondola's cabins): write their
- * places in `at`, then `show(how many)`.
+ * Points of light that move (a gondola's cabins), each { size, rgb, from }:
+ * write their places in `at`, then `show(how many)`.
  */
 export class MovingLights {
-  constructor(most, { size, rgb, from = 0 }) {
-    const g = pointCloud(Array.from({ length: most }, () => ({ x: 0, y: 0, z: 0, size, rgb, from, when: 0 })));
+  constructor(lights) {
+    const g = pointCloud(lights.map(({ size, rgb, from = 0 }) => ({ x: 0, y: 0, z: 0, size, rgb, from, when: 0 })));
     this.at = g.attributes.position;
     this.at.setUsage(DynamicDrawUsage);
     this.mesh = new Points(g, pointMaterial());

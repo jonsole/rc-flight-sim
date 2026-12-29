@@ -546,11 +546,14 @@ field.
 
 ### After dark
 
-Set *Weather → Time → Time of day* after sunset and the lights come on: street lamps
-through the villages (they're solid, so mind them), windows, the lift stations,
-Bohinj's church and the clubhouse's outside light. Most windows are lit in the
-evening and few in the small hours. At the Ski Resort, floodlights light five
-runs while there's snow for skiing, and the gondolas' cabins are lit. Towns further off show as points of light.
+Set *Weather → Time → Time of day* after sunset and the lights come on: street
+lamps through the villages (they're solid, so mind them), windows, the lift
+stations, Bohinj's church and the clubhouse's outside light. Most windows are
+lit in the evening and few in the small hours. At the Ski Resort, floodlights
+light five runs while there's snow for skiing, and the gondolas' cabins are
+lit. Piste groomers work two of the closed runs with their headlights on
+(`src/world/groomers.js`; they aren't solid), and skiers keep to the lit runs.
+Towns further off show as points of light.
 
 Lamps are placed along the mapped roads where there are houses, clear of where
 planes take off and land (`src/sim/lamps.js`), so they aren't where each real

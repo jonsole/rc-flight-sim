@@ -2,6 +2,7 @@
 // and one sitting. The jacket takes the instance's colour (white here); the
 // rest is dark enough to stay dark.
 import { DynamicDrawUsage, Color, InstancedMesh, MeshLambertMaterial, Object3D } from 'three';
+import { EVENING_RUNS } from '../sim/lamps.js';
 import { heightAt } from '../sim/terrain.js';
 import { Solids } from './solids.js';
 
@@ -57,13 +58,13 @@ export function skiersOn(runs) {
   const list = [];
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (const { path } of runs) {
+  for (const { path, ref } of runs) {
     const s = [0];
     for (let i = 1; i < path.length; i++) s.push(s[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
     const length = s.at(-1);
     if (length < 150) continue;
     for (let k = 0; k < Math.min(9, Math.round(length / 110)); k++) {
-      list.push({ path, s, length, phase: rnd() * length, speed: 6 + rnd() * 7, wave: 26 + rnd() * 26, swing: 0.25 + rnd() * 0.45, off: (rnd() - 0.5) * 0.5 });
+      list.push({ evening: EVENING_RUNS.includes(ref), path, s, length, phase: rnd() * length, speed: 6 + rnd() * 7, wave: 26 + rnd() * 26, swing: 0.25 + rnd() * 0.45, off: (rnd() - 0.5) * 0.5 });
     }
   }
   const mesh = new InstancedMesh(skier(), new MeshLambertMaterial({ vertexColors: true }), Math.max(1, list.length));
@@ -86,10 +87,11 @@ export function skiersOn(runs) {
     const across = (q.off + q.swing * Math.sin((d / q.wave) * 2 * Math.PI)) * Math.max(0, w0 + (w1 - w0) * f - 3);
     return [x0 + (x1 - x0) * f + nx * across, z0 + (z1 - z0) * f + nz * across];
   };
-  /** `view`: what the camera sees (ViewCone): the others are left out. */
-  mesh.move = (time, view = null) => {
+  /** `view`: what the camera sees (ViewCone): the others are left out. After dark (`night`) they're only on the lit runs. */
+  mesh.move = (time, view = null, night = false) => {
     let n = 0;
     for (const q of list) {
+      if (night && !q.evening) continue;
       const d = (q.phase + time * q.speed) % q.length;
       const [x, z] = place(q, d);
       const y = heightAt(x, z);
