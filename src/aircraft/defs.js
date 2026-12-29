@@ -36,10 +36,10 @@ export function fromJson(o) {
 // so that full elevator does no harm up to a quarter over top level speed,
 // and wings only bend or break in a fast dive.
 const WING_LIMITS = {
-  edf: [14, 8.8],
-  easystar: [5.5, 3.9], aeroscout: [8.5, 6], se5a: [8, 5.1],
+  edf: [14, 13],
+  easystar: [5.5, 3.9], aeroscout: [8.5, 6.6], se5a: [8, 5.1],
   buschtrottel: [11, 8.6], f22: [13, 8.7], kestrel: [12, 10],
-  supercub: [11, 7],
+  supercub: [11, 9.6],
 };
 
 /** A builder's entry from a model's JSON file, built-in tuning applied (no 3D model). */

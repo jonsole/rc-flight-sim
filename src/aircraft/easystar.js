@@ -212,7 +212,8 @@ export function buildEasyStar(o) {
     wingAspectRatio: AR,
     wingArea,
     wingSpan: L.span,
-    downwashGain: 0.9,
+    downwashGain: 1.2, // (the tail is close behind the wing and its wake)
+    bodyVolume: 0.003,
     motor: {
       prop: { diameterIn: P.diameterIn, pitchIn: P.pitchIn, blades: P.blades },
       pusher: true, // runs in the wing's wake: a rasping buzz

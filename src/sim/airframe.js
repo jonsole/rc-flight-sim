@@ -85,6 +85,9 @@ export function bodyForces(ac, v, force, moment, rho) {
     moment.z += x * fy;
     moment.y -= x * fz;
   }
+  // A body in a slanting flow is turned further across it (Munk's moment):
+  // nose up with angle of attack, against the tailplane. `bodyVolume` in m³.
+  if (ac.def.bodyVolume) moment.z -= .9 * rho * ac.def.bodyVolume * v.x * v.y;
   // Prop models already include body panels. Estimate additional normal
   // force on the EDF forebody, perpendicular to flow, fading in reverse.
   if (!motor.edf || v.x <= 0) return;

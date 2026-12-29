@@ -199,7 +199,9 @@ export function buildF22(style) {
   // the low-aspect-ratio planform rather than as a separate tail: a lift
   // slope between the two.
   const elevFoil = { cla: liftSlope((AR + elevAr) / 2), alpha0: 0, alphaStall: 28 * deg, stallWidth: 0.03, cd0: 0.03, ar: elevAr, e: 0.75 };
-  const inc = -style.reflex;
+  // The plan's gauge sets the angle you see. In the thick wake of the foam
+  // wing the elevons turn the air by about two thirds of it.
+  const inc = -style.reflex * 0.68;
   const elevons = [-1, 1].map((side) => ({
     name: `stab-${side > 0 ? 'R' : 'L'}`,
     pos: [elevP.x + 0.15 * elevChord, wingY, side * elevP.z],
@@ -272,6 +274,7 @@ export function buildF22(style) {
     wingArea: AREA,
     wingSpan: SPAN,
     downwashGain: style.downwashGain,
+    bodyVolume: 0.0018,
     motor: {
       prop: { diameterIn: style.prop.diameterIn, pitchIn: style.prop.pitchIn, blades: style.prop.blades },
       pusher: true, // in its slot behind the wing: chops through the wing's wake (sound only)

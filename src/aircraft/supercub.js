@@ -200,6 +200,7 @@ export function buildSuperCub(o) {
     wingArea,
     wingSpan: L.span,
     downwashGain: 0.9,
+    bodyVolume: 0.007, // cabin and tail cone (m³): turns the nose up with angle of attack
     holdsBank: true, // a flat wing: a bank stays about where you put it
     // Flap positions the switch steps through (fractions of the full angle),
     // and how long the servos take over the whole travel (slowed, so the trim
@@ -220,7 +221,7 @@ export function buildSuperCub(o) {
       spoolTime: 0.09,
       torqueFactor: 0.003,
       downThrust: o.downThrust,
-      rightThrust: 0,
+      rightThrust: o.rightThrust ?? 0,
       maxRpm: P.rpm,
       blades: P.blades,
       position: [L.prop.x, L.prop.y, 0],
