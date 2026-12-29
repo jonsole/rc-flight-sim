@@ -10,6 +10,7 @@ import { buildingTrim } from './buildingDetails.js';
 import { drawHotel } from './glocknerhof.js';
 import { drawBarn, drawChalet, drawHayrack } from './chalet.js';
 import { RoofPlanes, roofSeed } from './roofSnow.js';
+import { occupied } from './nightLights.js';
 
 const WALLS = {
   house: ['#ffe0cd', '#ffd799', '#e6c6a0', '#e1b7aa', '#fff6e0'],
@@ -26,6 +27,8 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
   const col = [];
   const bay = [], rise = [];
   const roofAt = []; // (roofSnow.js)
+  const home = []; // (its lit windows: how likely, and which wall)
+  let lived = 0, wallNo = 0;
   const planes = new RoofPlanes();
   let base, seedOf = 1;
   const c = new Color();
@@ -37,6 +40,7 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
     pos.push(...a, ...b, ...d);
     rise.push(a[1] - base, b[1] - base, d[1] - base);
     for (let i = 0; i < 3; i++) roofAt.push(...(onRoof?.[i] ?? [0, 0, 0, 0]));
+    for (let i = 0; i < 3; i++) home.push(lived, wallNo);
     tint.set(colour);
     for (let i = 0; i < 3; i++) {
       col.push(tint.r, tint.g, tint.b);
@@ -46,6 +50,7 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
   // Bottom left, bottom right, top right, top left.
   // (A roof plane: its eaves along the bottom, its ridge along the top.)
   const quad = (a, b, d, e, colour, layer, u = 1, v = 1) => {
+    wallNo = (wallNo + 0.618034) % 1;
     let ra, rb, rd, re;
     if (layer === S.tile || layer === S.seam) {
       const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
@@ -65,6 +70,7 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
   for (const b of buildings) {
     base = b.y0;
     seedOf = roofSeed(b);
+    lived = occupied(b);
     if (site === 'glocknerhof' && b.kind === 'hotel' && drawHotel(b, quad, tri, details)) continue;
     if (/^(chalet|station)$/.test(b.kind) && drawChalet(b, quad, tri, rnd)) continue;
     if (b.kind === 'hayrack' && drawHayrack(b, quad)) continue;
@@ -142,6 +148,7 @@ export function buildingsMesh(buildings, site = LOCATION.id, details) {
   g.setAttribute('bay', new Float32BufferAttribute(bay, 3));
   g.setAttribute('rise', new Float32BufferAttribute(rise, 1));
   g.setAttribute('roofAt', new Float32BufferAttribute(roofAt, 4));
+  g.setAttribute('home', new Float32BufferAttribute(home, 2));
   g.computeVertexNormals();
   const m = new Mesh(g, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   m.userData.roofs = planes;

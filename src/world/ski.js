@@ -191,7 +191,7 @@ export function skiArea(ski, lines) {
   };
   /** Lying snow (0-1): the ski season's things are only there with some. */
   root.setSnow = (cover) => {
-    winter.visible = lifts.winter = cover > 0.35;
+    winter.visible = lifts.winter = root.open = cover > 0.35;
   };
   skiers.move(0);
   return root;

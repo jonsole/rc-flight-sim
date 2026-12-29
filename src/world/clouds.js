@@ -9,6 +9,7 @@
 //
 // Types (setType): fair-weather cumulus, towering cumulus, stratocumulus,
 // cirrus only, or cumulus with cirrus above.
+import { LAMP_DECLS, lampUniforms } from './nightLights.js';
 import { HILL_GLSL, hillUniforms } from './hillShade.js';
 import { Mesh, PlaneGeometry, ShaderMaterial, Color, Vector2, Vector3, Vector4, DoubleSide, ShaderChunk } from 'three';
 import { fog4, FIELD_GLSL } from './volfog.js';
@@ -435,7 +436,7 @@ export function addCloudShadows(material) {
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     prev?.(shader, renderer);
-    Object.assign(shader.uniforms, cloudUniforms, planeShadowUniforms, hillUniforms);
+    Object.assign(shader.uniforms, cloudUniforms, planeShadowUniforms, hillUniforms, lampUniforms);
     // CLOUD_PER_VERTEX (leaf cards, the distant trees' pictures: small next
     // to a cloud's shadow): worked out once per vertex, not per pixel, as
     // their many overlapping layers would make it costly.
@@ -455,7 +456,7 @@ export function addCloudShadows(material) {
         }
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${UNIFORM_DECLS}\n${PLANE_DECLS}\nvarying vec3 vCloudWorld;\nvarying float vHillSun;\n#ifdef FAR_GROUND\n${HILL_GLSL}\n#endif\n#ifdef CLOUD_PER_VERTEX\nvarying float vCloudShade;\n#endif\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\n${UNIFORM_DECLS}\n${PLANE_DECLS}\n${LAMP_DECLS}\nvarying vec3 vCloudWorld;\nvarying float vHillSun;\n#ifdef FAR_GROUND\n${HILL_GLSL}\n#endif\n#ifdef CLOUD_PER_VERTEX\nvarying float vCloudShade;\n#endif\n${NOISE}`)
       .replace('#include <lights_fragment_begin>', `
         #define SUN_SHADE
         float sunShade;
@@ -479,7 +480,11 @@ export function addCloudShadows(material) {
           #endif
           sunShade = shade * smoothstep(-1.0, 0.0, hills);
         }
-        #include <lights_fragment_begin>`);
+        #include <lights_fragment_begin>
+        // After dark, the lamps (nightLights.js).
+        #ifdef RE_IndirectDiffuse
+        if (lampSet.x > 0.0) irradiance += lampLight(vCloudWorld, inverseTransformDirection(normal, viewMatrix));
+        #endif`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|cloudShadows`;

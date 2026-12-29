@@ -544,6 +544,21 @@ python3 tools/bake_routes.py glocknerhof --cache /tmp/glocknerhof-data
 Players in multiplayer only meet others at the same
 field.
 
+### After dark
+
+Set *Weather → Time → Time of day* after sunset and the lights come on: street lamps
+through the villages (they're solid, so mind them), windows, the lift stations,
+Bohinj's church and the clubhouse's outside light. Most windows are lit in the
+evening and few in the small hours. At the Ski Resort, floodlights light five
+runs while there's snow for skiing. Towns further off show as points of light.
+
+Lamps are placed along the mapped roads where there are houses, clear of where
+planes take off and land (`src/sim/lamps.js`), so they aren't where each real
+lamp stands. Their light is worked out once, seen from above, and added to
+whatever is under it, so it costs the same however many there are
+(`src/world/nightLights.js`). The outlines of the towns come from OpenStreetMap
+(`tools/bake_towns.py`).
+
 ### Scenery editor
 
 Press **E** to fix up a field (it isn't in the menu): fly

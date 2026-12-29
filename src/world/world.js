@@ -6,6 +6,7 @@ import { bakeContacts } from './contacts.js';
 import { addTurfRelief } from './relief.js';
 import { Meadow } from './meadow.js';
 import { lakeMirror } from './lakeMirror.js';
+import { NightLights } from './nightLights.js';
 import { village } from './bohinj.js';
 import { viaduct } from './viaduct.js';
 import { AlpineScatter } from './alpine.js';
@@ -25,6 +26,7 @@ import { BuildingDetails } from './buildingDetails.js';
 import { RoofPlanes, RoofSnow } from './roofSnow.js';
 import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
+import { LAKE } from '../sim/lake.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
@@ -35,7 +37,7 @@ import { seasonFor } from './seasons.js';
 import { broadleafCrown, conifer, trunk, coniferTrunk, simpleTrunk, blobCrown, addLeafShading, leafUniforms } from './trees.js';
 import { fluffyCrown, crownWood, fluffyConifer, coniferWood, makeFluffy, fluffyDepthMaterial, pickAsBall, setLeafDetail, setLeafSpecies, leafTexture, LEAF_ROWS } from './fluffy.js';
 import { ChangingPictures, CrownLod, ViewCone, addLodFade, addCloseSwitch, closeUniforms } from './lod.js';
-import { SOLID, byDistance } from './layers.js';
+import { LAYER, SOLID, byDistance } from './layers.js';
 import { LowCloud } from './mist.js';
 import { crownDepthMaterial } from './shadows.js';
 import { addSnowCover, snowUniforms, snowVisibility } from './snow.js';
@@ -134,7 +136,7 @@ function nightDome() {
     fog: false,
   });
   const dome = new Mesh(new SphereGeometry(9800, 32, 16), m);
-  dome.renderOrder = -2;
+  dome.renderOrder = LAYER.nightSky;
   dome.frustumCulled = false;
   return dome;
 }
@@ -161,7 +163,7 @@ function starField() {
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   const m = new PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const pts = new Points(g, m);
-  pts.renderOrder = -1;
+  pts.renderOrder = LAYER.stars;
   pts.frustumCulled = false;
   return pts;
 }
@@ -190,7 +192,7 @@ function moonSprite() {
   t.colorSpace = SRGBColorSpace;
   const sp = new Sprite(new SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
   sp.scale.setScalar(900);
-  sp.renderOrder = -1;
+  sp.renderOrder = LAYER.stars;
   return sp;
 }
 
@@ -570,6 +572,14 @@ export class World {
       ['trees and bushes', 4, () => this.#site()],
       ['the rest', 1, () => {
         this.#props();
+        // Windows, street lamps and floodlit runs, after dark.
+        this.lights = new NightLights(this.obstacles, {
+          mapSize: this.quality === QUALITY.low ? 512 : 1024,
+          paint: (m) => addSnowCover(addCloudShadows(m), { flatness: 0.8 }),
+        });
+        if (this.mirror) this.lights.mirrorTo(this.mirror.scene, LAKE.level);
+        this.scene.add(this.lights.group);
+        this.builtScenery.push(this.lights.group);
         this.setTime(14, 172);
       }],
     ];
@@ -788,6 +798,7 @@ export class World {
     // Tree shadows: soft in low sun, faint by moonlight.
     this.shadows?.setDirection(this.lightDir);
     updateHillShade(this.lightDir);
+    this.lights?.set(el, hours, !!this.ski?.open);
   }
 
   /** Cloud cover, 0 (clear) to 1 (overcast). */
@@ -800,6 +811,7 @@ export class World {
   setSnow(s, line = Infinity, aspect = 0, valleyCover = s.cover) {
     this.snow = s;
     this.ski?.setSnow(s.cover);
+    this.lights?.set(this.sunElevation ?? 30, this.hours ?? 12, !!this.ski?.open);
     snowUniforms.uSnow.value = valleyCover;
     snowUniforms.uSnowLine.value = Number.isFinite(line) ? line : 1e5;
     snowUniforms.uSnowAspect.value = aspect;
@@ -925,7 +937,7 @@ export class World {
     drift.y = (drift.y + ww.y * 0.03 * dt) % 2800;
     // The sky: the haze colour low down, the sky light's colour overhead.
     u.uSkyHorizon.value.copy(this.scene.fog.color);
-    u.uSkyZenith.value.copy(this.hemi.color).multiplyScalar(0.55 * this.hemi.intensity).lerp(this.scene.fog.color, 0.25);
+    u.uSkyZenith.value.copy(this.hemi.color).multiplyScalar(0.55 * this.hemi.intensity * (1 - 0.8 * this.night)).lerp(this.scene.fog.color, 0.25);
     u.uSunDir.value.copy(this.lightDir);
     u.uSunGlint.value.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.5);
     // Trees round the far banks: dark green, lit by the sky and the sun.
@@ -1367,6 +1379,7 @@ export class World {
     this.#site();
     this.alpine?.known.clear(); // (boulders keep clear of buildings)
     this.placeWindsock();
+    this.lights?.setObstacles(this.obstacles);
     if (this.seasonDay != null) {
       this.leafy = undefined; // the new crowns' shadows follow the season too
       this.setSeason(this.seasonDay);
@@ -1764,6 +1777,7 @@ export class World {
     for (const lod of this.lods ?? []) if (lod.update(camPos.x, camPos.z, false, camPos.y, zoom, view, all)) this.#syncTwigs(lod);
     this.ski?.move(this.liftTime, this.lodAt, view);
     this.river?.boulders.userData.near(camPos);
+    if (camera?.isPerspectiveCamera) this.lights?.update(camera, this.pixelsHigh, leafUniforms.uLeafTime.value);
     // Distant trunks, below their crowns' pictures: not once even the
     // thickest there is only a third of a pixel wide.
     const wide = ((camera?.isPerspectiveCamera ? camera.projectionMatrix.elements[5] : 2.4) * this.pixelsHigh) / 2;
