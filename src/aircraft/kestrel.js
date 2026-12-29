@@ -7,18 +7,19 @@ const rad = Math.PI / 180;
 export function buildKestrel(o) {
   const { def, views } = buildBuschtrottel({
     ...o, mount: 'low', fullSpanAilerons: true, lowTail: true,
-    tailIncidence: 0.75 * rad, tail: 'square', rollTrim: 0,
+    tailIncidence: 0.9 * rad, tail: 'square', rollTrim: 0,
   });
   const geometry = { nose: 0.235, wingY: -0.012, tailY: 0.01, wheelRadius: 0.032 };
   def.inertia = [0.009, 0.019, 0.012];
   def.tipTwist = .035; // Estimated stiffer aerobatic wing, radians at full bend.
   def.parasite = { x: 0.008, y: 0.03, z: 0.045 };
   def.motor.downThrust = 2.5 * rad;
+  def.bodyVolume = 0.0075;
   def.motor.torqueFactor = 0.0016;
   // Less wing-to-tail incidence difference gives a faster neutral trim.
   def.cruiseThrottle = 0.70;
   // Preserve fine control near centre with the large 3D elevator.
-  def.pitchExpo = 0.6;
+  def.pitchExpo = 0.7;
   // Linear taper from 260 to 180 mm. The aileron hinges stay straight.
   def.wingArea = 0.9 * 0.22;
   def.wingAspectRatio = 0.9 ** 2 / def.wingArea;

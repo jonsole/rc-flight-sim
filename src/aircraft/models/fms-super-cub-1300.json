@@ -16,7 +16,7 @@
   "mass": 1.45,
   "inertia": [0.06, 0.105, 0.065],
   "aeroDihedralDeg": 1.5,
-  "tailIncidenceDeg": 1,
+  "tailIncidenceDeg": 1.75,
   "downThrustDeg": 6,
   "throwsDeg": { "aileron": 25, "elevator": 19, "rudder": 40, "flap": 40 },
   "prop": { "diameterIn": 11, "pitchIn": 7, "blades": 2, "rpm": 8400, "staticThrust": 16.4, "current": 26 },

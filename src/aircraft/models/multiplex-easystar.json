@@ -13,8 +13,8 @@
   },
   "mass": 0.68,
   "wingIncidenceDeg": 3,
-  "tailIncidenceDeg": 2.5,
-  "downThrustDeg": -3,
+  "tailIncidenceDeg": 4.1,
+  "downThrustDeg": 5,
   "throwsDeg": {
     "elevator": 15,
     "rudder": 25

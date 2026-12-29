@@ -233,6 +233,7 @@ export function buildAeroScout(o) {
     wingArea,
     wingSpan: L.span,
     downwashGain: 0.9,
+    bodyVolume: 0.0025,
     tricycle: true,
     // Spirally neutral: a bank stays put hands-off (SAFE's Beginner mode levels it).
     holdsBank: true,

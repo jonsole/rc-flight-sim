@@ -22,8 +22,8 @@
   "mass": 0.85,
   "dihedralDeg": 4,
   "aeroDihedralDeg": 2,
-  "tailIncidenceDeg": 2,
-  "downThrustDeg": -4,
+  "tailIncidenceDeg": 2.55,
+  "downThrustDeg": 2,
   "throwsDeg": {
     "aileron": 20,
     "elevator": 14,

@@ -8,7 +8,7 @@
   "root": 0.182, "tip": 0.09782511, "sweepBack": 0.061, "dihedralDeg": 4,
   "cg": 0.065, "rudder": false,
   "handLaunch": { "height": 1.65, "speed": 11, "pitchDeg": 14, "throttle": 0.78 },
-  "incidenceDeg": 1.1, "tailIncidenceDeg": -1.45,
+  "incidenceDeg": 1.1, "tailIncidenceDeg": 0.23,
   "throwsDeg": { "roll": 18, "pitch": 15 },
   "fan": { "escAmps": 30, "kv": 4500, "diameter": 0.05, "blades": 11, "rpm": 41200, "thrust": 4.65, "jetSpeed": 63, "spool": 0.17 },
   "batteryPresets": [{ "cells": 4, "capacity": 1400 }],

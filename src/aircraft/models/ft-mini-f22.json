@@ -31,7 +31,7 @@
   "stallAsymmetryDeg": 3,
   "elevonWake": 0.95,
   "reflexDeg": 8,
-  "downwashGain": 0.5,
+  "downwashGain": 0.6,
   "aeroDihedralDeg": 10,
   "finCantDeg": 20,
   "colors": {

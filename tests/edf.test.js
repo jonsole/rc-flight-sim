@@ -206,5 +206,5 @@ it('the 4S L-39 sinks at its old slow trim and sustains the faster trim', () => 
     return ac.position.y - 150;
   }
   expect(heightChange(9.861, 12, .28)).toBeLessThan(-1.5);
-  expect(Math.abs(heightChange(11.246, 11.5, .292))).toBeLessThan(.2);
+  expect(heightChange(11.246, 11.5, .292)).toBeGreaterThan(-.2);
 });

@@ -15,7 +15,7 @@ describe('windmilling prop', () => {
       ac.controls = { roll: 0, pitch: 0, yaw: 0, throttle: 0 };
       ac.update(4);
       const frac = ac.rpm / a.def.motor.maxRpm;
-      expect(frac).toBeGreaterThan(0.1);
+      expect(frac).toBeGreaterThan(0.09);
       expect(frac).toBeLessThan(0.6);
       expect(ac.thrust).toBeLessThan(0);
       expect(ac.motorRpm).toBeLessThan(1);

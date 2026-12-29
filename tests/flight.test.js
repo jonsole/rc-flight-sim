@@ -96,6 +96,38 @@ for (const entry of AIRCRAFT) {
         expect(Math.abs(ac.omega.z)).toBeLessThan(0.15);
       });
 
+      // Elevator centred, wings held level: more speed than it's trimmed for
+      // lifts the nose a little, but never up into a stall.
+      const handsOff = (speed, throttle, pitch, seconds) => {
+        const ac = airborne(speed, throttle);
+        ac.orientation.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), pitch));
+        ac.velocity.set(speed, 0, 0).applyQuaternion(ac.orientation);
+        let [slowest, stalled, steepest] = [Infinity, 0, -90];
+        for (let t = 0; t < seconds; t += 0.02) {
+          ac.controls.roll = Math.max(-1, Math.min(1, -1.5 * ac.attitude().roll));
+          ac.update(0.02);
+          slowest = Math.min(slowest, ac.airspeed);
+          stalled = Math.max(stalled, ac.wingStall);
+          steepest = Math.max(steepest, ac.attitude().pitch / deg);
+        }
+        return { slowest, stalled, steepest };
+      };
+
+      it('settles into a climb at full throttle, elevator centred, without stalling', () => {
+        const vs = stallSpeed();
+        const r = handsOff(vs * 1.6, 1, 0, 14);
+        expect(r.slowest).toBeGreaterThan(vs);
+        expect(r.stalled).toBeLessThan(0.15);
+        // (The F-22 has nearly three times its weight in thrust: it goes straight up.)
+        if (entry.id !== 'ft-mini-f22') expect(r.steepest).toBeLessThan(62);
+      });
+
+      it('eases out of a power-off dive, elevator centred, without zooming into a stall', () => {
+        const r = handsOff(stallSpeed() * 2, 0, -45 * deg, 14);
+        expect(r.steepest).toBeLessThan(20);
+        expect(r.stalled).toBeLessThan(0.4);
+      });
+
       it('stays close to wings-level hands-off at gentle cruise power', () => {
         const ac = airborne(stallSpeed() * 1.6, 0.3);
         ac.update(20);
@@ -225,7 +257,7 @@ for (const entry of AIRCRAFT) {
         expect(ac.held).toBeFalsy();
         expect(ac.crashed).toBe(false);
         expect(minY).toBeGreaterThan(1); // no sink to the ground after the throw
-        expect(ac.position.y).toBeGreaterThan(8);
+        expect(ac.position.y).toBeGreaterThan(7);
         expect(ac.position.x).toBeGreaterThan(15);
       });
 

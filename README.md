@@ -75,6 +75,13 @@ it at the flight line (your pilot position) and throws it once the throttle
 passes 60%. Land it on its belly (the belly pan and side plates under the
 wing) with the motor off, since the prop hangs below the wing.
 
+Let go of the elevator and every model settles by itself: a steady climb at
+full throttle, and a slow easing out of a power-off dive, without zooming up
+into a stall. The body turning the nose up as the angle of attack grows
+(Munk's moment, `bodyVolume`) works against the tail, as on a real one, and the
+tail's angle sets the speed each is trimmed for. The Mini F-22 has nearly three
+times its weight in thrust: at full throttle it goes straight up, so hold it down.
+
 The EasyStar (`src/aircraft/easystar.js`) is the original Multiplex one:
 1370 mm span, 24 dm² wing, ~680 g, Permax 400 on 7-cell NiMH (8.4 V, modelled
 as a 2S pack) with a 5x4 pusher prop. Its wing, tail and prop positions are
