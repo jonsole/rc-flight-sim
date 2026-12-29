@@ -16,7 +16,35 @@ import { waterUniforms } from './water.js';
 
 export const iceUniforms = { uIce: { value: 0 } };
 
-const RAISED = 0.02; // m over the water (which writes no depth: it can't flicker)
+// What it's like at a spot (p, world xz, m), for anything that shows it: it
+// and the tracks in its snow (snowTracks.js). `ice`: m from the bank, and how
+// far out it comes at its most. Needs SNOW_GLSL, uIce, uSnow and uSnowLine.
+export const ICE_GLSL = /* glsl */ `
+// How far in from its edge (m).
+float iceIn(vec2 ice) {
+  return uIce * ice.y - ice.x - 3.0 * (1.0 - smoothstep(0.3, 2.5, ice.y)); // (none where it's kept open)
+}
+// (A river's narrow shelf is as thick by its bank.)
+float iceWide(vec2 ice) { return min(1.0, ice.y / 13.0); }
+// Thicker further in: black and clear, then grey, then white with the air in
+// it and with old slush. (a: how thick, 0-1.)
+vec4 iceColour(vec2 p, float in_, float wide) {
+  float grey = snNoise(p / 6.3 + 5.0) * 0.6 + snNoise(p / 1.7 + 8.0) * 0.25 + snNoise(p / 0.45) * 0.15;
+  float thick = smoothstep(0.0, 9.0 * wide, in_ + 5.0 * wide * (grey - 0.5));
+  vec3 colour = mix(vec3(0.045, 0.085, 0.09), vec3(0.32, 0.4, 0.43), thick);
+  return vec4(mix(colour, vec3(0.62, 0.68, 0.71), smoothstep(0.5, 0.75, grey) * thick * 0.8), thick);
+}
+// Snow on it: the wind scours it off in places, and the newest ice at the
+// edge has had none yet. (Its pattern, how much lies there 0-1.)
+vec2 iceSnowOn(vec3 p, float in_, float wide) {
+  float here = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, p.y));
+  float n = snPatch(p.xz * 1.3 + 71.0);
+  float t = snowThreshold(here * 0.62 * smoothstep(0.5, 8.0 * wide, in_));
+  float soft = max(0.05, 1.5 * fwidth(n));
+  return vec2(n, smoothstep(t - soft, t + soft, n));
+}`;
+
+export const RAISED = 0.02; // m over the water (which writes no depth: it can't flicker)
 const NEAR = 260; // m from the middle of the field: finer to here
 
 /** The sheet, or null where there's no water. */
@@ -119,6 +147,7 @@ function material() {
         uniform float uIce, uSnow, uSnowLine;
         uniform vec3 uSkyHorizon, uSkyZenith, uSunDir, uSunGlint, uTreeLine;
         ${SNOW_GLSL}
+        ${ICE_GLSL}
         // Broken plates about 1 across: (how far p is from the crack round
         // its own, that one's number 0-1).
         vec2 icePlates(vec2 p) {
@@ -147,8 +176,7 @@ function material() {
           vec2 xz = vIceWorld.xz;
           vec2 fw = fwidth(xz);
           float pf = max(fw.x, fw.y); // m to a pixel
-          float in_ = uIce * vIce.y - vIce.x; // m in from the edge
-          in_ -= 3.0 * (1.0 - smoothstep(0.3, 2.5, vIce.y)); // (none where it's kept open)
+          float in_ = iceIn(vIce); // m in from the edge
           if (in_ < -2.5) discard;
           // The edge: floes about two metres across, each there or not, and
           // water between them that closes up further in.
@@ -163,13 +191,10 @@ function material() {
             a = mix(a, there, detail);
           }
           if (a < 0.01) discard;
-          // Thicker further in: black and clear, then grey, then white with
-          // the air in it and with old slush.
-          float grey = snNoise(xz / 6.3 + 5.0) * 0.6 + snNoise(xz / 1.7 + 8.0) * 0.25 + snNoise(xz / 0.45) * 0.15;
-          float wide = min(1.0, vIce.y / 13.0); // (a river's narrow shelf is as thick by its bank)
-          float thick = smoothstep(0.0, 9.0 * wide, in_ + 5.0 * wide * (grey - 0.5));
-          vec3 colour = mix(vec3(0.045, 0.085, 0.09), vec3(0.32, 0.4, 0.43), thick);
-          colour = mix(colour, vec3(0.62, 0.68, 0.71), smoothstep(0.5, 0.75, grey) * thick * 0.8);
+          float wide = iceWide(vIce);
+          vec4 bareIce = iceColour(xz, in_, wide);
+          vec3 colour = bareIce.rgb;
+          float thick = bareIce.a;
           // White cracks running through it, long and fine.
           if (pf < 0.35) {
             vec2 bent = xz + 1.4 * vec2(snNoise(xz / 3.7 + 21.0), snNoise(xz / 3.7 + 33.0));
@@ -177,15 +202,10 @@ function material() {
             float crack = 1.0 - smoothstep(0.0, w, 7.5 * icePlates(bent / 7.5).x);
             colour = mix(colour, vec3(0.78, 0.84, 0.87), crack * 0.6 * min(1.0, 0.025 / w * 2.0) * smoothstep(0.5, 3.0, in_));
           }
-          // Snow on it: the wind scours it off in places, and the newest ice
-          // at the edge has had none yet.
-          float snowHere = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine + 60.0, vIceWorld.y));
-          float n = snPatch(xz * 1.3 + 71.0);
-          float t = snowThreshold(snowHere * 0.62 * smoothstep(0.5, 8.0 * wide, in_));
-          float soft = max(0.05, 1.5 * fwidth(n));
-          iceSnow = smoothstep(t - soft, t + soft, n);
+          vec2 lies = iceSnowOn(vIceWorld, in_, wide);
+          iceSnow = lies.y;
           snowMask = iceSnow;
-          diffuseColor.rgb = mix(colour, snowColour(xz, n), iceSnow);
+          diffuseColor.rgb = mix(colour, snowColour(xz, lies.x), iceSnow);
           iceClear = (1.0 - iceSnow) * (1.0 - 0.6 * thick);
           diffuseColor.a = a * mix(mix(0.72, 0.97, thick), 1.0, iceSnow);
         }`)

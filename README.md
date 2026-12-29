@@ -309,7 +309,8 @@ does the water where float planes start and where Lake Bohinj runs out into its
 river. Rivers only get a shelf along each bank, narrowest where they run fast.
 
 You can land, roll and slide on it, with very little grip; lying snow gives a
-bit more. Past the edge it's open water. Set *Weather → Snow and ice → Ice on
+bit more. Wheels and floats leave tracks where there's snow on it, and none on
+bare ice. Past the edge it's open water. Set *Weather → Snow and ice → Ice on
 the water* to *Deep winter* for the most ice at any time of year, or *Off*.
 
 **How it works** (`src/sim/hydro.js`): each float is cut into 14 slices. Each

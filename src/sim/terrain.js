@@ -378,7 +378,7 @@ export function setIceTop(top) {
   iceTop = top;
 }
 /** The ground, or the ice over it. */
-const footingAt = (x, z) => (iceTop ? Math.max(heightAt(x, z), iceTop(x, z)) : heightAt(x, z));
+export const footingAt = (x, z) => (iceTop ? Math.max(heightAt(x, z), iceTop(x, z)) : heightAt(x, z));
 
 export function surfaceAt(x, z) {
   const s = iceTop && iceTop(x, z) > heightAt(x, z) ? SURFACES.ice : bareSurfaceAt(x, z);
