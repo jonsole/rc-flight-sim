@@ -1,0 +1,25 @@
+{
+  "builder": "extra",
+  "id": "eflite-extra-300-1300",
+  "name": "E-flite Extra 300 3D 1.3m",
+  "summary": "Foam aerobat, 1308 mm, with huge control surfaces and thrust twice its weight. 13x6 prop, 4S 2200 mAh, 1.6 kg. Precise big loops and slow rolls, or hover it on the prop. B toggles smoke.",
+  "notes": {
+    "units": "Units: metres, kilograms, newtons, seconds; angles in degrees where the name ends in 'Deg'. 'tuning' holds built-in changes in the Tuning tab's terms (paste an Export's \"tuning\" here).",
+    "published": "Span, length, wing area, weight, motor (4250-910Kv), ESC, battery, CG (90-100 mm behind the leading edge at the fuselage) and surface throws: E-flite's manual EFL115500. The prop size (13x6, wood) is a retailer's.",
+    "throws": "The manual's high rates (50, 60 and 100 mm) as angles over the measured chords.",
+    "prop": "Thrust and current are where APC's figures for the 13x6.5E (PER3_13x65E.dat) meet a 910Kv motor on 4S (9800 rpm, 36 N, 60 A), taken down a little for a wooden prop."
+  },
+  "span": 1.308,
+  "cgFromLe": 0.1,
+  "mass": 1.6,
+  "inertia": [0.064, 0.15, 0.094],
+  "aeroDihedralDeg": 0.8,
+  "wingIncidenceDeg": 1.5,
+  "tailIncidenceDeg": 0.14,
+  "downThrustDeg": 6,
+  "pitchExpo": 0.5,
+  "throwsDeg": { "aileron": 36, "elevator": 31, "rudder": 48 },
+  "prop": { "diameterIn": 13, "pitchIn": 6, "blades": 2, "rpm": 9500, "staticThrust": 33, "current": 58, "color": "#c79a62" },
+  "battery": { "cells": 4, "capacity": 2200 },
+  "colors": { "main": "#f4a81c", "white": "#f3f4f5", "grey": "#8b9299", "dark": "#17181b" }
+}

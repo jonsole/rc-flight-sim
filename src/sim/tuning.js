@@ -285,7 +285,7 @@ export const TUNABLES = [
   { group: 'Controls', key: 'powerPitchMix', label: 'Throttle to elevator', unit: '%', min: -25, max: 25, step: 1,
     get: (d) => (d.powerPitchMix ?? 0) * 100, set: (d, v) => (d.powerPitchMix = v / 100),
     note: (d) => `Above ${Math.round((d.cruiseThrottle ?? 0.5) * 100)}% throttle, gradually add elevator up to this amount at full power. Negative values reduce pull-up. Inactive in SAFE.` },
-  { group: 'Controls', key: 'rudder', label: 'Rudder throw', unit: '°', min: 0, max: 45, step: 0.5,
+  { group: 'Controls', key: 'rudder', label: 'Rudder throw', unit: '°', min: 0, max: 55, step: 0.5,
     get: (d) => degOrNull(throwOf(d, 'yaw')), set: (d, v) => setRudder(d, v) },
   { group: 'Controls', key: 'flap', label: 'Full flap', unit: '°', min: 0, max: 60, step: 1,
     get: (d) => degOrNull(throwOf(d, 'flap')), set: (d, v) => scaleThrow(d, 'flap', v) },
