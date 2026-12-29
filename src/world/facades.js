@@ -1,6 +1,7 @@
 // Each layer repeats independently, so mip levels never mix neighbouring
 // materials. A bay is one room wide and one storey high, top to bottom.
 import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
+import { windowUniforms } from './nightLights.js';
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 
 const names = ['plain', 'brick', 'house', 'render', 'office', 'loading', 'metal',
@@ -237,12 +238,14 @@ export function addFacades(material) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeTiles = { value: facadeTiles() };
     shader.uniforms.scans = scanUniform();
-    shader.vertexShader = 'attribute vec3 bay; attribute float rise; attribute vec4 roofAt; varying vec3 vBay, vFabric; varying vec4 vRoofAt;\n' +
+    Object.assign(shader.uniforms, windowUniforms);
+    shader.vertexShader = 'attribute vec3 bay; attribute float rise; attribute vec4 roofAt; attribute vec2 home; varying vec3 vBay, vFabric; varying vec4 vRoofAt; flat varying vec2 vHome;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vBay = bay;
+        vHome = home;
         vRoofAt = roofAt; // (its snow: roofSnow.js)
         vFabric = vec3(position.x, rise, position.z);`);
-    shader.fragmentShader = 'uniform highp sampler2DArray facadeTiles; varying vec3 vBay, vFabric;\n' +
+    shader.fragmentShader = 'uniform highp sampler2DArray facadeTiles; uniform vec2 uWindows; varying vec3 vBay, vFabric; flat varying vec2 vHome;\n' +
       `const vec3 SCANS_ON[${names.length}] = vec3[](${scanTable.join(', ')});\n` +
       shader.fragmentShader.replace('#include <common>', `#include <common>\n${SCAN_GLSL}`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -321,6 +324,19 @@ export function addFacades(material) {
               * (0.70 + 0.54 * wear.r);
           }
         #endif
+        // Lit windows after dark: each room on or off, in its own light.
+        // (vHome: how likely this building's are, and which wall it is.)
+        if (uWindows.x > 0.0 && glass > 0.0 && vHome.x > 0.0) {
+          vec3 room = fract(sin(dot(vec3(floor(vBay.xy), vHome.y * 57.0), vec3(12.99, 78.23, 37.72)) + vec3(0.0, 1.7, 3.1)) * 43758.5453);
+          float some = uWindows.y * vHome.x;
+          // (Too far off to tell rooms apart: their average.)
+          float lit = mix(step(room.x, some), min(some, 1.0), smoothstep(0.35, 0.9, max(fwidth(vBay.x), fwidth(vBay.y))));
+          vec3 lamp = mix(vec3(1.0, 0.50, 0.17), vec3(1.0, 0.74, 0.42), room.y);
+          if (room.z > 0.92) lamp = vec3(0.42, 0.62, 1.0); // (the television)
+          // Brighter towards the ceiling; a drawn blind glows.
+          float within = 0.55 + 0.45 * (1.0 - fract(vBay.y));
+          outgoingLight += lamp * lit * glass * uWindows.x * within * (0.5 + 0.5 * room.y) * (1.0 - 0.45 * blind) * 0.85;
+        }
         #include <opaque_fragment>`);
   };
 }

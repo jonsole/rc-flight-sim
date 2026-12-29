@@ -14,7 +14,7 @@ import { leafUniforms } from './trees.js';
 function valley() {
   // Spend most samples close to the outlet. Distant ridges need only a silhouette.
   const axis = [0];
-  for (const [end,step] of [[48,6],[208,20],[1600,116],[8800,600]]) {
+  for (const [end,step] of [[48,6],[208,20],[1600,80],[8800,300]]) {
     for (let i = axis.at(-1)+step; i<=end; i+=step) axis.push(i);
   }
   const grid = [...axis.slice(1).reverse().map(x => -x), ...axis];
@@ -77,7 +77,9 @@ const LIT = /* glsl */ `
   float snowAt(float y) { return max(uSnow, smoothstep(uSnowLine - 60., uSnowLine + 60., y)); }
   vec4 lit(vec3 tint) {
     float haze = smoothstep(180.,7200.,1./gl_FragCoord.w);
-    return vec4(mix(tint*clamp(uSkyHorizon.g*1.55,.12,1.15),uSkyHorizon,haze),1.);
+    // (By night, as faint and blue as the hills themselves.)
+    vec3 light = clamp(uSkyHorizon.g*1.55,.035,1.15)*mix(vec3(.55,.75,1.2),vec3(1.),smoothstep(.02,.16,uSkyHorizon.g));
+    return vec4(mix(tint*light,uSkyHorizon,haze),1.);
   }`;
 
 function treeMaterial(atlas, uniforms) {
@@ -253,6 +255,7 @@ export function lakeMirror(water, town, width, light) {
   let woods = null;
   return {
     draw,
+    scene, // (the lamps are added to it: nightLights.js)
     trees(lods, atlas) {
       if (woods) {
         scene.remove(woods.mesh);

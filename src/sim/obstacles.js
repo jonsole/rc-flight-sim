@@ -25,6 +25,7 @@ import { lakeQ, LAKE } from './lake.js';
 import { churchShapes, shoreDistance, shoreMap, span, villageShapes } from './bohinj.js';
 import { alpineTrees, bridgeShapes, vaultContact } from './dolomites.js';
 import { rockContact, rockShapes } from './rocks.js';
+import { lampShapes, placeLamps } from './lamps.js';
 import { clearForFlight } from './skiLaunch.js';
 import { CROWN_SEEDS, crownShape, lumpScale, crownOf } from './treeShapes.js';
 import { trunkThickness, coniferBase, coniferWidth } from '../world/species.js';
@@ -533,6 +534,9 @@ export class Obstacles {
 
     // The river's boulders.
     this.shapes.push(...rockShapes());
+    // Street lamps and the ski runs' floodlights.
+    this.lamps = placeLamps(this.buildings, this.lifts);
+    this.shapes.push(...lampShapes(this.lamps));
 
     // Bounding sphere per shape, for a quick whole-aircraft check first.
     for (const s of this.shapes) s.bound = boundOf(s);

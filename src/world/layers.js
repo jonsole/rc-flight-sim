@@ -1,9 +1,12 @@
 // The drawing order (renderOrder) of see-through things lying flat on the
-// ground. They're drawn before every other see-through thing (the sky is -2,
-// clouds -1.5 to -0.5, smoke 0...), as they're behind them all: drawn after,
-// a road would cover the smoke and clouds in front of it. Among themselves,
-// from the bottom up.
+// ground. They're drawn before every other see-through thing (clouds are -1.5
+// to -0.5, smoke 0...), as they're behind them all: drawn after, a road would
+// cover the smoke and clouds in front of it. Only the night sky and its stars
+// come first: water with no bed drawn under it doesn't hide what comes later.
+// Among themselves, from the bottom up.
 export const LAYER = {
+  nightSky: -24,
+  stars: -23,
   road: -20,
   water: -19, // over its bed and the roads' edges
   ice: -18.4, // on the water

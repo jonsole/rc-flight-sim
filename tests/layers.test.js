@@ -3,11 +3,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { LAYER } from '../src/world/layers.js';
 
 describe('drawing order of see-through things', () => {
-  it('those on the ground come before the sky, clouds and smoke', () => {
-    // (The sky, drawn first of the rest: src/world/world.js.)
-    const world = readFileSync('src/world/world.js', 'utf8');
-    const sky = Number(world.match(/dome\.renderOrder = (-?[\d.]+)/)[1]);
-    expect(Math.max(...Object.values(LAYER))).toBeLessThan(sky);
+  it('those on the ground come after the night sky, and before the clouds and smoke', () => {
+    const { nightSky, stars, ...ground } = LAYER;
+    expect(nightSky).toBeLessThan(stars);
+    expect(stars).toBeLessThan(Math.min(...Object.values(ground)));
+    // (The cirrus, drawn first of the rest.)
+    const cirrus = Number(readFileSync('src/world/clouds.js', 'utf8').match(/cirrus\.renderOrder = (-?[\d.]+)/)[1]);
+    expect(Math.max(...Object.values(ground))).toBeLessThan(cirrus);
     expect(LAYER.road).toBeLessThan(LAYER.water);
     expect(LAYER.water).toBeLessThan(LAYER.shadow);
     expect(LAYER.paint).toBeLessThan(LAYER.shadow);
