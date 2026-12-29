@@ -460,6 +460,10 @@ Barrack Field is the default.
 | **Ski Resort** | [The slopes at the top of the Silver Jet](https://jonsole.github.io/rc-flight-sim/dev/?field=reiteralm), the main gondola of the Reiteralm ski area above Schladming, at 1362 m, facing north over the Enns valley to the Dachstein. The strip lies just below the top station with the gondola passing on your left; hand-launch models point downhill. The seasons are real: groomed pistes, skiers and running lifts from about late November to mid-April, a mown alpine meadow in the summer (*Weather → Snow → Off* for bare ground whatever the date). The separate 30 m start and saved positions also work. |
 | **Lake Bohinj · Slovenia** | [The eastern end of the real lake](https://jonsole.github.io/rc-flight-sim/dev/?field=bohinj), from laser scans: its shoreline and piers, both rivers, the villages of Ribčev Laz and Stara Fužina, every wood and the Julian Alps behind. Take off from the hay meadows at Stara Fužina straight out over the lake, or from the river meadow by the church, then go round over the water and fly through either arch of Janezov most (about 4 m of clearance at the crown). The church is measured from the scan too. The mown strips are fictional. |
 
+On *Medium* and *High* graphics the stones in Bohinj's shallows waver as the
+ripples bend the light, with the sun dancing on them (`src/world/shallows.js`;
+the idea came from [wobble-fx](https://github.com/dxu/wobble-fx)).
+
 Bohinj is baked by `python3 tools/bake_bohinj.py <cache folder>` (`pip install numpy scipy pillow
 rasterio pyproj laspy[lazrs] shapely tifffile`; about 2 GB of downloads) into
 `src/locations/bohinj.json`: heights, trees, bushes and roofs from the [laser scan of

@@ -1093,7 +1093,7 @@ export class World {
     ground.userData.kind = 'terrain';
     this.builtScenery.push(ground);
     // A lake (src/sim/lake.js): its bed and banks, and the water (water.js).
-    const lake = makeLake(tex);
+    const lake = makeLake(tex, { bent: this.quality.bentShallows });
     if (lake) {
       if (lake.bed) lake.bed.renderOrder = SOLID.ground;
       const meshes = [lake.bed, lake.water, lake.middle].filter(Boolean);

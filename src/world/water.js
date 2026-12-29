@@ -15,6 +15,7 @@ import { bohinjReflection } from './lakeMirror.js';
 import { bridge, halfSpan } from '../sim/dolomites.js';
 import { LAKE, LAKE_GLSL, lakeExtent } from '../sim/lake.js';
 import { SHORE_FROM, SHORE_WIDE, WATERLINE, shoreDistance, wellOut } from '../sim/bohinj.js';
+import { bentGlsl } from './shallows.js';
 import { withShore } from './shoreMap.js';
 import { OUTLET } from '../sim/routes.js';
 import { addTurfRelief } from './relief.js';
@@ -138,16 +139,17 @@ export const waterUniforms = {
 /**
  * The lake's meshes ({ bed, water }), or null without a lake.
  * @param {object} groundTexture  the terrain's grass texture (repeat set)
+ * @param {{ bent?: boolean }} [opts]  the shallows' bed seen bent by the ripples (Lake Bohinj's)
  */
 export const WATER_CELL = 48; // m
 
 /** Lake Bohinj's own colour (and so the river's that runs out of it: river.js). */
 export const BOHINJ_WATER = [0.008, 0.118, 0.105];
 
-export function makeLake(groundTexture) {
+export function makeLake(groundTexture, { bent = false } = {}) {
   if (!LAKE) return null;
   const half = lakeExtent();
-  const bed = LAKE.bohinj ? makeShallows(groundTexture) : makeBed(half, groundTexture);
+  const bed = LAKE.bohinj ? makeShallows(groundTexture, bent) : makeBed(half, groundTexture);
   // The water.
   // (In squares: over one triangle kilometres long, graphics cards work out
   // the depth too roughly, and the bed a hand below comes up through it.)
@@ -307,7 +309,7 @@ function splitWater(geo) {
  * withShore), and just under the water a floor a hand deep. (Further in the
  * water's too murky to see how deep it is.)
  */
-function makeShallows(groundTexture) {
+function makeShallows(groundTexture, bent) {
   const pos = [];
   const uv = [];
   const col = [];
@@ -380,7 +382,7 @@ function makeShallows(groundTexture) {
   g.setIndex(index.concat(bank));
   g.computeVertexNormals();
   for (const list of [skirts, shore, inland, hillside]) for (const k of list) g.attributes.normal.setXYZ(k, 0, 1, 0); // (lit as the ground is)
-  const mat = addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { alpine: true, shore: true }));
+  const mat = addTurfRelief(addGroundDetail(new MeshLambertMaterial({ map: groundTexture, vertexColors: true }), { alpine: true, shore: true, bent: bent ? { uniforms: waterUniforms, glsl: bentGlsl(rippleGlsl()) } : null }));
   const bed = new Mesh(g, addSnowCover(addCloudShadows(mat), { sparkle: true }));
   bed.receiveShadow = true;
   bed.userData.kind = 'terrain';
