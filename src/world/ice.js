@@ -7,6 +7,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial } fro
 import { LAKE } from '../sim/lake.js';
 import { LOCATION } from '../sim/location.js';
 import { iceAt } from '../sim/ice.js';
+import { STEP } from '../sim/ponds.js';
 import { RIVER, stations } from '../sim/routes.js';
 import { addCloudShadows, WATER_SHADE_GLSL } from './clouds.js';
 import { LAYER } from './layers.js';
@@ -54,12 +55,12 @@ export function makeIce() {
       quad(point(x, z), point(x, z + size), point(x + size, z), point(x + size, z + size));
     }
   };
-  /** Over a lake's extent: in blocks, finer near the field. */
-  const cover = (x0, z0, x1, z1) => {
+  /** Over a lake's extent: in blocks, finer near the field (or `size` m squares all over). */
+  const cover = (x0, z0, x1, z1, size) => {
     const B = 32;
     for (let x = Math.floor(x0 / B) * B; x < x1; x += B) for (let z = Math.floor(z0 / B) * B; z < z1; z += B) {
       const near = Math.max(Math.abs(x + B / 2), Math.abs(z + B / 2)) < NEAR;
-      cells(x, z, x + B, z + B, near ? 4 : 10 + 2 / 3);
+      cells(x, z, x + B, z + B, size ?? (near ? 4 : 10 + 2 / 3));
     }
   };
   if (LAKE?.bohinj) cover(LAKE.x - LAKE.rx, LAKE.z - LAKE.rz, 0, LAKE.z + LAKE.rz);
@@ -69,7 +70,7 @@ export function makeIce() {
   }
   for (const { pts } of LOCATION.data?.lakes ?? []) {
     const [xs, zs] = [pts.filter((_, i) => i % 2 === 0), pts.filter((_, i) => i % 2)];
-    cover(Math.min(...xs) - 4, Math.min(...zs) - 4, Math.max(...xs) + 4, Math.max(...zs) + 4);
+    cover(Math.min(...xs) - 4, Math.min(...zs) - 4, Math.max(...xs) + 4, Math.max(...zs) + 4, STEP); // (as their shores are mapped)
   }
   // Down both banks of the river.
   if (RIVER) {

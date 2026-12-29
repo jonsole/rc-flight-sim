@@ -165,7 +165,7 @@ const IMPINGTON = {
   dataUrl: () => import('../locations/impington.json?url'),
   layout: {
     // Float planes fly from the long lake south of the village (src/sim/water.js waterBase).
-    water: { pilot: [380, 975], start: [368, 955] },
+    water: { pilot: [380, 978], start: [366, 946] },
     // You stand 5 m south of the big tree clump in the middle of the field,
     // looking south-east across it; the strip lies across your view, 25 m out.
     pilot: [-65, -3.75],

@@ -12,6 +12,7 @@ import { onApproach, withApproach, withLake, withShore } from './bohinj.js';
 import { alpineHeight } from './dolomites.js';
 import { fieldStrips } from './launch.js';
 import { lakeCarve } from './lake.js';
+import { lakes, mapPonds, outlineDistance, pondAt, withPond } from './ponds.js';
 import { inRiver, roadAt, withRiver } from './routes.js';
 
 const FIELD_RADIUS = 260;
@@ -122,31 +123,34 @@ function sampleFar(x, z) {
   return (a + (b - a) * v) / 10;
 }
 
-// Lakes and ponds (sites with `lakes`, tools/bake_england.py): how far (x, z)
-// is from the nearest one's shore (m, negative in it), and its level.
-let shores = null;
-export function nearestLake(x, z) {
-  shores ??= (LOCATION.data.lakes ?? []).map(({ level, pts }) => {
+// Lakes and ponds (sites with `lakes`, tools/bake_england.py), as mapped: how
+// far (x, z) is from the nearest one's outline (m, negative in it), and its level.
+let outlines = null;
+function mappedLake(x, z) {
+  outlines ??= lakes.map(({ level, pts }) => {
     const p = [];
     for (let i = 0; i < pts.length; i += 2) p.push([pts[i], pts[i + 1]]);
     const [xs, zs] = [p.map((q) => q[0]), p.map((q) => q[1])];
     return { level, p, x0: Math.min(...xs) - 80, x1: Math.max(...xs) + 80, z0: Math.min(...zs) - 80, z1: Math.max(...zs) + 80 };
   });
   let best = null;
-  for (const { level, p, x0, x1, z0, z1 } of shores) {
+  for (const { level, p, x0, x1, z0, z1 } of outlines) {
     if (x < x0 || x > x1 || z < z0 || z > z1) continue;
-    let d = Infinity;
-    for (let i = 0; i < p.length; i++) {
-      const [ax, az] = p[i];
-      const [bx, bz] = p[(i + 1) % p.length];
-      const [dx, dz] = [bx - ax, bz - az];
-      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
-    }
-    if (inPolygon(p, x, z)) d = -d;
+    const d = outlineDistance(p, x, z);
     if (!best || d < best.d) best = { d, level };
   }
   return best;
+}
+
+let ponds = null;
+/** The lakes' and ponds' shores, as they're drawn and floated on (ponds.js). */
+export function pondMaps() {
+  return (ponds ??= mapPonds(lakes, realHeight));
+}
+
+/** How far (x, z) is from the nearest lake's or pond's edge (m, negative in the water) and its level: { d, level }, or null well away from any. */
+export function nearestLake(x, z) {
+  return lakes && pondAt(pondMaps(), x, z);
 }
 
 function realHeight(x, z) {
@@ -167,7 +171,7 @@ function realHeight(x, z) {
   }
   let w = Math.min(1, Math.max(0, (out + 150) / 150));
   // (Round a lake the scan is kept right to its edge, and the lake goes on beyond.)
-  const lake = w > 0 && LOCATION.data.lakes ? nearestLake(x, z) : null;
+  const lake = w > 0 && lakes ? mappedLake(x, z) : null;
   if (lake && out < 0) w *= Math.min(1, Math.max(0, (lake.d - 20) / 60));
   else if (lake && lake.d < 0) return lake.level - Math.min(1.95, 0.15 - lake.d * 0.45);
   else if (lake && lake.d < 20) beyond = Math.max(beyond, lake.level + 0.12);
@@ -264,6 +268,8 @@ export function gridHeight(ix, iz) {
  */
 export function heightAt(x, z) {
   let h = gridSurfaceAt(x, z);
+  const pond = lakes && nearestLake(x, z);
+  if (pond) h = withPond(pond, h);
   if (!LOCATION.layout.bohinj) return withRiver(x, z, h + lakeCarve(x, z));
   h = withShore(x, z, h, LOCATION.layout.lake.level);
   const kept = onApproach(x, z);

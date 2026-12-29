@@ -17,6 +17,8 @@ import { CanvasTexture, Color, SRGBColorSpace, Vector2, Vector3, RepeatWrapping,
 import { contactUniforms, CONTACT_GLSL } from './contacts.js';
 import { farSlopes } from './farSlopes.js';
 import { withShore } from './shoreMap.js';
+import { PONDS_GLSL, withPonds } from './ponds.js';
+import { BANK as POND_BANK, lakes } from '../sim/ponds.js';
 import { floorUniforms, METRES } from './canopy.js';
 import { WASH_GLSL, washUniforms } from './grassWash.js';
 import { RUNWAY } from '../sim/terrain.js';
@@ -229,6 +231,20 @@ export function groundTint(x, z, h, out) {
 // 24-bit depth buffer's steps. (Not the deep: that's clear of it already, and
 // its depth is drawn beforehand, world.js hillDepth.)
 const SINK = 1e-5;
+
+// A pond's bank: the picture's dark water edge covered with rough grass, bare
+// trodden earth and mud along the water, wet at the edge, and silt under it.
+const POND_BANK_GLSL = /* glsl */ `
+        {
+          float nA = gNoise(p / 0.9), nB = gNoise(p / 3.4 + 8.0), nC = gNoise(p / 0.32 + 2.0), nD = gNoise(p / 0.11);
+          vec3 rough = g * 0.45 + vec3(0.1, 0.13, 0.04) * (0.6 + 0.8 * nB);
+          g = mix(g, rough * (0.75 + 0.45 * nA), 1.0 - smoothstep(2.2, ${(POND_BANK - 0.5).toFixed(1)}, offPond + 1.6 * (nB - 0.5)));
+          vec3 mud = mix(vec3(0.2, 0.16, 0.105), vec3(0.34, 0.29, 0.2), 0.45 * nC + 0.3 * nD + 0.25 * nB) * (0.75 + 0.4 * nA);
+          mud *= mix(0.55, 1.0, smoothstep(0.0, 0.7, offPond + 0.3 * nA));
+          g = mix(g, mud, 1.0 - smoothstep(0.7, 1.5, offPond + 1.5 * (nB - 0.5) + 0.7 * (nA - 0.5)));
+          vec3 silt = vec3(0.25, 0.225, 0.15) * (0.7 + 0.35 * nA + 0.2 * nC);
+          g = mix(silt, g, smoothstep(-1.4, -0.2, offPond));
+        }`;
 const underWater = () => (!LOCATION.layout.bohinj ? '' : /* glsl */ `
 #ifdef SHORE_MAP
   if (vGroundWorld.x < ${SHORE_FROM.toFixed(1)}) {
@@ -245,9 +261,11 @@ const underWater = () => (!LOCATION.layout.bohinj ? '' : /* glsl */ `
  *   river's (src/world/river.js) bed and banks (a fine
  *   mesh: src/world/water.js) rather than the terrain grid, which leaves
  *   them out (src/sim/lake.js). `alpine`: mountain meadow where the site
- *   has it (alpine.js; with addTurfRelief, whose texture it reads)
+ *   has it (alpine.js; with addTurfRelief, whose texture it reads). `pond`: a lake's
+ *   or pond's bed and banks (ponds.js)
  */
 export function addGroundDetail(material, opts = {}) {
+  const tinted = !opts.lakeBed && !opts.riverBed && !opts.shore && !opts.pond && LOCATION.data?.farGround && !LOCATION.data.trueColour;
   const lakeBed = !!opts.lakeBed;
   const river = riverGround(!!opts.riverBed);
   // (The ski slopes' own maps leave no room for one more texture: there the
@@ -283,12 +301,22 @@ export function addGroundDetail(material, opts = {}) {
     if (lakeBed) shader.defines = { ...shader.defines, LAKE_BED: '' };
     if (LOCATION.layout.bohinj && !opts.riverBed) withShore(shader);
     if (opts.shore) shader.defines.SHORE_MESH = '';
+    if (lakes) withPonds(shader);
+    if (opts.pond) shader.defines.POND_MESH = '';
+    // (groundTint worked out here: distant ground hasn't the corners for it.)
+    if (tinted) {
+      const [a, b] = TINTS.map((c) => `vec3(${c.toArray().map((v) => v.toFixed(4))})`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        diffuseColor.rgb *= mix(${a}, ${b}, 0.8 * (sin(vGroundWorld.x * 0.011) * cos(vGroundWorld.z * 0.013) * 0.5 + 0.5));`);
+    }
     Object.assign(shader.uniforms, river?.uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' + underWater());
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGroundWorld;${opts.pond ? '\nattribute float wet;' : ''}`)
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' + underWater()
+        // (As there: under the water, as if further off.)
+        + (opts.pond ? `gl_Position.z += min(${SINK.toFixed(7)} * gl_Position.w, 0.5 * max(0.0, gl_Position.w - gl_Position.z)) * smoothstep(0.02, 0.09, wet);\n` : ''));
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL}\n${alpine ? ALPINE_GLSL : ''}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\n#ifdef FAR_GROUND\nuniform sampler2D farSlopes; uniform vec3 slopesAt;\n#endif\nvec3 farN = vec3(0.0, 1.0, 0.0); float farK = 0.0, farWood = 0.0, farLook = 0.0; // the far country: its slope, how far it is that, its woods, and seen from afar\nfloat floorShade = 0.0; // skylight kept off by the crowns above\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\n${alpine ? SCAN_GLSL : ''}\n${scanned ? `#define BLADES(uv) texture(scans, vec3((uv) * 0.6, ${SCAN.sward}.0))` : 'uniform sampler2D grassFine;\n#define BLADES(uv) texture2D(grassFine, uv)'}\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${GLSL}\n${alpine ? ALPINE_GLSL : ''}\n${WASH_GLSL}\n${polyGlsl()}\nuniform sampler2D contactMap; uniform sampler2D canopyMap; uniform vec2 canopyOrigin; uniform float leafCover; uniform float litter;\n#ifdef FAR_GROUND\nuniform sampler2D farSlopes; uniform vec3 slopesAt;\n#endif\nvec3 farN = vec3(0.0, 1.0, 0.0); float farK = 0.0, farWood = 0.0, farLook = 0.0; // the far country: its slope, how far it is that, its woods, and seen from afar\nfloat floorShade = 0.0; // skylight kept off by the crowns above\nuniform vec3 uGrassTint;\nuniform float uGrassDry;\nuniform float uGrassLen;\n${alpine ? SCAN_GLSL : ''}\n${scanned ? `#define BLADES(uv) texture(scans, vec3((uv) * 0.6, ${SCAN.sward}.0))` : 'uniform sampler2D grassFine;\n#define BLADES(uv) texture2D(grassFine, uv)'}\nuniform float grassFineMean;\n${LAKE_GLSL}${river?.glsl ?? ''}${lakes ? PONDS_GLSL : ''}\n#ifdef REAL_GROUND\nuniform sampler2D groundMap; uniform vec2 groundOrigin; uniform float groundSize;\n#endif\n#ifdef FAR_GROUND\nuniform sampler2D farMap; uniform vec2 farOrigin; uniform float farSize;\n#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 p = vGroundWorld.xz;
 #ifdef FAR_GROUND
@@ -312,6 +340,9 @@ export function addGroundDetail(material, opts = {}) {
   #endif
 #endif
         ${river?.cutOut ?? ''}
+        ${lakes ? `// The ponds' beds and banks are their own fine mesh (ponds.js).
+        float offPond = pondShore(p);
+        ${opts.pond ? '' : `if (offPond < ${(POND_BANK - 0.4).toFixed(1)}) discard;`}` : ''}
 #ifdef SHORE_MAP
         float offShore = shoreDistance(p);
         // (Out where the water's solid: its depth is set back a little, so what's
@@ -511,6 +542,7 @@ ${mownGlsl()}
         }
 #endif
         ${river?.bankColour ?? ''}
+        ${opts.pond ? POND_BANK_GLSL : ''}
         // Traffic around the strip scuffs the turf. Break the edges up
         // at blade scale nearby and soften them before they can shimmer.
         if (mown > 0.0 && grassy > 0.0 && dRunway < 12.0) {
@@ -561,7 +593,7 @@ ${mownGlsl()}
         #include <opaque_fragment>`);
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${alpine ? '|alpine' : ''}${real ? '|real' : ''}${real?.far ? '|far' : ''}${LOCATION.data?.trueColour ? '|true' : ''}${lakeBed ? '|lakeBed' : ''}${opts.shore ? '|shore' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|groundDetail${alpine ? '|alpine' : ''}${real ? '|real' : ''}${real?.far ? '|far' : ''}${LOCATION.data?.trueColour ? '|true' : ''}${lakeBed ? '|lakeBed' : ''}${opts.shore ? '|shore' : ''}${opts.pond ? '|pond' : ''}${tinted ? '|tinted' : ''}${river ? (opts.riverBed ? '|riverBed' : '|river') : ''}`;
   material.needsUpdate = true;
   return material;
 }

@@ -7,7 +7,7 @@
 // by the banks (each piece of the pattern travels a few metres, then a new
 // one fades in: two at a time). Glacier melt: milky grey-green, clear only
 // in the last few decimetres at the edge.
-import { BufferGeometry, ShapeUtils, Vector2, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
+import { BufferGeometry, Color, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, RedFormat, Vector3 } from 'three';
 import { BANK, JOIN, OUTLET, RIVER, RIVER_REACH, carved, riverAt, stations } from '../sim/routes.js';
 import { riverRocks, rockRadius } from '../sim/rocks.js';
 import { SCAN, SCAN_GLSL, scanUniform } from './scans.js';
@@ -21,6 +21,8 @@ import { addSnowCover } from './snow.js';
 import { FLOAT_GLSL } from '../view/floatRipples.js';
 import { BOHINJ_WATER, waterUniforms } from './water.js';
 import { LAYER } from './layers.js';
+import { PONDS_GLSL, pondSheets, withPonds } from './ponds.js';
+import { DEPTH_GLSL, lakes } from '../sim/ponds.js';
 
 /** A strip across the river at each station: `across(o)` gives the offsets (m, + left). */
 function strip(list, across, vertex) {
@@ -207,52 +209,13 @@ function stone(material) {
   return material;
 }
 
-/**
- * Lakes and ponds (LOCATION.data.lakes, their beds carved into the baked
- * terrain): each a flat sheet a little wider than its outline, so that the
- * ground coming up out of it makes the shore.
- */
+/** Lakes and ponds (LOCATION.data.lakes): flat sheets, cut to their shores as their beds and banks are (ponds.js). */
 export function makeLakes() {
-  const lakes = LOCATION.data?.lakes;
   if (!lakes?.length) return null;
-  const pos = [];
-  const index = [];
-  const rim = [];
-  for (const { level, pts } of lakes) {
-    const p = [];
-    for (let i = 0; i < pts.length; i += 2) p.push(new Vector2(pts[i], pts[i + 1]));
-    if (p.at(-1).distanceTo(p[0]) < 0.2) p.pop();
-    const turn = ShapeUtils.isClockWise(p) ? 1 : -1;
-    // Outlines so far out from the mapped one, the outer one with its shore
-    // drawn ragged (rim: m in from its edge).
-    const line = (out) => p.map((q, i) => {
-      const a = p[(i + p.length - 1) % p.length];
-      const b = p[(i + 1) % p.length];
-      const [dx, dz] = [b.x - a.x, b.y - a.y];
-      const l = Math.hypot(dx, dz) || 1;
-      return new Vector2(q.x - (turn * dz * out) / l, q.y + (turn * dx * out) / l);
-    });
-    const [wide, inner] = [line(2.5), line(-0.5)];
-    const n = p.length;
-    const base = pos.length / 3;
-    for (const q of wide) { pos.push(q.x, level, q.y); rim.push(0); }
-    for (const q of inner) { pos.push(q.x, level, q.y); rim.push(3); }
-    const all = [...wide, ...inner];
-    const face = (a, b, c) => {
-      const up = (all[b].y - all[a].y) * (all[c].x - all[a].x) - (all[b].x - all[a].x) * (all[c].y - all[a].y) > 0;
-      index.push(base + a, base + (up ? b : c), base + (up ? c : b));
-    };
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      face(i, j, n + i);
-      face(j, n + j, n + i);
-    }
-    for (const [a, b, c] of ShapeUtils.triangulateShape(inner, [])) face(n + a, n + b, n + c);
-  }
+  const { pos, index } = pondSheets();
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  g.setAttribute('rim', new Float32BufferAttribute(rim, 1));
   g.setIndex(index);
   const mesh = new Mesh(g, waterMaterial(true));
   mesh.renderOrder = LAYER.water;
@@ -362,12 +325,13 @@ function waterMaterial(still) {
   if (still) mat.defines = { STILL: '' };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, waterUniforms);
+    if (still) withPonds(shader);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n#ifdef STILL\nattribute float rim;\n#else\nattribute vec4 riverSt; attribute vec3 riverFlow; attribute vec3 riverRun; varying float vRapid; varying vec3 vRun;\nuniform float uWaterTime;\n' + STANDING_GLSL + '\n#endif\nvarying vec4 vSt; varying vec2 vFlow; varying vec3 vRiverWorld;')
+      .replace('#include <common>', '#include <common>\n#ifndef STILL\nattribute vec4 riverSt; attribute vec3 riverFlow; attribute vec3 riverRun; varying float vRapid; varying vec3 vRun;\nuniform float uWaterTime;\n' + STANDING_GLSL + '\n#endif\nvarying vec4 vSt; varying vec2 vFlow; varying vec3 vRiverWorld;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vRiverWorld = position;
         #ifdef STILL
-        vSt = vec4(position.x, position.z, rim, 1.0); vFlow = vec2(1.0, 0.0);
+        vSt = vec4(position.x, position.z, 0.0, 1.0); vFlow = vec2(1.0, 0.0);
         #else
         vSt = riverSt; vFlow = riverFlow.xy; vRapid = riverFlow.z; vRun = riverRun;
         transformed.y += riverSt.w * standing(riverSt.x, riverSt.y, riverSt.z - abs(riverSt.y), riverRun.xy).x;
@@ -382,7 +346,7 @@ function waterMaterial(still) {
         #endif
         ${FLOAT_GLSL}
         uniform float uWaterTime;
-        ${still ? '' : STANDING_GLSL}
+        ${still ? PONDS_GLSL + DEPTH_GLSL : STANDING_GLSL}
         uniform vec2 uWaterWind;
         uniform vec3 uSkyHorizon, uSkyZenith, uSunDir, uSunGlint, uTreeLine;
         float rvHash(vec2 p) {
@@ -425,8 +389,14 @@ function waterMaterial(still) {
         }`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         {
-          float inside = vSt.z - abs(vSt.y); // m in from the bank
+          #ifdef STILL
+          float inside = -pondShore(vRiverWorld.xz); // m in from the bank
+          if (inside < -0.3) discard;
+          float depth = pondDepth(inside);
+          #else
+          float inside = vSt.z - abs(vSt.y);
           float depth = 0.05 + 1.9 * (1.0 - exp(-max(inside, 0.0) / 4.5));
+          #endif
           vec3 toEye = cameraPosition - vRiverWorld;
           float dist = length(toEye);
           vec3 v = toEye / dist;
@@ -438,9 +408,6 @@ function waterMaterial(still) {
           #else
           float fast = smoothstep(1.5, 3.4, vRun.x);
           float speed = vRun.x * (0.22 + 0.78 * smoothstep(-0.5, 8.0, inside));
-          #endif
-          #ifdef STILL
-          inside = 8.0; depth = 2.0;
           #endif
           ${OUTLET && !still ? 'float gone = smoothstep(4.0, 150.0, vSt.x), stirred = smoothstep(0.0, 70.0, vSt.x);' : 'const float gone = 1.0, stirred = 1.0;'}
           // Livelier over shallow stretches, smooth between.
@@ -530,7 +497,9 @@ function waterMaterial(still) {
             + 0.5 * fast
             #endif
             ) * smoothstep(0.5, 3.0, inside) * 0.7 * stirred;
+          #ifndef STILL
           foam = max(foam, 0.5 * smoothstep(0.42, 0.62, rvFlow(vec2(vSt.x - uWaterTime * 0.5, vSt.y) / vec2(1.6, 0.5)).x) * (1.0 - smoothstep(0.1, 0.8, abs(inside - 0.35))) * vSt.w * stirred);
+          #endif
           #ifndef STILL
           // Rapids: broken white water, standing where the boulders are.
           float tumble = rvFlow(vRiverWorld.xz / vec2(3.4, 3.1) + 13.0).x * 0.6 + rvFlow(vec2(vSt.x - uWaterTime * 0.8 * max(vRun.x, 1.0), vSt.y) / vec2(2.2, 0.9)).x * 0.5;
@@ -548,14 +517,6 @@ function waterMaterial(still) {
           a = max(a, foam);
           #ifndef STILL
           a *= vRun.z;
-          #endif
-          #ifdef STILL
-          // The shore: reeds and wet mud, in clumps, thinning into the grass.
-          float ragged = rvNoise(vRiverWorld.xz / 2.6).x * 1.5 + rvNoise(vRiverWorld.xz / 0.7).x * 0.7;
-          float reed = (1.0 - smoothstep(0.0, 0.35 + pf, vSt.z - 0.75 - ragged)) * (1.0 - smoothstep(2.2, 2.8, vSt.z));
-          vec3 reeds = white * mix(vec3(0.1, 0.12, 0.035), vec3(0.24, 0.22, 0.1), rvNoise(vRiverWorld.xz / 1.7 + 9.0).x) * (0.6 + 0.8 * rvNoise(vRiverWorld.xz * vec2(5.0, 1.6)).x) * 1.35;
-          colour = mix(colour, reeds, reed);
-          a = mix(a, 1.0, reed) * smoothstep(0.0, 0.5 + pf, vSt.z - 0.45 * ragged);
           #endif
           outgoingLight = colour / max(a, 0.001);
           diffuseColor.a = a;
