@@ -14,7 +14,7 @@ import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
 import { setScanDetail } from './scans.js';
 import {
-  Scene, Color, FogExp2, HemisphereLight, Points, PointsMaterial, BufferGeometry, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
+  Scene, Color, FogExp2, HemisphereLight, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
   Object3D, BoxGeometry, ConeGeometry, Group, Vector3, MathUtils, DoubleSide, Float32BufferAttribute,
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
@@ -28,6 +28,7 @@ import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
 import { LAKE } from '../sim/lake.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
+import { MILKY_WAY_GLSL, NightSky, julianDay, universalTime } from './nightSky.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
 import { addLandingShadows } from './landing.js';
@@ -102,7 +103,7 @@ const NIGHT_HORIZON = new Color('#0c1528');
 const TWILIGHT_GLOW = new Color('#e08a4a');
 
 /** A gradient dome for twilight and night (the day sky model only does day). */
-function nightDome() {
+function nightDome(milky) {
   const m = new ShaderMaterial({
     uniforms: {
       zenith: { value: new Color('#02050d') },
@@ -110,14 +111,17 @@ function nightDome() {
       glow: { value: new Color('#3a2a3a') }, // last light on the horizon towards the sun
       sunDir: { value: new Vector3(0, -1, 0) },
       opacity: { value: 0 },
+      ...milky,
     },
     vertexShader: `varying vec3 vDir;
       void main() {
         vDir = normalize(position);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position.z = gl_Position.w; // (behind the furthest hills)
       }`,
     fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 glow; uniform vec3 sunDir; uniform float opacity;
       varying vec3 vDir;
+      ${MILKY_WAY_GLSL}
       void main() {
         float h = clamp(vDir.y, 0.0, 1.0);
         vec3 c = mix(horizon, zenith, pow(h, 0.45));
@@ -126,6 +130,7 @@ function nightDome() {
         vec2 b = normalize(sunDir.xz + 1e-5);
         float toward = max(0.0, dot(a, b));
         c += glow * pow(toward, 3.0) * exp(-h * 8.0) * clamp(1.0 + sunDir.y * 6.0, 0.0, 1.0);
+        c += milkyLight(normalize(vDir));
         gl_FragColor = vec4(c, opacity);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -139,33 +144,6 @@ function nightDome() {
   dome.renderOrder = LAYER.nightSky;
   dome.frustumCulled = false;
   return dome;
-}
-
-function starField() {
-  const n = 2500;
-  const pos = [];
-  const col = [];
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < n; i++) {
-    // Uniform on the upper sky (and a little below the horizon).
-    const y = rnd() * 1.1 - 0.1;
-    const a = rnd() * Math.PI * 2;
-    const r = Math.sqrt(1 - y * y);
-    pos.push(Math.cos(a) * r * 9000, y * 9000, Math.sin(a) * r * 9000);
-    // Mostly faint stars, a few bright ones.
-    const b = 0.18 + rnd() ** 6 * 0.82;
-    const warm = rnd();
-    col.push(b, b * (0.92 + warm * 0.08), b * (0.85 + (1 - warm) * 0.15));
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new Float32BufferAttribute(col, 3));
-  const m = new PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false });
-  const pts = new Points(g, m);
-  pts.renderOrder = LAYER.stars;
-  pts.frustumCulled = false;
-  return pts;
 }
 
 function moonSprite() {
@@ -192,7 +170,7 @@ function moonSprite() {
   t.colorSpace = SRGBColorSpace;
   const sp = new Sprite(new SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
   sp.scale.setScalar(900);
-  sp.renderOrder = LAYER.stars;
+  sp.renderOrder = LAYER.stars + 0.5; // (it hides those behind it)
   return sp;
 }
 
@@ -694,10 +672,11 @@ export class World {
     this.sky = sky;
     sky.renderOrder = SOLID.sky;
     this.scene.add(sky);
-    this.nightDome = nightDome();
-    this.stars = starField();
+    this.nightSky = new NightSky();
+    this.nightSky.points.renderOrder = LAYER.stars;
+    this.nightDome = nightDome(this.nightSky.milky);
     this.moon = moonSprite();
-    this.scene.add(this.nightDome, this.stars, this.moon);
+    this.scene.add(this.nightDome, this.nightSky.points, this.moon);
   }
 
   #lights() {
@@ -720,7 +699,7 @@ export class World {
    */
   setTime(hours, day) {
     // (As at the site: the Alps' winter sun is five degrees higher than England's.)
-    const { lat, lon } = LOCATION.data?.origin ?? {};
+    const { lat, lon, trueNorth } = LOCATION.data?.origin ?? {};
     const solar = solarHours(hours, day, lon == null ? undefined : lon - 15 * (LOCATION.zone ?? 0));
     const sun = sunPosition(solar, day, lat);
     const moon = moonPosition(solar, day, lat);
@@ -783,9 +762,13 @@ export class World {
     u.horizon.value.copy(TWILIGHT_HORIZON).lerp(NIGHT_HORIZON, smooth(0, -9, el));
     u.glow.value.copy(TWILIGHT_GLOW).multiplyScalar(1 - smooth(-4, -14, el));
     u.sunDir.value.copy(this.sunDir);
-    // Stars fade in as it gets dark; the moon is shown when it is up.
-    this.stars.material.opacity = night;
-    this.stars.visible = night > 0;
+    // The stars and planets, as they are over this field on this night of this
+    // year; the brightest come out first. The moon is shown when it is up.
+    const year = new Date().getFullYear();
+    this.nightSky.set({
+      jd: julianDay(year, day, universalTime(hours, day, LOCATION.zone, year)),
+      lat: lat ?? 52.2, lon: lon ?? 0.1, trueNorth, sunElevation: el, darkest: LOCATION.layout.darkSky,
+    });
     this.moon.visible = moon.elevation > -2;
     this.moon.material.opacity = 0.25 + 0.75 * smooth(0, -8, el);
     this.moon.position.copy(this.moonDir).multiplyScalar(8500);
@@ -877,6 +860,7 @@ export class World {
     const grey = Math.max(veil, inCloud);
     fog4.top.w = hazeStrength(this.sunElevation ?? 30, grey, mist, falling, cloudUniforms.cloudCover.value);
     this.fogNow = grey;
+    this.nightSky.setClear((1 - Math.min(1, grey * 1.3)) * (1 - Math.min(1, falling * 1.5)));
     // The haze turns pale grey with mist: its own colour of the moment,
     // greyed and a little lighter (so it darkens through dusk with the sky).
     const h = this.hazeBase;
