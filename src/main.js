@@ -412,7 +412,7 @@ function applyTime() {
   const now = new Date();
   const hours = settings.useClock ? clockHours(now) : Number(settings.timeOfDay);
   const day = settings.useClock ? dayOfYear(now) : Number(settings.dayOfYear);
-  world.setTime(hours, day);
+  world.setTime(hours, day, settings.moon);
   world.setSeason(day);
   // Mist and low cloud: as set, or spring and autumn mornings (src/world/mist.js).
   world.setWeather(weatherFor(settings, day, hours));

@@ -14,7 +14,7 @@ import { Woodland } from './woodland.js';
 import { addBark } from './bark.js';
 import { setScanDetail } from './scans.js';
 import {
-  Scene, Color, FogExp2, HemisphereLight, Sprite, SpriteMaterial, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
+  Scene, Color, FogExp2, HemisphereLight, DirectionalLight, Mesh, PlaneGeometry, MeshStandardMaterial,
   CanvasTexture, RepeatWrapping, SRGBColorSpace, InstancedMesh, CylinderGeometry, IcosahedronGeometry,
   Object3D, BoxGeometry, ConeGeometry, Group, Vector3, MathUtils, DoubleSide, Float32BufferAttribute,
   MeshBasicMaterial, ShaderMaterial, SphereGeometry, BackSide, MeshLambertMaterial, Matrix4, ShaderChunk,
@@ -28,7 +28,8 @@ import { buildingsMesh } from './buildings.js';
 import { clubAngle, LOCATION } from '../sim/location.js';
 import { LAKE } from '../sim/lake.js';
 import { sunPosition, moonPosition, solarHours } from './sun.js';
-import { MILKY_WAY_GLSL, NightSky, julianDay, universalTime } from './nightSky.js';
+import { MILKY_WAY_GLSL, NightSky, julianDay, skyMatrix, turned, universalTime, fromEcliptic } from './nightSky.js';
+import { MoonView, moonAt } from './moon.js';
 import { CloudLayer, cloudUniforms, addCloudShadows, CLOUD_GLSL } from './clouds.js';
 import { VolumetricClouds } from './volclouds.js';
 import { addLandingShadows } from './landing.js';
@@ -96,6 +97,8 @@ function hazeColour(el, out) {
   return out.copy(HAZE[HAZE.length - 1][1]);
 }
 
+const _moonSun = new Vector3();
+const _moonNorth = new Vector3();
 const TWILIGHT_ZENITH = new Color('#2a4069');
 const NIGHT_ZENITH = new Color('#02050d');
 const TWILIGHT_HORIZON = new Color('#8b6f86');
@@ -144,34 +147,6 @@ function nightDome(milky) {
   dome.renderOrder = LAYER.nightSky;
   dome.frustumCulled = false;
   return dome;
-}
-
-function moonSprite() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const glow = g.createRadialGradient(64, 64, 18, 64, 64, 64);
-  glow.addColorStop(0, 'rgba(220,230,255,0.35)');
-  glow.addColorStop(1, 'rgba(220,230,255,0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#eef0f4';
-  g.beginPath();
-  g.arc(64, 64, 20, 0, Math.PI * 2);
-  g.fill();
-  // A few darker "seas".
-  g.fillStyle = 'rgba(150,155,170,0.5)';
-  for (const [x, y, r] of [[58, 58, 6], [70, 66, 5], [62, 72, 4], [72, 55, 3]]) {
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
-  }
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  const sp = new Sprite(new SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
-  sp.scale.setScalar(900);
-  sp.renderOrder = LAYER.stars + 0.5; // (it hides those behind it)
-  return sp;
 }
 
 export { RUNWAY } from '../sim/terrain.js';
@@ -675,8 +650,9 @@ export class World {
     this.nightSky = new NightSky();
     this.nightSky.points.renderOrder = LAYER.stars;
     this.nightDome = nightDome(this.nightSky.milky);
-    this.moon = moonSprite();
-    this.scene.add(this.nightDome, this.nightSky.points, this.moon);
+    this.moon = new MoonView();
+    this.moon.mesh.renderOrder = LAYER.stars;
+    this.scene.add(this.nightDome, this.nightSky.points, this.moon.mesh);
   }
 
   #lights() {
@@ -696,13 +672,32 @@ export class World {
    * Set the time of day: sun, moon, sky, light colours, haze and stars.
    * @param {number} hours  UK clock time (0-24: BST in summer)
    * @param {number} day    day of the year (1-366)
+   * @param {string} moonIs  'real' (as it is that night), or 'full' (always full
+   *   and up all night, to fly by)
    */
-  setTime(hours, day) {
+  setTime(hours, day, moonIs = 'real') {
     // (As at the site: the Alps' winter sun is five degrees higher than England's.)
     const { lat, lon, trueNorth } = LOCATION.data?.origin ?? {};
     const solar = solarHours(hours, day, lon == null ? undefined : lon - 15 * (LOCATION.zone ?? 0));
     const sun = sunPosition(solar, day, lat);
-    const moon = moonPosition(solar, day, lat);
+    // The sky over this field on this night of this year.
+    const year = new Date().getFullYear();
+    const jd = julianDay(year, day, universalTime(hours, day, LOCATION.zone, year));
+    const overhead = skyMatrix(jd, lat ?? 52.2, lon ?? 0.1, trueNorth);
+    let moonlight = 1;
+    const moonSun = _moonSun;
+    const moonNorth = _moonNorth.set(0, 1, 0);
+    if (moonIs === 'full') {
+      const m = moonPosition(solar, day, lat);
+      skyDir(m.elevation, m.azimuth, this.moonDir);
+      moonSun.copy(this.moonDir).negate();
+    } else {
+      const m = moonAt(jd, overhead.slice(3, 6));
+      this.moonDir.set(...turned(overhead, m.dir));
+      moonSun.set(...turned(overhead, m.sun));
+      moonNorth.set(...turned(overhead, fromEcliptic([0, 0, 1])));
+      moonlight = m.light;
+    }
     this.hours = hours;
     this.sunElevation = sun.elevation;
     {
@@ -715,7 +710,6 @@ export class World {
       su.sunDiscTint.value.setRGB(1, 1 - 0.4 * low, 1 - 0.75 * low);
     }
     skyDir(sun.elevation, sun.azimuth, this.sunDir);
-    skyDir(moon.elevation, moon.azimuth, this.moonDir);
     const el = sun.elevation;
     // The sky shader (Preetham) handles day, sunset and twilight colours.
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
@@ -726,7 +720,7 @@ export class World {
     // near the horizon). At night the moon takes over, faint and blue.
     const daylight = smooth(-3, 14, el) ** 0.72;
     const warm = 1 - smooth(2, 22, el);
-    const moonUp = smooth(-3, 8, moon.elevation);
+    const moonUp = smooth(-3, 8, MathUtils.radToDeg(Math.asin(this.moonDir.y))) * moonlight;
     if (el > -3) {
       this.lightDir.copy(this.sunDir);
       if (this.lightDir.y < 0.03) this.lightDir.y = 0.03;
@@ -763,17 +757,13 @@ export class World {
     u.glow.value.copy(TWILIGHT_GLOW).multiplyScalar(1 - smooth(-4, -14, el));
     u.sunDir.value.copy(this.sunDir);
     // The stars and planets, as they are over this field on this night of this
-    // year; the brightest come out first. The moon is shown when it is up.
-    const year = new Date().getFullYear();
-    this.nightSky.set({
-      jd: julianDay(year, day, universalTime(hours, day, LOCATION.zone, year)),
-      lat: lat ?? 52.2, lon: lon ?? 0.1, trueNorth, sunElevation: el, darkest: LOCATION.layout.darkSky,
-    });
-    this.moon.visible = moon.elevation > -2;
-    this.moon.material.opacity = 0.25 + 0.75 * smooth(0, -8, el);
-    this.moon.position.copy(this.moonDir).multiplyScalar(8500);
-    // Brighten the picture a little at night, as eyes adapt.
-    this.exposure = 0.9 + 0.5 * night;
+    // year; the brightest come out first. (The moon that's always full leaves
+    // them all.)
+    this.nightSky.set({ jd, matrix: overhead, sunElevation: el, darkest: LOCATION.layout.darkSky, moonlight: moonIs === 'full' ? 0 : moonUp });
+    this.nightSky.uniforms.moon.value.copy(this.moonDir);
+    this.moon.set({ dir: this.moonDir, north: moonNorth, sun: moonSun, dark: smooth(0, -9, el), glow: moonlight });
+    // Brighten the picture a little at night, as eyes adapt (more with no moon).
+    this.exposure = 0.9 + (0.5 + 0.35 * (1 - moonUp)) * night;
     // Clouds: lit by the light of the moment; their shadows follow the sun.
     cloudUniforms.cloudSunDir.value.copy(this.lightDir);
     cloudUniforms.cloudShadowStrength.value = 0.75 * daylight + 0.2 * night;
@@ -860,7 +850,9 @@ export class World {
     const grey = Math.max(veil, inCloud);
     fog4.top.w = hazeStrength(this.sunElevation ?? 30, grey, mist, falling, cloudUniforms.cloudCover.value);
     this.fogNow = grey;
-    this.nightSky.setClear((1 - Math.min(1, grey * 1.3)) * (1 - Math.min(1, falling * 1.5)));
+    const clear = (1 - Math.min(1, grey * 1.3)) * (1 - Math.min(1, falling * 1.5));
+    this.nightSky.setClear(clear);
+    this.moon.uniforms.clear.value = clear;
     // The haze turns pale grey with mist: its own colour of the moment,
     // greyed and a little lighter (so it darkens through dusk with the sky).
     const h = this.hazeBase;

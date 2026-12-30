@@ -9,6 +9,8 @@ import { CAMERA_LABELS } from '../view/cameras.js';
 import { AIRCRAFT, getAircraft } from '../aircraft/index.js';
 import { formatHours } from '../world/sun.js';
 import { formatDay } from '../world/seasons.js';
+import { phaseSign } from '../world/moon.js';
+import { julianDay } from '../world/nightSky.js';
 import { launches, launchOptions } from '../sim/launch.js';
 import { listedLocations, LOCATION } from '../sim/location.js';
 import { QUALITY, DISTANCES, GRASS_RANGES, grassRange, qualityPreset } from '../world/quality.js';
@@ -717,8 +719,9 @@ export class Panel {
         el('p', { class: 'hint' }, 'Try 4 m/s thermals in calm air. Start in the air, cut power and circle near the start. AIR shows rising (+) or sinking (−) air. For slope lift, fly along a hillside facing the wind.')),
       group('Time',
         this.#range('Time of day', 'timeOfDay', 0, 24, 0.25, formatHours),
-        this.#range('Time of year', 'dayOfYear', 1, 365, 1, formatDay),
-        this.#check('Use my clock (time and date)', 'useClock')),
+        this.#range('Time of year', 'dayOfYear', 1, 365, 1, (d) => `${formatDay(d)} ${phaseSign(julianDay(new Date().getFullYear(), d, 22))}`),
+        this.#check('Use my clock (time and date)', 'useClock'),
+        this.#select('Moon', 'moon', { real: 'Real (its phase that night)', full: 'Always full (brighter nights)' })),
       group('Clouds',
         this.#range('Cloud cover', 'cloudCover', 0, 1, 0.05, (v) => (v < 0.05 ? 'Clear' : v > 0.85 ? 'Overcast' : `${Math.round(v * 100)}%`)),
         this.#select('Cloud type', 'cloudType', { auto: 'Changing (by season and day)', ...Object.fromEntries(Object.entries(CLOUD_TYPES).map(([k, t]) => [k, t.name])) }),
