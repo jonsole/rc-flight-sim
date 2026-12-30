@@ -593,6 +593,17 @@ lit. Piste groomers work two of the closed runs with their headlights on
 (`src/world/groomers.js`; they aren't solid), and skiers keep to the lit runs.
 Towns further off show as points of light.
 
+The stars are the real ones (`src/world/nightSky.js`): the 8,400 you can see
+without a telescope, from the Yale Bright Star Catalogue, with their own
+brightness and colour, where they stand over that field on that night of this
+year and at that time. So are Mercury, Venus, Mars, Jupiter and Saturn, worked
+out from their orbits, and the Milky Way, from NASA's Deep Star Maps
+(NASA/Goddard Scientific Visualization Studio; Gaia DR2: ESA/Gaia/DPAC). The
+brightest come out first at dusk, stars low down are dimmer and twinkle more,
+and the faintest show only at the darker mountain fields. The moon isn't real:
+it's always full, and up all night, to fly by. `tools/bake_stars.py` makes the
+star list and the Milky Way's picture.
+
 Lamps are placed along the mapped roads where there are houses, clear of where
 planes take off and land (`src/sim/lamps.js`), so they aren't where each real
 lamp stands. Their light is worked out once, seen from above, and added to

@@ -62,6 +62,7 @@ const HOME = {
   name: 'Country Flying Club',
   summary: 'A made-up club field in rolling country, with a lake.',
   layout: {
+    darkSky: 5.6, // (the faintest star to be seen: nightSky.js)
     runway: { x: 0, z: -22, length: 180, width: 18 },
     pilotPad: { x: 0, z: 0.5, length: 6, width: 4 },
     field: { x: 0, z: -40, r: 260 },
@@ -92,6 +93,7 @@ const WATERBEACH = {
   // Its baked data: a JSON file, fetched with progress (src/ui/loading.js).
   dataUrl: () => import('../locations/waterbeach.json?url'),
   layout: {
+    darkSky: 5.6,
     // Float planes fly from the big lake a kilometre west (src/sim/water.js waterBase).
     water: { pilot: [-741, -431], start: [-764, -441] },
     // The cricket pitch in the middle of the field is the runway: 28 m,
@@ -164,6 +166,7 @@ const IMPINGTON = {
   summary: 'A school sports field on the edge of a village, with houses and trees round it.',
   dataUrl: () => import('../locations/impington.json?url'),
   layout: {
+    darkSky: 5.4,
     // Float planes fly from the long lake south of the village (src/sim/water.js waterBase).
     water: { pilot: [380, 978], start: [366, 946] },
     // You stand 5 m south of the big tree clump in the middle of the field,
@@ -199,6 +202,7 @@ const GLOCKNERHOF = {
   dataUrl: () => import('../locations/glocknerhof.json?url'),
   zone: 1, // (its clocks are an hour ahead of England's)
   layout: {
+    darkSky: 6.1,
     // Float planes fly from the Drau, seen from its near bank (src/sim/water.js waterBase).
     water: { pilot: [1, 553], start: [2, 574] },
     // The 200 m mown grass runway runs along the valley floor between the
@@ -270,6 +274,7 @@ const REITERALM = {
   dataUrl: () => import('../locations/reiteralm.json?url'),
   zone: 1,
   layout: {
+    darkSky: 6.4,
     // Down the meadow, a little east of north, between the gondola and the trees.
     angle: -82,
     // The strip, levelled out of the slope (a snow cat's work): 24 m below
@@ -325,6 +330,7 @@ const BOHINJ = {
   zone: 1,
   summary: 'The real Lake Bohinj, under the Julian Alps. Take off from the hay meadows at Stara Fužina out over the water, or from the river meadow by St John the Baptist and fly through the twin arches of Janezov most.',
   layout: {
+    darkSky: 6.5,
     // A strip mown across the hay meadows at Stara Fužina, out towards the lake.
     bohinj: true, pilot: [-230, -521], takeoff: { x: -238, z: -512, heading: 270 },
     runway: { x: -285, z: -512, length: 110, width: 16 },
