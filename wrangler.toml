@@ -1,4 +1,4 @@
-# Multiplayer relay (Cloudflare Worker + Durable Objects), code in server/.
+# Multiplayer relay and high scores (Cloudflare Worker + Durable Objects), code in server/.
 # Deployed by Cloudflare Workers Builds from this repo with its default
 # settings (deploy command: npx wrangler deploy). This file sits at the repo
 # root because the dashboard's import screen has no root-directory field.
@@ -11,9 +11,17 @@ compatibility_date = "2026-10-01"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "SCORES"
+class_name = "Scores"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Scores"]
 
 [vars]
 # Pages that may connect (comma separated). Local dev servers are always allowed.

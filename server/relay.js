@@ -22,11 +22,15 @@
 //     { t: 'hit', id, to, part }
 //     { t: 'chat', id, text }
 //
+// It keeps high scores too (/scores/<board>, src/scores.js), in memory: gone
+// when it stops.
+//
 // Environment: PORT (default 8787), ALLOWED_ORIGINS (comma separated pages
 // that may connect; local dev servers are always allowed).
 
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
+import { handleScores, limiter } from './src/scores.js';
 
 const PORT = Number(process.env.PORT) || 8787;
 const ALLOWED = (process.env.ALLOWED_ORIGINS || 'https://jonsole.github.io').split(',').map((s) => s.trim()).filter(Boolean);
@@ -56,7 +60,29 @@ function broadcast(room, from, text) {
   }
 }
 
+const boards = new Map(); // board -> rows
+const store = (id) => ({ get: async () => boards.get(id) ?? [], put: async (rows) => boards.set(id, rows) });
+const limit = limiter();
+
+async function scores(req, res) {
+  const parts = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size <= 4096) parts.push(c);
+  }
+  const { origin } = req.headers;
+  const body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : Buffer.concat(parts);
+  const r = await handleScores(new Request(`http://relay${req.url}`, { method: req.method, body }), { origin, allowed: allowedOrigin(origin), store, allow: () => limit(req.socket.remoteAddress) });
+  res.writeHead(r.status, Object.fromEntries(r.headers));
+  res.end(await r.text());
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url.startsWith('/scores/')) {
+    scores(req, res).catch(() => res.writeHead(500).end());
+    return;
+  }
   // Health check (also wakes a sleeping free-tier instance).
   res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
   res.end(`rc-flight-sim relay ok, ${rooms.size} rooms\n`);

@@ -99,7 +99,7 @@ class Guide {
     const cmd = this.fly(pilot);
     if (!cmd) return null;
     const env = this.course?.env;
-    const a = env?.arena;
+    const a = this.free ? null : env?.arena;
     const p = pilot.ac.position;
     // Well outside the arena (on the way from the runway), or for a race
     // (height doesn't matter) outside it at all: up at TRANSIT.
@@ -159,6 +159,8 @@ class Guide {
 // it missed more: the straight line-up stays.)
 
 class HoopsGuide extends Guide {
+  far = SETUP; // m, after a miss
+
   reset() {
     this.k = -1;
   }
@@ -167,33 +169,48 @@ class HoopsGuide extends Guide {
     const c = this.c;
     if (!c || c.state === 'done') return null;
     const p = pilot.ac.position;
-    const h = c.hoops[c.next];
+    const k = c.at ?? c.next;
+    const h = c.hoops[k];
+    const arena = this.free ? null : c.env.arena;
     // (Slower in a small arena: tighter turns.)
-    const speed = (c.env.arena?.r ?? 75) < 65 ? pilot.vCruise : 1.2 * pilot.vCruise;
-    if (c.next !== this.k) {
-      this.k = c.next;
-      // Through from the side it's on.
-      const sgn = Math.sign((h.c.x - p.x) * h.n.x + (h.c.z - p.z) * h.n.z) || 1;
+    const speed = (arena?.r ?? 75) < 65 ? pilot.vCruise : 1.2 * pilot.vCruise;
+    if (k !== this.k) {
+      this.k = k;
+      // Through from the side it's on (or the only way that counts).
+      const sgn = h.oneWay ? 1 : Math.sign((h.c.x - p.x) * h.n.x + (h.c.z - p.z) * h.n.z) || 1;
       this.dir = unit(h.n.x * sgn, h.n.z * sgn);
       const f = frame(p, h.c, this.dir);
       // Straight in if it's ahead and roughly that way already (the next
       // hoop round the loop is only 20-30 m on in a small arena).
       const v = pilot.ac.velocity;
       const toward = (v.x * this.dir.x + v.z * this.dir.z) / (Math.hypot(v.x, v.z) || 1);
+      this.missed = false;
       this.mode = f.along < -12 && Math.abs(f.lat) < -0.7 * f.along && toward > 0.65 ? 'line' : 'setup';
     }
     const d = this.dir;
     const f = frame(p, h.c, d);
-    if (this.mode === 'line' && f.along > 3) this.mode = 'setup'; // missed it
+    if (this.mode === 'line' && f.along > 3) {
+      this.mode = 'setup'; // missed it
+      this.missed = true;
+    }
     if (this.mode === 'setup') {
-      const back = room(c.env.arena, h.c, d, SETUP);
+      const back = room(arena, h.c, d, this.missed ? this.far : SETUP);
       const ex = h.c.x - d.x * back;
       const ez = h.c.z - d.z * back;
-      if (Math.hypot(ex - p.x, ez - p.z) < 15 || (f.along < -back * 0.6 && Math.abs(f.lat) < 10)) this.mode = 'line';
+      if (Math.hypot(ex - p.x, ez - p.z) < 15 || (f.along < -back * (this.missed && this.far > SETUP ? 0.95 : 0.6) && Math.abs(f.lat) < 10)) this.mode = 'line';
       else return { x: ex, z: ez, y: Math.max(h.c.y, pilot.groundY(ex, ez) + 8), speed, id: `h${this.k}s` };
     }
     return { line: { x: h.c.x, z: h.c.z, dx: d.x, dz: d.z }, y: h.c.y, speed, id: `h${this.k}` };
   }
+}
+
+// --- A field's own race -------------------------------------------------------
+// Ring to ring like the hoops, but one way through each and out over the
+// country (its rings are set clear of everything: src/game/siteRuns.js).
+
+class RunGuide extends HoopsGuide {
+  far = 100;
+  free = true;
 }
 
 // --- Limbo -------------------------------------------------------------------
@@ -557,11 +574,11 @@ class StreamersGuide extends ChaseGuide {
   }
 }
 
-const GUIDES = { hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide, spot: SpotGuide, balloons: BalloonsGuide, streamers: StreamersGuide };
+const GUIDES = { run: RunGuide, hoops: HoopsGuide, limbo: LimboGuide, pylons: PylonsGuide, spot: SpotGuide, balloons: BalloonsGuide, streamers: StreamersGuide };
 
-/** Can AI flyers fly this challenge? */
-export function aiCanFly(mode) {
-  return !!GUIDES[mode];
+/** Can AI flyers fly this challenge (a field's own race only if it's all rings: not under a bridge or down a run)? */
+export function aiCanFly(mode, course = null) {
+  return !!GUIDES[mode] && (mode !== 'run' || !course || course.gates.every((g) => g.kind === 'ring'));
 }
 
 /** A guide for the course `getCourse()` returns (a challenge id from src/game/challenges.js MODES), or null. */

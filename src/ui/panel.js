@@ -13,6 +13,7 @@ import { launches, launchOptions } from '../sim/launch.js';
 import { listedLocations, LOCATION } from '../sim/location.js';
 import { QUALITY, DISTANCES, GRASS_RANGES, grassRange, qualityPreset } from '../world/quality.js';
 import { googleSessions } from '../world/googleTiles.js';
+import { boardId, scoreText } from '../net/scores.js';
 import { MODES, LEVELS, MINUTES, loadBest, bestKey } from '../game/challenges.js';
 import { netTunables, loadNetTuning, saveNetTuning } from '../sim/net.js';
 import { AircraftPreview } from './preview.js';
@@ -236,7 +237,7 @@ export class Panel {
       mode === 'balloons' ? el('label', { class: 'row' }, el('span', { class: 'lbl' }, 'Time limit'),
         el('select', { onchange: (e) => this.#set('balloonMinutes', Number(e.target.value)) },
           MINUTES.map((n) => el('option', { value: n, selected: n === minutes }, `${n} minutes`)))) : null,
-      mode === 'none' ? null : el('p', { class: 'hint' }, {
+      mode === 'none' ? null : el('p', { class: 'hint' }, MODES[mode].hint ?? {
         hoops: 'Easy: big hoops, gentle height changes. Hard: small hoops, big climbs and dives.',
         balloons: 'Easy: lots of big balloons (1.6 m), all about 8 to 11 m up. Normal: 1 m balloons, 4 to 18 m up. Hard: fewer, small ones (0.6 m), from just off the grass to 25 m up.',
         limbo: 'Easy: 14 m between the poles. Hard: 7 m.',
@@ -244,10 +245,36 @@ export class Panel {
         streamers: 'Easy: slow planes, long streamers. Hard: fast planes, short streamers.',
         spot: 'The 360° only counts while the turn is gentle: wider than 10 m on easy, 15 m on normal, 20 m on hard. Climb to 10 m (20 m on hard).',
       }[mode]),
-      mode === 'none' ? null : el('p', { class: 'hint' }, `The course is set out in the most open part of the field, in front of you. Restart (or R) starts it again too${mode === 'balloons' ? ', except during a balloon burst, where it just puts you back in the air with the clock running' : ''}. The arrow on screen points to what's next.`),
+      mode === 'none' ? null : el('p', { class: 'hint' }, `${mode === 'run' ? 'This race belongs to this field.' : 'The course is set out in the most open part of the field, in front of you.'} Restart (or R) starts it again too${mode === 'balloons' ? ', except during a balloon burst, where it just puts you back in the air with the clock running' : ''}. The arrow on screen points to what's next.`),
+      ...this.#online(mode, level, minutes),
       el('h3', {}, `Your best here (${LOCATION.name})`),
       el('table', { class: 'best' }, el('tr', {}, el('th', {}, 'Challenge'), Object.values(LEVELS).map((t) => el('th', {}, t))), rows),
     ];
+  }
+
+  /** Typing in a box: not to be redrawn under it. */
+  get typing() {
+    return this.root.contains(document.activeElement) && document.activeElement.type === 'text';
+  }
+
+  /** The online table for the challenge chosen, and your name in it. */
+  #online(mode, level, minutes) {
+    const online = this.opts.online;
+    const rows = [
+      el('h3', {}, 'Online scores'),
+      this.#text('Your name', 'mpName', { maxlength: 20 }),
+      this.#check('Share my scores', 'shareScores'),
+      el('p', { class: 'hint' }, 'Everyone can see your name, score and plane: a nickname is best. Each player\'s best counts.'),
+    ];
+    if (!this.settings.shareScores || mode === 'none') return rows;
+    if (!online?.base) return [...rows, el('p', { class: 'hint' }, 'No score server is set (Multiplayer → Advanced → Server): scores stay in this browser.')];
+    const board = boardId(mode, level, LOCATION.id, minutes);
+    const t = online.table(board);
+    const d = t?.data;
+    if (!d) return [...rows, el('p', { class: 'hint' }, t?.error ? 'The score server isn\'t answering. Your scores are kept and sent later.' : 'Fetching the scores…')];
+    if (!d.top.length) return [...rows, el('p', { class: 'hint' }, `Nobody has finished ${MODES[mode].title} on ${LEVELS[level]} here yet: be the first!`)];
+    const row = (r) => el('tr', { class: r.you ? 'you' : '' }, el('td', {}, String(r.rank)), el('td', {}, r.name), el('td', {}, scoreText(board, r.value)), el('td', {}, AIRCRAFT.find((a) => a.id === r.aircraft)?.name ?? ''));
+    return [...rows, el('table', { class: 'best' }, el('tr', {}, ['', 'Pilot', MODES[mode].title, 'Plane'].map((h) => el('th', {}, h))), d.top.map(row), d.you && d.you.rank > d.top.length ? row(d.you) : null)];
   }
 
   /** AI flyers: how many, and which aircraft (only those with a trained policy). */

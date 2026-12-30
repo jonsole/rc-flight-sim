@@ -12,6 +12,7 @@
 //   target()             a Vector3 to point the player at, or null
 //   score()              { value, text } when done; `higher` on the class if
 //                        more is better (else a time: less is better)
+import { formatTime } from './time.js';
 import {
   Group, Mesh, MeshStandardMaterial, MeshBasicMaterial, TorusGeometry, SphereGeometry, CylinderGeometry,
   ConeGeometry, BoxGeometry, PlaneGeometry, Vector3, Quaternion, Matrix4, BufferGeometry, Line, LineBasicMaterial,
@@ -70,8 +71,8 @@ export const LEVELS = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 /** The value for this course's difficulty. */
 const lv = (env, easy, normal, hard) => ({ easy, normal, hard })[env.level] ?? normal;
 
-const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-export const formatTime = fmt;
+const fmt = formatTime;
+export { formatTime };
 
 // --- Hoops -------------------------------------------------------------------
 

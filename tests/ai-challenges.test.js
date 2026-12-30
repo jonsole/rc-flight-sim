@@ -13,6 +13,7 @@ import { chooseStrip } from '../src/ml/fieldStrip.js';
 import { clubToWorld, pilotSpot } from '../src/sim/location.js';
 import { findArena } from '../src/game/arena.js';
 import { Hoops, Balloons } from '../src/game/courses.js';
+import { SiteRun } from '../src/game/siteRun.js';
 import { bodyShape } from '../src/game/geom.js';
 import { AiEntrants } from '../src/game/aiEntrants.js';
 import { aiCanFly } from '../src/ml/challengeGuides.js';
@@ -68,6 +69,13 @@ describe('AI flyers at the challenges', () => {
     // All eight, in a time (it's up and at them about 45 s in).
     expect(e.best?.value).toBeGreaterThan(0);
     expect(e.best.value).toBeLessThan(100);
+  }, 60000);
+
+  it("flies the field's own race: round the lake at the club field", () => {
+    const { e, pilot } = fly('eflite-se5a-900', SiteRun, 240);
+    expect(pilot.ac.crashed).toBe(false);
+    expect(e.best).not.toBeNull();
+    expect(e.best.value).toBeLessThan(120);
   }, 60000);
 
   it('bursts balloons (yours: it counts its own, not yours)', () => {

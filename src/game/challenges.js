@@ -13,6 +13,9 @@ import { Vector3 } from 'three';
 import { findArena } from './arena.js';
 import { COURSES, Streamers, formatTime, LEVELS } from './courses.js';
 import { NetTowCourse } from './netTow.js';
+import { SiteRun } from './siteRun.js';
+import { SITE_RUNS } from './siteRuns.js';
+import { boardId, scoreText } from '../net/scores.js';
 import { Ribbon, RibbonMesh } from './ribbon.js';
 import { bodyShape } from './geom.js';
 import { CourseShadow } from './shadow.js';
@@ -36,7 +39,8 @@ export function bestKey(mode, level, field, minutes) {
 }
 
 export const MODES = { none: { title: 'Free flying', about: 'No challenge: just fly.' } };
-for (const C of [...COURSES, NetTowCourse]) MODES[C.id] = { title: C.title, about: C.about, Course: C };
+// (The field's own race first: src/game/siteRuns.js.)
+for (const C of [...(SITE_RUNS[LOCATION.id] ? [SiteRun] : []), ...COURSES, NetTowCourse]) MODES[C.id] = { title: C.title, about: C.about, Course: C, hint: C === SiteRun ? SITE_RUNS[LOCATION.id].hint : null };
 
 const BEST_KEY = 'rcsim.best.v1';
 const _v = new Vector3();
@@ -113,7 +117,8 @@ export class Challenges {
    * @param {object} o { scene, obstacles, ground, wind, sound, aircraftTypes() -> entries for the
    *                     streamer planes, makeProxy(entry), root (HUD element), marker (element),
    *                     aiFlyers() -> the AI flyers ([{ id, aircraft, pilot }], src/ml/aiFlyers.js),
-   *                     who have a go too }
+   *                     who have a go too,
+   *                     online: OnlineScores (src/net/scores.js) }
    */
   constructor(o) {
     this.o = o;
@@ -261,7 +266,7 @@ export class Challenges {
     const list = this.o.aiFlyers?.() ?? [];
     this.aiList = list;
     const M = MODES[this.mode];
-    if (!this.course || !M.Course || !aiCanFly(this.mode) || !list.length) {
+    if (!this.course || !M.Course || !aiCanFly(this.mode, this.course) || !list.length) {
       this.entrants.clear();
       return;
     }
@@ -495,6 +500,22 @@ export class Challenges {
     this.finished = { text: s.text, record: better && !!old };
     const end = this.course.limit ? 'Time\'s up' : 'Finished';
     this.say(better && old ? `New best! ${s.text}` : `${end}: ${s.text}`);
+    if (!Course.higher || s.value > 0) this.#online(s.value);
+  }
+
+  /** Send it to the online table, and say where that puts you. */
+  #online(value) {
+    const course = this.course;
+    this.o.online?.send(this.board, value, this.o.aircraftId?.() ?? '').then((you) => {
+      if (you?.value !== value || this.course !== course || !this.finished) return;
+      this.finished.rank = you.rank;
+      this.say(you.rank === 1 ? 'Best of everyone online!' : `Number ${you.rank} online`);
+    });
+  }
+
+  /** The online table for this challenge here. */
+  get board() {
+    return boardId(this.mode, this.level, LOCATION.id, this.minutes);
   }
 
   #hud(ac, camera) {
@@ -507,11 +528,15 @@ export class Challenges {
     let big = st.big ?? formatTime(limit ? Math.max(0, limit - this.time) : this.time);
     let line = st.line;
     if (ac.crashed && this.course.state !== 'done') line = limit && this.course.state === 'running' ? 'Crashed: R to fly on (the clock\'s running)' : 'Crashed: R to try again';
-    if (this.finished) line = this.finished.void ? `${this.finished.text} · R to go again` : `${this.finished.record ? 'New best! ' : 'Done! '}${this.finished.text} · R to go again`;
+    if (this.finished) line = this.finished.void ? `${this.finished.text} · R to go again` : `${this.finished.record ? 'New best! ' : 'Done! '}${this.finished.text}${this.finished.rank ? ` · no. ${this.finished.rank} online` : ''} · R to go again`;
     if (this.mode === 'limbo' && this.course.state === 'done') big = `${this.course.passes} under`;
     this.hud.big.textContent = big;
     this.hud.line.textContent = line;
-    this.hud.best.textContent = best ? `Best ${best.text}${best.aircraft ? ` (${best.aircraft})` : ''}` : '';
+    const first = this.o.online?.table(this.board)?.data?.top[0];
+    this.hud.best.textContent = [
+      best && `Your best ${best.text}${best.aircraft ? ` (${best.aircraft})` : ''}`,
+      first && `Online best ${scoreText(this.board, first.value)}, ${first.you ? 'yours' : first.name}`,
+    ].filter(Boolean).join(' · ');
     // The AI flyers: what each is doing, and its best this session.
     const ai = this.entrants.lines().map((x) => `<div><b>${x.name}</b> ${x.now}${x.best ? ` · best ${x.best}` : ''}</div>`).join('');
     if (ai !== this.aiHtml) {

@@ -426,7 +426,7 @@ The address shows what you're flying, so it can be bookmarked or shared:
 Barrack Field with the EasyStar set up for the insect net tow on hard. It
 follows along as you change the plane, the challenge or its difficulty
 (`&minutes=` too for the balloon burst's time limit). `plane` is the
-aircraft's id (`src/aircraft/index.js`), `challenge` one of `hoops`,
+aircraft's id (`src/aircraft/index.js`), `challenge` one of `run` (the field's own), `hoops`,
 `balloons`, `limbo`, `pylons`, `streamers`, `spot` (spot landing) or `net`, and `level`
 `easy`, `normal` or `hard`; anything not recognised falls back to the
 default. A multiplayer invite (`room=`) can be added to the same link.
@@ -710,11 +710,34 @@ transmitter or gamepad still takes priority.
 ## Challenges
 
 Pick one on the start screen or under *Menu → Challenges* (*Free flying* for
-none). The course is set out in the most open part of the field, in front of
+none). Each field has a race of its own, first in the list (below); the rest can
+be flown at any field. The course is set out in the most open part of the field, in front of
 you, worked out from the trees and buildings there (your scenery edits too).
 A box at the top shows the clock and progress, a yellow ring or edge arrow
 points to what's next, and **R** starts it again. Your best for each
 challenge is kept in this browser, per field and difficulty.
+
+| Field | Its own race (`challenge=run`) |
+| --- | --- |
+| Ski Resort | **Ski run race**: down a ski run to its turn gate and back up, between the poles. A pole knocked over costs 2 s. Easy 300 m, Normal 640 m, Hard 1.2 km to the middle of the run. |
+| Lake Bohinj | **Bridge run**: out over the lake to the old bridge and back, through one of its arches on Normal and Hard. |
+| Austrian Valley Flying Club | **River run**: across the valley, along the Drau low over the water, and back. |
+| Barrack Field | **Water tower race**: round the old water tower and back. |
+| High School Field | **Church race**: over the village, round the church and back. |
+| Country Flying Club | **Lake loop**: once round the lake. |
+
+Their gates are set out in `src/game/siteRuns.js` (the course itself is
+`src/game/siteRun.js`). AI flyers race too, except under the bridge and down
+the ski runs.
+
+**Online scores.** Finished challenges go to a table for each field, challenge
+and difficulty, with your name (start screen or *Menu → Challenges*), score and
+plane: each player's best counts, the top ten and your own place are shown, and
+*Share my scores* turns it off. Scores that can't be sent are kept and sent next
+time. The server is the multiplayer one (`server/src/scores.js`); its address is
+`SCORE_SERVER` in `src/net/config.js`, or else the one set under *Multiplayer →
+Advanced*. Scores come from the players' own browsers, so it only checks that
+they're possible.
 
 Each challenge has three difficulty levels (*Easy*, *Normal*, *Hard*), set
 next to the challenge on the start screen or in the Challenges tab:

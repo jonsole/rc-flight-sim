@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   startMode: 'runway', // 'runway' | 'air' | 'saved' (your saved position: X)
   location: 'waterbeach', // flying field, see src/sim/location.js
   assist: 'as3x',      // 'off' | 'as3x' | 'safe'
+  shareScores: true,   // send challenge scores to the online tables (src/net/scores.js)
   challenge: 'none',   // src/game/challenges.js MODES
   challengeLevel: 'normal', // 'easy' | 'normal' | 'hard'
   balloonMinutes: 5,   // balloon burst time limit (2, 5 or 10)
