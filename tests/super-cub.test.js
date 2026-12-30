@@ -111,7 +111,7 @@ describe('FMS Super Cub', () => {
     const other = new Aircraft(getAircraft('buschtrottel-shockcub').def, { ground });
     other.cycleFlaps();
     expect(other.flaps).toBe(0);
-    for (const a of AIRCRAFT) if (!a.id.startsWith(entry.id)) expect(a.def.flaps).toBeUndefined();
+    for (const a of AIRCRAFT) if (!a.id.startsWith(entry.id) && a.id !== 'hangar9-ultra-stick-30cc') expect(a.def.flaps).toBeUndefined();
   });
 
   it('the model has hinged flaps that go down, and other players see them', () => {

@@ -174,7 +174,7 @@ describe('aircraft', () => {
   it('#18: only a model with a canopy can lose it', () => {
     for (const { id, def } of AIRCRAFT) {
       const j = json(id);
-      let has = !['fms-super-cub-1300', 'fms-super-cub-1300-floats'].includes(id); // (drawn in code)
+      let has = !['fms-super-cub-1300', 'fms-super-cub-1300-floats', 'hangar9-ultra-stick-30cc'].includes(id); // (drawn in code)
       if (j.model) {
         const b = readFileSync(new URL(`../src/aircraft/models/${j.model}`, import.meta.url));
         has = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))).nodes.some((n) => n.name === 'canopy');

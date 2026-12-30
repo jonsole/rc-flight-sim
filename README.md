@@ -21,6 +21,7 @@ A browser-based radio-control aeroplane simulator with **line-of-sight** and
 | **[E-flite Habu SS 50mm EDF](https://www.horizonhobby.com/product/habu-ss-super-sport-50mm-edf-bnf-basic-with-as3x-and-safe-select/EFL02350.html)** | 700 mm span, 775 mm long, 577 g with a 3S 1300 mAh pack. 12-blade fan. |
 | **[FMS Futura 64mm EDF](https://www.fmshobby.com/products/fms-64mm-futura-edf-jet)** | 900 mm span, 995 mm long, about 1150 g. 16 dm² wing and an 11-blade fan. Simulated with a 4S 2200 mAh pack. |
 | **[E-flite Extra 300 3D 1.3m](https://rcvisions.com/products/extra-300-3d-1-3m-bnf-basic)** | Foam aerobat, 1308 mm span, 1.6 kg, with huge control surfaces and thrust twice its weight: big loops, slow rolls, knife edge, hovering. |
+| **[Hangar 9 Ultra Stick 30cc](https://horizonhobby.com/product/ultra-stick-30cc-arf-81.5/HAN2365.html)** | Giant sport model with a petrol engine: 2.05 m span, 5.9 kg, 18x8 prop, flaps. Start it with E ([Petrol engine](#petrol-engine)). Give it a big field. |
 | **Kestrel 3D 900** | Original 900 mm electric aerobat with a symmetrical wing, full-span ailerons and a large rudder. |
 | **Multiplex EasyStar** | Elapor foam powered glider, 1.37 m: long high wing with curved-up tips, pusher Permax 400 behind the wing, rudder and elevator only (the roll stick works the rudder). Hand-launched, belly-landed. |
 
@@ -60,6 +61,14 @@ APC's published figures for the 11x7E (`motor.advance`; the other models'
 thrust falls in a straight line to their pitch speed). The manual gives no
 flap angle or stall speed; those, the inertia and the wing section are
 estimates. The markings are our own.
+
+The Ultra Stick (`src/aircraft/stick.js`) uses the published size, wing area,
+weight range, balance range and high-rate throws of Hangar 9's HAN2365, and its
+engine the DLE-30's idle speed and static pull. The outline is measured off a
+photograph. Full-throttle rpm (7300 on an 18x8) and torque, the inertia, drag,
+tail setting and tank size are estimates. It flies level at about 30% throttle
+and stalls at about 9 m/s. Its nearly flat wing holds a bank. The colours and
+markings are our own.
 
 The Extra 300 (`src/aircraft/extra.js`) uses the size, weight, power system, CG
 and high-rate throws in E-flite's manual (EFL115500), and its outline is measured
@@ -217,6 +226,7 @@ not strengthen the spar. These estimates are for the simulator only.
 | Arrows jets, Habu SS and Futura (estimated) | 14 | −13 |
 | Super Cub (wheels or floats) | 11 | −9.6 |
 | Extra 300 | 14 | −13 |
+| Ultra Stick | 13 | −11 |
 | Kestrel | 12 | −10 |
 
 The table uses multiples of the stock model's estimated 1 G wing-root
@@ -254,6 +264,29 @@ You can also toggle it under **Flying → Aerobatics** or assign a button in
 P-factor and spiralling propwash to your aircraft. Try a powered climb and
 a tight pull-up with flight assist off. The propeller inertia, asymmetric
 loading and swirl are estimates. Both options default to off.
+
+## Petrol engine
+
+The Ultra Stick has a 30 cc two-stroke instead of an electric motor.
+
+- **Start it** with **E** (or the ENGINE button on a phone, or a transmitter
+  switch): on the ground, throttle down. The same again stops it. After **R** it
+  stays running if it was running.
+- **Ticking over** at 1650 rpm it still pulls a little. It's held for you until you
+  open the throttle; after that it can creep forward on smooth ground.
+- **Throttle:** it takes a second or two to pick up, hesitates if you slam it
+  open, and only slows gradually when you close it.
+- **Fuel:** a 470 ml tank, about 20 minutes flat out and far longer throttled
+  back. The model gets lighter as it burns. The display shows fuel and rpm
+  instead of volts and amps, and LAND SOON at a fifth of a tank.
+- **It stops** when the tank is dry, the prop breaks or it goes in the water. It
+  can't be started again in the air: glide down, at 13 m/s or so.
+
+In the code: `src/sim/petrol.js` turns the crankshaft by its firing against the
+prop and friction, with how much air the carburettor lets in deciding how hard it
+fires; the idle speed, the pick-up and the fuel used all come from that.
+`src/audio/twoStroke.js` makes its sound, one bang from the exhaust a turn. Any
+aircraft with an `engine` in its flight model gets both.
 
 ## Battery and landing
 
@@ -682,7 +715,7 @@ bars, tick *Reverse* where needed, and run **Calibrate sticks**. Settings are
 saved in the browser.
 
 **Switches & knobs** (same tab): press **Detect** beside a job and flip the
-switch. Flaps, smoke, throttle cut, dual rates and flight assist go where the
+switch. Flaps, smoke, the petrol engine, throttle cut, dual rates and flight assist go where the
 switch is (flaps, rates and assist use all three positions of a 3-position
 switch), or step on at each press of a push button; a slider or knob can tilt
 the FPV camera; and a switch can reset, change camera, watch the AI flyers,
@@ -692,7 +725,7 @@ The radio has to send the switch: in EdgeTX give it a channel under *Mixes*
 
 Keyboard fallback: arrows = aileron/elevator, A/D = rudder, W/S = throttle,
 Hand launch: before throttling up, aileron or rudder turns you round and elevator walks you forward or back, to aim clear of trees.
-R = reset, X = save start position, C = camera, G = flight assist, Q = flaps (Super Cub), B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
+R = reset, X = save start position, C = camera, G = flight assist, Q = flaps (Super Cub, Ultra Stick), E = start or stop the engine (Ultra Stick), B = smoke, P = pause, H = HUD, M = mute, Esc = menu.
 W and S also work with a transmitter plugged in: the keyboard keeps the throttle until you move that stick. On a touch screen the throttle stick moves with them.
 P stays paused through opening and closing the menu; press it again to carry on. M is remembered (it's also under Volume in Menu → Flying).
 
@@ -995,10 +1028,11 @@ can be read and edited on GitHub:
 | `eflite-habu-ss-50.json` | E-flite Habu SS 50mm EDF |
 | `fms-futura-64.json` | FMS Futura 64mm EDF |
 | `eflite-extra-300-1300.json` | E-flite Extra 300 3D 1.3m |
+| `hangar9-ultra-stick-30cc.json` | Ultra Stick 30cc petrol 2.05m |
 | `kestrel-3d.json` | Kestrel 3D 900 |
 
 Each has `builder` (the code that turns the settings into a flight model and
-3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf`, `kestrel`, `extra` or `supercub`), `id`, `name`, `summary`, `notes`
+3D model: `se5a`, `buschtrottel`, `f22`, `aeroscout`, `easystar`, `edf`, `kestrel`, `extra`, `stick` or `supercub`), `id`, `name`, `summary`, `notes`
 (explanations, ignored by the code), the builder's settings, `model` (its 3D
 model file, below) and `tuning`.
 Units are metres, kilograms, newtons and seconds; angles are in degrees
@@ -1011,7 +1045,7 @@ colours, prop or mass) is a new aircraft in the list.
 
 ## 3D models (Blender)
 
-The Kestrel, the Extra 300 and the Super Cub are generated by `src/aircraft/kestrelModel.js`, `src/aircraft/extraModel.js` and `src/aircraft/supercubModel.js` using the same named hinges and part groups. For the other aircraft the 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
+The Kestrel, the Extra 300, the Ultra Stick and the Super Cub are generated by `src/aircraft/kestrelModel.js`, `src/aircraft/extraModel.js`, `src/aircraft/stickModel.js` and `src/aircraft/supercubModel.js` using the same named hinges and part groups. For the other aircraft the 3D model is a glTF file, `src/aircraft/models/<id>.glb`,
 named by `"model"` in its JSON file. It is only the look: how it flies comes
 from the JSON settings. The files load with the flying field at start-up,
 before *Fly* can be pressed. The propeller is the one thing drawn in code

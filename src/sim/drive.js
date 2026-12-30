@@ -1,8 +1,11 @@
 import { batteryDrive } from './battery.js';
+import { petrolParameters, petrolStep } from './petrol.js';
 
 // Static RPM and current are the reference point shared with tuning.
 // h is the voltage headroom for unloading, relative to back EMF.
-export function driveParameters({ motor: m, battery: b }) {
+export function driveParameters(def) {
+  if (def.engine) return petrolParameters(def);
+  const { motor: m, battery: b } = def;
   const emf = m.maxRpm / m.kv;
   const headroom = m.kv && emf > 0 ? Math.max(.03, Math.min(.45, 3.95 * b.cells / emf - 1)) : .15;
   const resistance = m.resistance ?? (m.kv && emf > 0
@@ -24,6 +27,10 @@ function updateHeat(ac, speed, dt) {
 }
 
 export function driveStep(ac, velocity, dt) {
+  if (ac.engine) {
+    petrolStep(ac, velocity, dt);
+    return;
+  }
   const { motor: m, battery: pack } = ac.def;
   // A crash doesn't cut the power: the motor answers the throttle for as long
   // as it has a prop to turn and a battery to run on.

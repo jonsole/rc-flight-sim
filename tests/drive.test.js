@@ -18,7 +18,8 @@ function run(def, speed, cross = 0) {
 }
 
 it('preserves fresh static calibration and unloads every rotor in forward flight', () => {
-  for (const d of [...AIRCRAFT.map(a => a.def), jet]) {
+  // (A petrol engine takes its time: tests/petrol.test.js.)
+  for (const d of [...AIRCRAFT.map(a => a.def).filter(d => !d.engine), jet]) {
     const fixed = run(d, 0);
     const moving = run(d, .55 * d.motor.pitchSpeed);
     expect(fixed.thrust).toBeCloseTo(d.motor.staticThrust, 3);

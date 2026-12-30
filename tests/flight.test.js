@@ -371,7 +371,8 @@ for (const entry of AIRCRAFT) {
         expect(ac.breakEvents.length).toBe(0);
       });
 
-      it('drains the battery under power', () => {
+      // (A petrol model's tank: tests/petrol.test.js.)
+      it.skipIf(entry.def.engine)('drains the battery under power', () => {
         const ac = airborne(stallSpeed() * 1.6, 1);
         const v0 = ac.battery.voltage;
         ac.update(30);

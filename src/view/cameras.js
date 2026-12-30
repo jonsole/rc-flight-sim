@@ -112,7 +112,9 @@ export class CameraRig {
       mount.x += aircraft.def?.bodyOffset ?? 0;
       _v.copy(mount).applyQuaternion(aircraft.orientation).add(aircraft.position);
       // Engine vibration
-      const vib = aircraft.throttleActual * 0.0012 * (s.fpvShake ? 1 : 0);
+      // (A petrol engine shakes it far more, most of all ticking over.)
+      const n = aircraft.def?.engine ? aircraft.motorRpm / aircraft.def.motor.maxRpm : 0;
+      const vib = (n > 0.05 ? 0.0026 + 0.002 * Math.max(0, 1 - 2.2 * n) : aircraft.throttleActual * 0.0012) * (s.fpvShake ? 1 : 0);
       this.shake.set((Math.random() - 0.5) * vib, (Math.random() - 0.5) * vib, (Math.random() - 0.5) * vib);
       cam.position.copy(_v).add(this.shake);
       // Camera looks along +x of the body, tilted up by the uptilt angle.

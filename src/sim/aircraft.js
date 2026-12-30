@@ -8,6 +8,7 @@
 import { Vector3, Quaternion } from 'three';
 import { propDynamics, addPropMoments, addSwirl } from './propEffects.js';
 import { driveParameters, driveStep } from './drive.js';
+import { petrolState } from './petrol.js';
 import { servoSpec, linkServos, moveServos, loadedTravel } from './servos.js';
 import { prepareAirframe, flexWings, tailLoss, bodyForces } from './airframe.js';
 import { wingFlow, buffet } from './wingFlow.js';
@@ -192,7 +193,10 @@ export class Aircraft {
     this.time = 0;
     this.rollingPower = 0;
 
+    // (A petrol model's def.battery is its tank: capacity and used are in ml.)
     this.battery = { used: 0, voltage: def.battery.cells * 4.2, current: 0 };
+    /** A petrol engine's state (src/sim/petrol.js), or null: electric. */
+    this.engine = def.engine ? petrolState(def) : null;
 
     this.crashed = false;
     this.crashReason = '';
@@ -305,6 +309,7 @@ export class Aircraft {
     this.position.copy(pos);
     this.velocity.set(speed, 0, 0).applyQuaternion(this.orientation);
     this.throttleActual = 0.5;
+    if (this.engine) this.engine.n = (0.7 * this.def.motor.maxRpm) / 60;
   }
 
   #resetCommon() {
@@ -340,6 +345,10 @@ export class Aircraft {
     this.servoLoad.flap = 0;
     this.motorTemp = this.escTemp = 20;
     this.battery.used = 0;
+    if (this.engine) {
+      this.engine = petrolState(this.def);
+      this.mass = this.def.mass; // (its tank full again)
+    }
     this.battery.restFrac = 1;
     this.battery.current = 0;
     this.battery.voltage = this.def.battery.cells * 4.2;
@@ -774,6 +783,13 @@ export class Aircraft {
     _q.set(w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 0);
     _q.premultiply(q); // q * (ω dt / 2)
     q.set(q.x + _q.x, q.y + _q.y, q.z + _q.z, q.w + _q.w).normalize();
+
+    // A petrol engine ticking over pulls: it's held by the tail until the
+    // throttle is opened (src/sim/petrol.js).
+    if (this.engine?.minded && this.onGround && !this.crashed) {
+      this.velocity.x = this.velocity.z = 0;
+      this.omega.y = 0;
+    }
 
     // Still in the pilot's hand: only the motor runs. Throw it, along the
     // nose, once the throttle is up.

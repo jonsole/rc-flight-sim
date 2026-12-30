@@ -8,8 +8,19 @@ function signed(v) {
   return Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '') + v.toFixed(1);
 }
 
+/** How much fuel is left (0..1) in a petrol model's tank, or null: electric. */
+function fuelLeft(ac) {
+  return ac.def.engine ? Math.max(0, 1 - ac.battery.used / ac.def.battery.capacity) : null;
+}
+
 function batteryWarning(ac) {
   const used = ac.battery.used / ac.def.battery.capacity;
+  if (ac.def.engine) {
+    if (used >= 1) return 'OUT OF FUEL';
+    if (ac.engine?.state === 'stopped') return 'ENGINE OFF';
+    if (ac.engine?.state === 'cranking') return 'STARTING';
+    return used >= 0.8 ? 'LAND SOON' : '';
+  }
   if (used >= 1) return 'MOTOR OFF';
   if (used >= 0.95) return 'POWER LIMITED';
   return used >= 0.8 ? 'LAND SOON' : '';
@@ -268,9 +279,10 @@ export class OSD {
     const v = ac.battery.voltage;
     const cells = ac.def.battery.cells;
     const warning = batteryWarning(ac);
-    const low = v / cells < 3.5;
-    this.#text(`${v.toFixed(1)}V ${warning || (low && Math.floor(performance.now() / 400) % 2 ? 'LOW' : '')}`, pad, top, 'left', fs);
-    this.#text(`${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
+    const fuel = fuelLeft(ac);
+    const low = fuel == null && v / cells < 3.5;
+    this.#text(fuel != null ? `FUEL ${Math.round(fuel * 100)}% ${warning}` : `${v.toFixed(1)}V ${warning || (low && Math.floor(performance.now() / 400) % 2 ? 'LOW' : '')}`, pad, top, 'left', fs);
+    this.#text(fuel != null ? `${Math.round(ac.rpm / 50) * 50} RPM` : `${Math.round(ac.battery.used)}mAh  ${ac.battery.current.toFixed(1)}A`, pad, top + fs * 1.3, 'left', fs * 0.85);
     const t = this.flightTime;
     this.#text(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, w - pad, top, 'right', fs);
     if (video) {
@@ -323,10 +335,16 @@ export class OSD {
 
     // Down the left: battery, mode, then whatever extras are switched on.
     let y = top;
-    const low = battery.voltage / def.battery.cells < 3.5;
-    this.#text(`${battery.voltage.toFixed(1)}V`, pad, y, 'left', fs, low ? amber : undefined);
-    this.#text(`${Math.round(battery.used)}mAh`, pad, (y += step), 'left', fs);
-    this.#text(`${battery.current.toFixed(1)}A`, pad, (y += step), 'left', fs);
+    const fuel = fuelLeft(ac);
+    const low = fuel != null ? fuel < 0.2 : battery.voltage / def.battery.cells < 3.5;
+    if (fuel != null) {
+      this.#text(`FUEL ${Math.round(fuel * 100)}%`, pad, y, 'left', fs, low ? amber : undefined);
+      this.#text(`${Math.round(ac.rpm / 50) * 50}RPM`, pad, (y += step), 'left', fs);
+    } else {
+      this.#text(`${battery.voltage.toFixed(1)}V`, pad, y, 'left', fs, low ? amber : undefined);
+      this.#text(`${Math.round(battery.used)}mAh`, pad, (y += step), 'left', fs);
+      this.#text(`${battery.current.toFixed(1)}A`, pad, (y += step), 'left', fs);
+    }
     this.#text(info.flaps ? `${info.assist} ${info.flaps}` : info.assist, pad, (y += step), 'left', small);
     const next = () => (y += small * 1.3);
     if (info.stall) this.#stall(info.stall, pad, next(), small);
@@ -353,7 +371,7 @@ export class OSD {
     // Up the middle: heading, warnings, the way home.
     const hdg = ((90 + (att.heading * 180) / Math.PI) % 360 + 360) % 360; // compass, north = -z
     this.#text(`${String(Math.round(hdg) % 360).padStart(3, '0')}°`, w / 2, top, 'center', fs);
-    const warning = batteryWarning(ac) || (low && Math.floor(performance.now() / 400) % 2 ? 'LOW BATTERY' : '');
+    const warning = batteryWarning(ac) || (low && fuel == null && Math.floor(performance.now() / 400) % 2 ? 'LOW BATTERY' : '');
     if (warning) this.#text(warning, w / 2, h * 0.64, 'center', fs);
     const dist = this.#home(ac, info, att, w / 2, h - pad - fs * 1.15, fs / 18);
     this.#text(`H ${Math.round(dist)}m`, w / 2, h - pad, 'center', fs);
@@ -416,7 +434,7 @@ export class OSD {
   #power(ac, x, y, size) {
     const amps = ac.battery.current;
     const over = amps > (ac.def.motor.escAmps ?? Infinity);
-    const line = `${Math.round(ac.rpm)} RPM  ${amps.toFixed(1)}A  MOT ${Math.round(ac.motorTemp)}°  ESC ${Math.round(ac.escTemp)}°`;
+    const line = ac.def.engine ? `${Math.round(ac.rpm)} RPM  ${(ac.thrust / 9.81).toFixed(1)} KG PULL  ${Math.round(ac.def.battery.capacity - ac.battery.used)} ML  HEAD ${Math.round(ac.motorTemp)}°` : `${Math.round(ac.rpm)} RPM  ${amps.toFixed(1)}A  MOT ${Math.round(ac.motorTemp)}°  ESC ${Math.round(ac.escTemp)}°`;
     this.#text(line, x, y, 'left', Math.min(size, (this.w - 2 * x) / (.62 * line.length)), over ? '#ffba55' : '#f4f4f4');
   }
 
@@ -436,7 +454,7 @@ export class OSD {
     const lines = [
       `SPD ${Math.round(ac.airspeed * 3.6)} km/h` + (this.air == null ? '' : `   AIR ${signed(this.air)} m/s`),
       `ALT ${ac.position.y.toFixed(1)} m` + (this.air == null ? '' : `   V/S ${signed(this.climb)} m/s`),
-      `THR ${Math.round(ac.controls.throttle * 100)}%   BAT ${ac.battery.voltage.toFixed(1)}V ${batteryWarning(ac)}`,
+      `THR ${Math.round(ac.controls.throttle * 100)}%   ${ac.def.engine ? `FUEL ${Math.round(fuelLeft(ac) * 100)}%` : `BAT ${ac.battery.voltage.toFixed(1)}V`} ${batteryWarning(ac)}`,
       `${{ transmitter: 'TX', touch: 'TOUCH', keyboard: 'KEYS' }[info.inputSource]}   ${info.assist}${info.flaps ? `   ${info.flaps}` : ''}   ${info.cameraLabel}`,
     ];
     if (info.wind) {

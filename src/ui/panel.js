@@ -419,6 +419,7 @@ export class Panel {
 
     // Summaries shown at the end of a group.
     const after = {
+      'Petrol engine': () => el('p', { class: 'hint' }, `Full throttle standing still: ${Math.round(tuned.motor.maxRpm / 100) * 100} rpm, ${tuned.motor.staticThrust.toFixed(0)} N static thrust. It burns about 25 ml a minute flat out and much less throttled back: around ${Math.round(tuned.battery.capacity / 25)} minutes at full throttle. A smaller tank makes a lighter model and a shorter flight.`),
       Battery: () => {
         const p = powerSummary(tuned);
         if (tuned.motor.edf) {
@@ -814,7 +815,7 @@ export class Panel {
         el('input', { type: 'range', min: 0.3, max: 1, step: 0.05, value: cfg.lowRate, oninput: (e) => { cfg.lowRate = parseFloat(e.target.value); e.target.nextSibling.textContent = `${Math.round(cfg.lowRate * 100)}%`; inp.save(); } }),
         el('span', { class: 'val' }, `${Math.round(cfg.lowRate * 100)}%`))),
       group('Keyboard',
-      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · Q: flaps (Super Cub) · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
+      el('p', { class: 'hint' }, 'Arrows (or I J K L): aileron/elevator · A/D: rudder · W/S: throttle · R: reset · X: save start position · C: camera · V: watch an AI flyer · G: flight assist · Q: flaps (Super Cub, Ultra Stick) · E: start or stop the engine (Ultra Stick) · B: smoke · U: wind arrows · P: pause · H: HUD · M: mute · F: full screen · Enter/T: chat · Esc: menu')),
     ];
   }
 

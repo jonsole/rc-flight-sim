@@ -125,6 +125,7 @@ export class TouchControls {
     button('ASSIST', 'Flight assist: manual / AS3X / SAFE', () => opts.onAction('KeyG'));
     // Only on a model that has them (setFlaps).
     this.flapsButton = button('FLAPS', 'Flaps: up / half / full', () => opts.onAction('KeyQ'));
+    this.engineButton = button('ENGINE', 'Start or stop the engine', () => opts.onAction('KeyE'));
     this.setFlaps(false);
     // Full screen on and off (src/ui/fullscreen.js), where the browser can.
     if (canFullscreen()) {
@@ -174,6 +175,11 @@ export class TouchControls {
     if (this.keepAwake === v) return;
     this.keepAwake = v;
     this.wake();
+  }
+
+  /** Show the engine's start button (a petrol model). */
+  setEngine(v) {
+    this.engineButton.style.display = v ? '' : 'none';
   }
 
   /** Show the flaps button (a model with flaps). */

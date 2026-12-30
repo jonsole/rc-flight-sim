@@ -2,6 +2,7 @@
 import { airframeSound } from './airframe.js';
 import { propOrders } from './propTones.js';
 import { playImpact } from './impacts.js';
+import { twoStrokeSound } from './twoStroke.js';
 export class EngineSound {
   constructor() {
     this.ctx = null;
@@ -113,6 +114,7 @@ export class EngineSound {
     this.am.start();
     this.wind.start(0, 0.7);
     this.airframe = airframeSound(ctx, this.master, this.wind);
+    this.petrol = twoStrokeSound(ctx, this.master);
   }
 
   /**
@@ -135,6 +137,7 @@ export class EngineSound {
       dop = Math.min(1.5, Math.max(0.7, 343 / (343 - towards)));
     }
     this.airframe(aircraft, dop, fpv, listenerDistance, t);
+    this.petrol(aircraft, dop, t);
     const rpm = aircraft.propBroken ? 0 : aircraft.rpm;
     const m = aircraft.def.motor;
     // The prop's tones (src/audio/propTones.js): its own, measured, if it has
@@ -166,7 +169,7 @@ export class EngineSound {
     const bladeHz = Math.max(1, (rpm / 60) * blades);
     // How hard the motor works: the power from the battery, from a gentle
     // ~60 W to a hot setup's 600 W+ (none while the prop windmills).
-    const watts = Math.max(0, (aircraft.battery?.current || 0) * (aircraft.battery?.voltage || 0));
+    const watts = aircraft.engine?.power ?? Math.max(0, (aircraft.battery?.current || 0) * (aircraft.battery?.voltage || 0));
     const load = Math.min(1.8, Math.sqrt(watts / 250));
     // Prop noise climbs steeply with blade tip speed (windmilling too).
     const tip = (rpm / 60) * Math.PI * dia;
@@ -177,7 +180,7 @@ export class EngineSound {
     this.am.frequency.setTargetAtTime(bladeHz * dop, t, 0.05);
     const on = rpm > 50 ? 1 : 0;
     // Motor whine with the power going in; a faint tick when freewheeling.
-    this.motorGain.gain.setTargetAtTime(0.35 * on * (0.012 * Math.min(1, rpm / (m.maxRpm || 10000)) + 0.09 * load), t, 0.05);
+    this.motorGain.gain.setTargetAtTime(aircraft.def.engine ? 0 : 0.35 * on * (0.012 * Math.min(1, rpm / (m.maxRpm || 10000)) + 0.09 * load), t, 0.05);
     // Prop buzz: louder with tip speed and with how hard it's pushing.
     // A windmilling prop just whirrs softly.
     // (Kept low: too much of it sounds like wind rather than a prop; the

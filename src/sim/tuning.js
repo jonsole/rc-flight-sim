@@ -6,6 +6,7 @@
 // value into a copy of it. Values are stored only when they differ from the
 // default, so a model's own changes still come through.
 
+import { FUEL_DENSITY } from './petrol.js';
 import { servoSpec } from './servos.js';
 
 const KEY = 'rcsim.tuning.v1';
@@ -228,12 +229,21 @@ export const TUNABLES = [
     get: (d) => calibrate(d)?.kv ?? null },
   { group: 'Electric motor', key: 'motorResistance', label: 'Winding resistance', unit: 'mΩ', min: 0.3, max: 3, rel: true, step: 1, power: true,
     get: (d) => (calibrate(d) ? calibrate(d).rMotor * 1000 : null) },
+  // A petrol engine's (src/sim/petrol.js).
+  { group: 'Petrol engine', key: 'tank', label: 'Fuel tank', unit: 'ml', min: 0.1, max: 2, rel: true, step: 10,
+    get: (d) => (d.engine ? d.battery.capacity : null),
+    set: (d, v) => {
+      d.mass += ((v - d.battery.capacity) * FUEL_DENSITY) / 1000;
+      d.battery = { ...d.battery, capacity: v };
+    } },
+  { group: 'Petrol engine', key: 'idle', label: 'Idle speed', unit: 'rpm', min: 0.8, max: 1.5, rel: true, step: 50,
+    get: (d) => d.engine?.idleRpm ?? null, set: (d, v) => (d.engine = { ...d.engine, idleRpm: v }) },
   { group: 'Battery', key: 'cells', label: 'Cells (S)', unit: 'S', min: 1, max: 6, step: 1, power: true,
     get: (d) => (calibrate(d) ? d.battery.cells : null) },
   { group: 'Battery', key: 'capacity', label: 'Capacity', unit: 'mAh', min: 0.3, max: 3, rel: true, step: 50, power: true,
     get: (d) => (calibrate(d) ? d.battery.capacity : null) },
   { group: 'Battery', key: 'batteryOffset', label: 'Battery shift (+ forward)', unit: 'mm', min: -60, max: 60, step: 1,
-    get: d => d.batteryOffset ?? 0,
+    get: d => (d.engine ? null : d.batteryOffset ?? 0),
     set: (d, v) => { d.batteryOffset = Number.isFinite(v) ? Math.max(-60, Math.min(60, v)) : 0; } },
   { group: 'Battery', key: 'cellResistance', label: 'Internal resistance per cell', unit: 'mΩ', min: 3, max: 60, step: 1, power: true,
     get: (d) => (calibrate(d) ? (d.battery.internalResistance / d.battery.cells) * 1000 : null) },
@@ -266,15 +276,15 @@ export const TUNABLES = [
     } },
   { group: 'Drag', key: 'bodyDrag', label: 'Body drag', unit: '×', min: 0.3, max: 3, step: 0.05,
     get: () => 1, set: (d, v) => (d.parasite = { ...d.parasite, x: d.parasite.x * v }) },
-  { group: 'Controls', key: 'servoTorque', label: 'Servo torque', unit: 'kgf·cm', min: .2, max: 6, step: .05,
+  { group: 'Controls', key: 'servoTorque', label: 'Servo torque', unit: 'kgf·cm', min: .2, max: 20, step: .05,
     get: d => servoSpec(d).torque,
-    set: (d, v) => { if (Number.isFinite(v)) d.servoTorque = Math.min(6, Math.max(.2, v)); },
+    set: (d, v) => { if (Number.isFinite(v)) d.servoTorque = Math.min(20, Math.max(.2, v)); },
     note: () => 'Estimated per servo. Lower torque allows more blowback at speed.' },
   { group: 'Controls', key: 'servoTime', label: 'Servo travel time', unit: 'ms/60°', min: 40, max: 250, step: 5,
     get: d => servoSpec(d).ms,
     set: (d, v) => { if (Number.isFinite(v)) d.servoTime = Math.min(250, Math.max(40, v)); },
     note: () => 'Unloaded time. Smaller values give faster response.' },
-  { group: 'Controls', key: 'aileron', label: 'Aileron throw', unit: '°', min: 0, max: 40, step: 0.5,
+  { group: 'Controls', key: 'aileron', label: 'Aileron throw', unit: '°', min: 0, max: 50, step: 0.5,
     get: (d) => (hasAilerons(d) ? degOrNull(throwOf(d, 'roll')) : null),
     set: (d, v) => hasAilerons(d) && scaleThrow(d, 'roll', v) },
   { group: 'Controls', key: 'elevator', label: 'Elevator throw', unit: '°', min: 0, max: 40, step: 0.5,
