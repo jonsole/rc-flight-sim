@@ -146,7 +146,7 @@ ul { padding-left: 20px; color: #ccd; font-size: 14px; line-height: 1.5; }
 #splash .sub { margin: 0 0 8px; color: #e0a030; }
 #splash .version { margin: 0 0 12px; color: #889; font-size: 12px; }
 #splash .version a { color: #9ab; }
-#splash select { width: 100%; padding: 8px 10px; font-size: 15px; }
+#splash select, #splash input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 15px; }
 /* Phones held sideways: two columns however narrow, each setting's name beside
    it, and Fly always in sight. */
 @media (max-height: 500px) and (orientation: landscape) {
@@ -322,6 +322,7 @@ body.challenge #mp-toast { top: 130px; }
 table.best { width: 100%; border-collapse: collapse; font-size: 13px; color: #ccd; }
 table.best th, table.best td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #2c3238; }
 table.best th { color: #99a; font-weight: 600; }
+table.best tr.you td { color: #ffd84a; }
 /* The challenge's steps (spot landing): a checklist on the left, the step to do now highlighted. */
 #challenge-steps {
   position: fixed; left: 12px; top: 120px; z-index: 4; pointer-events: none; margin: 0; padding: 8px 12px 8px 8px;

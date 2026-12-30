@@ -1,4 +1,7 @@
-// Multiplayer relay for the RC flight sim.
+// Multiplayer relay and high scores for the RC flight sim.
+//
+// /scores/<board> keeps the best scores (rules in scores.js), each board in
+// its own Durable Object.
 //
 // GET /room/<CODE> (WebSocket upgrade) joins room CODE. Each room is one
 // Durable Object; it gives every player an id and passes each message on to
@@ -22,6 +25,8 @@
 //     { t: 'chat', id, text }
 //     { t: 'error', message }
 
+import { handleScores, limiter, parseBoard } from './scores.js';
+
 const MAX_PLAYERS = 16;
 const MAX_MESSAGE = 1024; // bytes; states are ~200
 const MAX_RATE = 40; // messages per second per player (sim sends 15)
@@ -41,6 +46,17 @@ export default {
     if (url.pathname === '/' || url.pathname === '/health') {
       return new Response('rc-flight-sim relay ok\n', { headers: { 'content-type': 'text/plain' } });
     }
+    if (url.pathname.startsWith('/scores/')) {
+      let board = null;
+      try {
+        board = parseBoard(decodeURIComponent(url.pathname.slice('/scores/'.length)));
+      } catch {
+        /* not a board */
+      }
+      // (Only real boards get an object; the rest is refused by the same rules.)
+      if (board && request.method !== 'OPTIONS') return env.SCORES.get(env.SCORES.idFromName(board.id)).fetch(request);
+      return scores(request, env, null);
+    }
     const m = url.pathname.match(/^\/room\/([^/]+)$/);
     if (!m) return new Response('Not found', { status: 404 });
     const code = decodeURIComponent(m[1]).toUpperCase();
@@ -51,6 +67,26 @@ export default {
     return stub.fetch(request);
   },
 };
+
+function scores(request, env, store, allow) {
+  const origin = request.headers.get('Origin');
+  return handleScores(request, { origin, allowed: allowedOrigin(origin, env), store, allow });
+}
+
+/** One board's table. */
+export class Scores {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.limit = limiter();
+  }
+
+  fetch(request) {
+    const kv = this.ctx.storage;
+    const store = () => ({ get: async () => (await kv.get('rows')) ?? [], put: (rows) => kv.put('rows', rows) });
+    return scores(request, this.env, store, (r) => this.limit(r.headers.get('CF-Connecting-IP') ?? ''));
+  }
+}
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
 // Chat is shown as plain text (never HTML), so only control characters go.

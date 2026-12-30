@@ -57,6 +57,7 @@ import { Editor } from './editor/editor.js';
 import { AiFlyers } from './ml/aiFlyers.js';
 import { chooseStrip, sameStrip } from './ml/fieldStrip.js';
 import { Challenges, MODES, LEVELS } from './game/challenges.js';
+import { OnlineScores } from './net/scores.js';
 
 // The version running: the GitHub commit it was built from, and its date.
 {
@@ -341,6 +342,13 @@ function syncUrl() {
 }
 const osd = new OSD(document.getElementById('osd'));
 const sound = new EngineSound();
+const online = new OnlineScores({
+  server: () => settings.mpServer,
+  name: () => settings.mpName,
+  on: () => settings.shareScores,
+  onChange: () => panel?.visible && panel.tab === 'game' && !panel.typing && panel.render(),
+});
+online.catchUp();
 // Challenges: hoops, balloons, limbo, pylon race, streamer cutting (src/game/).
 const challenges = new Challenges({
   scene: world.scene,
@@ -360,6 +368,7 @@ const challenges = new Challenges({
   makeProxy: (e) => new Aircraft(e.def, { ground }),
   aircraftName: () => entry.name,
   aiFlyers: () => ai.pilots,
+  online,
 });
 // The FPV goggles' picture: analog, DJI, Walksnail or HDZero, over a radio link.
 const videoLink = new VideoLink();
@@ -884,6 +893,7 @@ const panel = new Panel(document.getElementById('panel'), {
       panel.render();
       return;
     }
+    if (key === 'shareScores') setTimeout(() => panel.render());
     if (key === 'losZoom') settings.losZoom = Number(value);
     applySettings();
     saveSettings(settings);
@@ -928,6 +938,7 @@ const panel = new Panel(document.getElementById('panel'), {
     resetAircraft();
   },
   challenges: () => challenges,
+  online,
   hasSavedSpot: () => !!savedSpot(),
   savedSpotText: () => savedSpotText(),
   aircraftEntry: () => entry,
@@ -1127,6 +1138,14 @@ splashChallenge.addEventListener('change', (e) => {
   challenges.restart();
   resetAircraft();
   syncUrl();
+});
+const splashName = document.getElementById('splash-name');
+splashName.value = settings.mpName;
+splashName.addEventListener('change', () => {
+  settings.mpName = splashName.value.trim() || settings.mpName;
+  splashName.value = settings.mpName;
+  saveSettings(settings);
+  mp.setInfo(settings.mpName, entry.id);
 });
 const splashLevel = document.getElementById('splash-level');
 for (const [k, t] of Object.entries(LEVELS)) splashLevel.append(new Option(t, k));
