@@ -600,9 +600,16 @@ year and at that time. So are Mercury, Venus, Mars, Jupiter and Saturn, worked
 out from their orbits, and the Milky Way, from NASA's Deep Star Maps
 (NASA/Goddard Scientific Visualization Studio; Gaia DR2: ESA/Gaia/DPAC). The
 brightest come out first at dusk, stars low down are dimmer and twinkle more,
-and the faintest show only at the darker mountain fields. The moon isn't real:
-it's always full, and up all night, to fly by. `tools/bake_stars.py` makes the
-star list and the Milky Way's picture.
+and the faintest show only at the darker mountain fields. `tools/bake_stars.py`
+makes the star list and the Milky Way's picture.
+
+The moon is real too (`src/world/moon.js`): it rises and sets when it should,
+lit as it is that night, the right way round, and it's up by day as well. A full
+moon lights the ground and drowns the faint stars; with no moon the night is dark
+and the Milky Way at its best. The *Time of year* slider shows the phase. For light to
+fly by on any night, set *Weather → Time → Moon* to *Always full*. Its face is
+from NASA's CGI Moon Kit (NASA/Goddard Scientific Visualization Studio, Lunar
+Reconnaissance Orbiter).
 
 Lamps are placed along the mapped roads where there are houses, clear of where
 planes take off and land (`src/sim/lamps.js`), so they aren't where each real

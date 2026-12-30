@@ -7,7 +7,7 @@
 // Yale Bright Star Catalogue's (tools/bake_stars.py); the planets are worked out
 // from their orbits here.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Matrix3, Points, ShaderMaterial, TextureLoader, Texture, LinearFilter, RepeatWrapping,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Matrix3, Points, ShaderMaterial, TextureLoader, Texture, LinearFilter, RepeatWrapping, Vector3,
 } from 'three';
 import { isBST } from './sun.js';
 
@@ -100,11 +100,19 @@ function heliocentric(name, t) {
   return [u * Math.cos(o) - v * Math.cos(i) * Math.sin(o), u * Math.sin(o) + v * Math.cos(i) * Math.cos(o), v * Math.sin(i)];
 }
 
+/** From the ecliptic (the plane of the Earth's orbit) to the sky's frame. */
+export const fromEcliptic = ([x, y, z]) => {
+  const tilt = 23.43928 * deg;
+  return [x, y * Math.cos(tilt) - z * Math.sin(tilt), y * Math.sin(tilt) + z * Math.cos(tilt)];
+};
+
+/** Where the sun is from the Earth (au, the sky's frame). */
+export const sunAt = (jd) => fromEcliptic(heliocentric('Earth', (jd - 2451545) / 36525).map((v) => -v));
+
 /** Where the planets are: [{ name, dir (in the sky's frame), mag, bv }]. */
 export function planetsAt(jd) {
   const t = (jd - 2451545) / 36525;
   const earth = heliocentric('Earth', t);
-  const tilt = 23.43928 * deg;
   return PLANETS.map((name) => {
     const p = heliocentric(name, t);
     const [x, y, z] = p.map((v, i) => v - earth[i]);
@@ -112,7 +120,7 @@ export function planetsAt(jd) {
     const r = Math.hypot(...p);
     const i = Math.acos(Math.max(-1, Math.min(1, (r * r + far * far - Math.hypot(...earth) ** 2) / (2 * r * far)))) / deg;
     const [look, bv] = LOOKS[name];
-    return { name, dir: [x, y * Math.cos(tilt) - z * Math.sin(tilt), y * Math.sin(tilt) + z * Math.cos(tilt)].map((v) => v / far), mag: look(i) + 5 * Math.log10(r * far), bv };
+    return { name, dir: fromEcliptic([x, y, z]).map((v) => v / far), mag: look(i) + 5 * Math.log10(r * far), bv };
   });
 }
 
@@ -184,6 +192,7 @@ export class NightSky {
     this.uniforms = {
       skyTurn: { value: this.turn },
       limit: { value: -9 },
+      moon: { value: new Vector3(0, -1, 0) }, // where it is, hiding those behind it
       clear: { value: 1 },
       px: { value: 1 },
       time: { value: 0 },
@@ -198,6 +207,7 @@ export class NightSky {
         attribute float mag;
         attribute vec3 tint;
         uniform mat3 skyTurn;
+        uniform vec3 moon;
         uniform float limit, clear, px, time;
         varying vec3 light;
         varying float soft;
@@ -208,7 +218,7 @@ export class NightSky {
           float over = limit - mag - 0.22 * (air - 1.0);
           gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.0);
           gl_Position.z = gl_Position.w; // (behind everything)
-          if (over <= 0.0 || d.y < -0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          if (over <= 0.0 || d.y < -0.01 || distance(d, moon) < 0.0088) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           // Bright ones look bigger as well as brighter.
           float size = 1.9 + 1.1 * max(0.0, over - 2.4);
           float level = pow(min(1.0, 0.14 + 0.17 * over), 2.2) * (1.0 + 0.12 * max(0.0, over - 5.0));
@@ -297,11 +307,14 @@ export class NightSky {
     this.milky.milkyLevel.value = this.milkyReady ? 0.075 * Math.max(0, Math.min(1, (l - 4.6) / 1.8)) * this.uniforms.clear.value : 0;
   }
 
-  /** @param {object} o { jd, lat, lon, trueNorth, sunElevation, darkest } */
-  set({ jd, lat, lon, trueNorth, sunElevation, darkest }) {
+  /**
+   * @param {object} o { jd, matrix (skyMatrix's), sunElevation, darkest, moonlight
+   *   (0-1: a bright moon drowns the faint stars) }
+   */
+  set({ jd, matrix, sunElevation, darkest = 6, moonlight = 0 }) {
     this.jd = jd;
-    this.turn.set(...skyMatrix(jd, lat, lon, trueNorth));
-    this.uniforms.limit.value = faintest(sunElevation, darkest);
+    this.turn.set(...matrix);
+    this.uniforms.limit.value = faintest(sunElevation, darkest - 1.9 * moonlight);
     this.points.visible = this.uniforms.limit.value > -5;
     this.#level();
     if (!this.points.visible) return;

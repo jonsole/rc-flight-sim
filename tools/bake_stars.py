@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""The night sky (src/world/nightSky.js): every star the eye can see, and the
-Milky Way's glow behind them.
+"""The night sky (src/world/nightSky.js): every star the eye can see, the Milky
+Way's glow behind them, and the Moon's face (src/world/moon.js).
 
     python3 tools/bake_stars.py <folder>
 
-The folder holds two downloads:
+The folder holds three downloads:
 - ybsc5.gz, the Yale Bright Star Catalogue, 5th edition (Hoffleit & Warren
   1991, public domain): http://tdc-www.harvard.edu/catalogs/ybsc5.gz
 - milkyway_2020_4k.exr, from NASA's Deep Star Maps 2020 (NASA/Goddard
   Scientific Visualization Studio; Gaia DR2: ESA/Gaia/DPAC):
   https://svs.gsfc.nasa.gov/4851
+- lroc_color_poles_1k.jpg, from NASA's CGI Moon Kit (NASA/Goddard Scientific
+  Visualization Studio; Lunar Reconnaissance Orbiter): https://svs.gsfc.nasa.gov/4720
 
 Writes src/world/stars.json: stars brightest first, 6 bytes each: right
 ascension and declination (J2000, moved on to 2027 by each star's own motion;
 16 bits), magnitude ((byte / 30) - 1.6) and colour (B-V = byte / 100 - 0.4).
 And src/world/milkyWay.jpg: right ascension 0 in the middle, growing to the
-left, as the square root of the brightness. Needs numpy, Pillow and OpenEXR.
+left, as the square root of the brightness. And src/world/moonFace.jpg: the side
+that faces us, longitude 90 W to 90 E. Needs numpy, Pillow and OpenEXR.
 """
 import base64
 import gzip
@@ -63,4 +66,8 @@ glow = glow.reshape(h // 4, 4, w // 4, 4).mean(axis=(1, 3))  # 1024 x 512
 level = np.sqrt(np.clip(glow / np.percentile(glow, 99.7), 0, 1))
 im = Image.fromarray((255 * level).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.7))
 im.save(out / 'milkyWay.jpg', quality=72, optimize=True)
-print(len(stars), 'stars,', (out / 'stars.json').stat().st_size, 'bytes; Milky Way', (out / 'milkyWay.jpg').stat().st_size, 'bytes')
+moon = Image.open(src / 'lroc_color_poles_1k.jpg')
+w, h = moon.size
+face = moon.crop((w // 4, 0, 3 * w // 4, h)).resize((384, 384), Image.LANCZOS)
+face.save(out / 'moonFace.jpg', quality=78, optimize=True)
+print(len(stars), 'stars,', (out / 'stars.json').stat().st_size, 'bytes; Milky Way', (out / 'milkyWay.jpg').stat().st_size, 'bytes; Moon', (out / 'moonFace.jpg').stat().st_size, 'bytes')

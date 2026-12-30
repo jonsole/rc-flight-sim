@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { moonAt, phaseSign } from '../src/world/moon.js';
 import { faintest, julianDay, planetsAt, readStars, siderealTime, skyDirection, skyMatrix, starColour, turned, universalTime } from '../src/world/nightSky.js';
 
 const stars = readStars(JSON.parse(readFileSync('src/world/stars.json')));
@@ -78,6 +79,46 @@ describe('the night sky', () => {
     }
     expect(last).toBe(6.5);
     expect(faintest(-30, 5.4)).toBe(5.4); // (a village's lights hide the faintest)
+  });
+});
+
+// The same, for the Moon: [latitude, longitude, Julian day, height, bearing, how
+// much is lit, which way its bright side faces (from straight up, clockwise)].
+const MOON = [[46.2781623, 13.8864723, 2461044.375, 51.944, 109.101, 0.9955, 242.5],
+  [52.2776499, 0.1923629, 2461273.3125, 8.645, 197.476, 0.5676, 92.1],
+  [47.3731495, 13.5924896, 2462566.2604166665, 2.832, 274.097, 0.0223, 171.1],
+  [52.2776499, 0.1923629, 2461731.4583333335, -12.743, 66.451, 0.3902, 214.3],
+  [46.2781623, 13.8864723, 2461406.4791666665, -13.524, 96.745, 0.3733, 204.4],
+  [46.2781623, 13.8864723, 2461937.8333333335, 31.834, 234.26, 0.4929, 327.5]];
+
+describe('the moon', () => {
+  it('is where it really is, lit as it really is, the right way round', () => {
+    for (const [lat, lon, jd, alt, az, lit, side] of MOON) {
+      const m = skyMatrix(jd, lat, lon);
+      const moon = moonAt(jd, m.slice(3, 6));
+      const dir = turned(m, moon.dir);
+      expect(between(dir, at(alt, az)), `${jd}`).toBeLessThan(0.1);
+      expect(moon.lit).toBeCloseTo(lit, 2);
+      const sun = turned(m, moon.sun);
+      const right = [-dir[2], 0, dir[0]].map((v) => v / Math.hypot(dir[0], dir[2])); // (dir x up)
+      const up = [right[1] * dir[2] - right[2] * dir[1], right[2] * dir[0] - right[0] * dir[2], right[0] * dir[1] - right[1] * dir[0]];
+      const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+      const got = Math.atan2(dot(sun, right), dot(sun, up)) * deg;
+      expect(Math.abs(((got - side + 540) % 360) - 180), `${jd} ${got} ${side}`).toBeLessThan(1.5);
+    }
+  });
+
+  it('goes through its phases', () => {
+    const night = (day) => julianDay(2026, day, 22);
+    expect(phaseSign(night(3))).toBe('🌕'); // 3 January 2026
+    expect(phaseSign(night(18))).toBe('🌑');
+    expect(phaseSign(night(26))).toBe('🌓');
+    expect(phaseSign(night(10))).toBe('🌗');
+    expect(moonAt(night(3)).light).toBeGreaterThan(0.85);
+    expect(moonAt(night(18)).light).toBeLessThan(0.05);
+    const half = moonAt(night(26)).light;
+    expect(half).toBeGreaterThan(0.2);
+    expect(half).toBeLessThan(0.5);
   });
 });
 

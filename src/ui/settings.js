@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS = {
   turbulence: 0.3,
   timeOfDay: 14,         // hours, local solar time
   dayOfYear: 172,        // time of year (21 Jun): the sun, and the trees and grass
+  moon: 'real',          // 'real' (its true place and phase) | 'full' (always full, up all night)
   cloudCover: 0.35,      // 0 clear .. 1 overcast
   godRays: true,
   clouds3d: true,         // High graphics
