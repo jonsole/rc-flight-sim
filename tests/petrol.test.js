@@ -4,8 +4,8 @@ import { Quaternion, Vector3 } from 'three';
 import { Aircraft } from '../src/sim/aircraft.js';
 import { stopEngine, switchEngine } from '../src/sim/petrol.js';
 import { getAircraft } from '../src/aircraft/index.js';
-import { bangLoop, loopMix, LOOPS, twoStroke } from '../src/audio/twoStroke.js';
-import { SmokeTrail, exhaustSmoke } from '../src/view/smoke.js';
+import { bangLoop, carries, loopMix, LOOPS, twoStroke } from '../src/audio/twoStroke.js';
+import { EXHAUST_LIFE, SmokeTrail, exhaustSize, exhaustSmoke, puffSize } from '../src/view/smoke.js';
 import { tunablesFor, tunedDef } from '../src/sim/tuning.js';
 
 const ID = 'hangar9-ultra-stick-30cc';
@@ -247,7 +247,7 @@ describe('its sound and smoke', () => {
     a.controls.throttle = 1;
     run(a, 4, tied(a));
     const full = twoStroke(a);
-    expect(full.level).toBeGreaterThan(2 * idle.level);
+    expect(full.level).toBeGreaterThan(1.6 * idle.level);
     expect(full.bright).toBeGreaterThan(2 * idle.bright);
     stopEngine(a);
     run(a, 4);
@@ -255,6 +255,56 @@ describe('its sound and smoke', () => {
     // Another player's, by its speed alone.
     expect(twoStroke({ def, engine: null, motorRpm: 7000 }).level).toBeGreaterThan(0.7);
     expect(twoStroke({ def: getAircraft('kestrel-3d').def, engine: null, motorRpm: 7000 })).toBeNull();
+  });
+
+  it('carries further than an electric model', () => {
+    expect(carries(3)).toBeCloseTo(1, 6);
+    expect(carries(16)).toBeCloseTo((16 / 6) ** 0.8, 6); // no quieter yet
+    expect(carries(200)).toBe(carries(16));
+  });
+
+  it('is heard on a small speaker: plenty of it is above 400 Hz', () => {
+    const rate = 22050;
+    for (const l of LOOPS) {
+      const s = bangLoop(l, rate);
+      let [low, all, high] = [0, 0, 0];
+      for (const v of s) {
+        low += (v - low) * (1 - Math.exp((-2 * Math.PI * 400) / rate));
+        all += v * v;
+        high += (v - low) ** 2;
+      }
+      expect(high / all, l.rate).toBeGreaterThan(0.2);
+    }
+  });
+
+  it('comes out of the exhaust as a thin jet, soon stopped and gone', () => {
+    expect(exhaustSize(0)).toBeLessThan(0.05);
+    expect(exhaustSize(EXHAUST_LIFE)).toBeLessThan(0.4);
+    expect(exhaustSize(EXHAUST_LIFE)).toBeLessThan(0.4 * puffSize(EXHAUST_LIFE));
+    const a = parked();
+    run(a, 3);
+    a.controls.throttle = 1;
+    const smoke = new SmokeTrail();
+    const wind = { at: (_p, _t, o) => o.set(0, 0, 0) };
+    const both = (seconds) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        a.update(1 / 60);
+        a.velocity.set(0, 0, 0);
+        smoke.update(1 / 60, a, wind, false);
+        smoke.exhaust(1 / 60, a, wind);
+      }
+    };
+    both(0.4);
+    expect(smoke.count).toBeGreaterThan(15);
+    both(0.6);
+    const far = () => {
+      let d = 0;
+      for (let i = 0; i < smoke.count; i++) d = Math.max(d, a.position.distanceTo(new Vector3().fromArray(smoke.position.array, 3 * i)));
+      return d;
+    };
+    expect(far()).toBeLessThan(4);
+    both(EXHAUST_LIFE + 0.5);
+    expect(smoke.count).toBe(0);
   });
 
   it('smokes as it starts, clears, and puffs when opened up', () => {

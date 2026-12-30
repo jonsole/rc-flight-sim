@@ -19,7 +19,7 @@ function wingArt(c, top) {
       path(c.main, outline([[600, 0], [1030, 0], [1030, 450], [820, 450]]));
       path(c.dark, outline([[560, 0], [600, 0], [820, 450], [765, 450]]));
       for (const [a, b, p, q] of [[430, 515, 560, 690], [290, 370, 330, 450], [140, 215, 110, 215]]) path(c.main, outline([[a, 0], [b, 0], [q, 450], [p, 450]]));
-      path(c.dark, 'M0 0H1030V26H0Z');
+      path(c.dark, 'M0 0H985V26H0Z');
     } else {
       // Broad dark bands: which way up it is, from the ground.
       for (let z = 190; z < WING.w; z += 330) path(c.dark, outline([[z, 0], [z + 165, 0], [z + 165, 450], [z, 450]]));
@@ -180,7 +180,7 @@ export function stickModel(g) {
   function skin(parent, s, z0, z1, end) {
     const fs = [...front.filter((f) => f < end - 0.01), end];
     const at = (z, k = 1) => [...fs.slice().reverse().map((f) => P3(s, z(f), f, f ? thick(f) * k : 0)), ...fs.slice(1).map((f) => P3(s, z(f), f, -thick(f) * k))];
-    const rings = z1 === 'tip' ? [at(() => z0), at((f) => slant(f) - 0.012), at((f) => slant(f) - 0.003, 0.75), at(slant, 0.35)] : [at(() => z0), at(() => z1)];
+    const rings = z1 === 'tip' ? [at(() => z0), ...[[0.022, 1], [0.014, 0.93], [0.007, 0.75], [0.002, 0.45], [0, 0.04]].map(([d, k]) => at((f) => slant(f) - d, k))] : [at(() => z0), at(() => z1)];
     add(parent, lay(loft(rings), wingUv, under), wingPaint);
   }
   for (const s of [-1, 1]) {
