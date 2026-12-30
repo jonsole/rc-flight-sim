@@ -25,6 +25,12 @@ const GLSL = /* glsl */ `
   varying vec3 puffLook; // opacity, seed, age (0-1)
 `;
 
+/** How much a petrol engine is smoking (0..1): starting, or its throttle just opened. */
+export function exhaustSmoke({ engine: e }) {
+  if (e?.state !== 'running') return 0;
+  return Math.max(Math.max(0, 1 - e.since / 1.2), Math.min(1, 1.6 * Math.max(0, e.carb - e.settled - 0.12)));
+}
+
 // One draw call. Emit by distance through the air, interpolating between
 // frames so a fast roll still leaves a continuous trail at low frame rates.
 export class SmokeTrail {
@@ -42,6 +48,7 @@ export class SmokeTrail {
     this.last = new Vector3();
     this.source = new Vector3();
     this.wind = new Vector3();
+    this.back = new Vector3();
     this.made = 0;
     this.seed = 7919;
     const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
@@ -161,9 +168,38 @@ export class SmokeTrail {
       if (steps) this.last.copy(tip);
     }
     this.emitting = emit;
+    this.#show(n);
+  }
+
+  #show(n) {
     this.count = n;
     this.mesh.visible = n > 0;
     this.mesh.geometry.instanceCount = n;
     this.position.needsUpdate = this.puff.needsUpdate = true;
+  }
+
+  /** A petrol engine's exhaust: a cloud as it fires up, a puff when it's opened up. (After update.) */
+  exhaust(dt, aircraft, wind) {
+    const amount = exhaustSmoke(aircraft);
+    if (!(amount > 0) || dt <= 0) {
+      this.owed = 0;
+      return;
+    }
+    this.owed = Math.min(8, (this.owed ?? 0) + amount * 45 * dt);
+    const pipe = this.source.fromArray(aircraft.def.engine.exhaust).applyQuaternion(aircraft.orientation).add(aircraft.position);
+    const w = wind.at(pipe, aircraft.time, this.wind);
+    // Blown back by the prop.
+    const back = this.back.set(-0.35 * aircraft.propWash - 0.4, -0.5, 0).applyQuaternion(aircraft.orientation);
+    let n = this.count;
+    for (; this.owed >= 1 && n < MAX; this.owed--, n++) {
+      this.made++;
+      this.position.setXYZ(n, pipe.x, pipe.y, pipe.z);
+      const r = () => 0.5 * this.#rnd();
+      [w.x, w.y + 0.12, w.z].forEach((v, j) => (this.drift[3 * n + j] = v));
+      [back.x + r(), back.y + r() + 0.2, back.z + r()].forEach((v, j) => (this.eddy[3 * n + j] = v));
+      // (Thin: old enough already to be on its way out.)
+      this.puff.setXYZ(n, LIFE * (0.45 + 0.25 * this.#rnd()), (this.made * 0.6180339887) % 1, this.#rnd() + 0.5);
+    }
+    this.#show(n);
   }
 }

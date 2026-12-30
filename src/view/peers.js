@@ -94,6 +94,7 @@ export class Peers {
     // A flight model that is never stepped: it just carries the received
     // state in the shape the 3D model's update() expects.
     const proxy = new Aircraft(entry.def, { ground: this.ground });
+    proxy.engine = null; // (only its speed is sent)
     // (Its model file loads if it hasn't: rebuilt then, see update.)
     const loaded = !!entry.fileScene;
     if (!loaded) loadModelFile(entry.id);

@@ -1,6 +1,7 @@
 import { WebGLRenderer, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, Vector3, Box3 } from 'three';
 import { launches, launchOptions, selectedLaunch, fieldStart } from './sim/launch.js';
 import { skiStart } from './sim/ski.js';
+import { stopEngine, switchEngine } from './sim/petrol.js';
 import { Aircraft } from './sim/aircraft.js';
 import { physicsGround as ground, setSnowCover, bareSurfaceAt, SURFACES } from './sim/terrain.js';
 import { Obstacles, setLeafiness } from './sim/obstacles.js';
@@ -208,6 +209,13 @@ function openEditor() {
 }
 
 let entry = null; // selected aircraft (registry entry)
+/** How to start a petrol engine, for whoever's opened the throttle and got nothing. */
+function sayStart(first) {
+  startSaid = performance.now();
+  toast(first + (document.body.classList.contains('touch') ? 'Tap ENGINE to start it' : 'Press E to start the engine'), 6000);
+}
+let startSaid = 0;
+let warm = false; // a petrol engine already running stays running (not a model just picked)
 let aircraft = null; // flight model
 // Watching an AI flyer (V): the camera follows it instead of you, in
 // whichever camera mode you're in. You keep flying meanwhile.
@@ -290,6 +298,7 @@ function loadAircraft(id) {
   // With your own tuning (Menu → Tuning, src/sim/tuning.js) applied.
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles, water });
   aircraft.assistMode = settings.assist;
+  warm = false;
   replaceModel();
   watching = null;
   rig.setAircraft(entry);
@@ -302,7 +311,7 @@ function retune() {
   const oldProp = JSON.stringify(old.def.motor.prop);
   aircraft = new Aircraft(tunedDef(entry.def, loadTuning(entry.id)), { ground, wind, obstacles, water });
   for (const k of ['position', 'velocity', 'orientation', 'omega']) aircraft[k].copy(old[k]);
-  for (const k of ['controls', 'servo', 'flaps', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'time', 'touched', 'loads']) aircraft[k] = old[k];
+  for (const k of ['controls', 'servo', 'flaps', 'assistMode', 'throttleActual', 'motorTemp', 'escTemp', 'held', 'crashed', 'crashReason', 'propBroken', 'battery', 'engine', 'time', 'touched', 'loads']) aircraft[k] = old[k];
   for (const [part, severity] of Object.entries(old.damage)) aircraft.setDamage(part, severity);
   for (const part of old.broken) aircraft.broken.add(part);
   aircraft.notices = old.notices;
@@ -566,6 +575,7 @@ function handHold(def) {
 }
 
 function resetAircraft() {
+  const running = warm && aircraft.engine?.state === 'running';
   smoke.clear();
   wake.clear();
   // Put the model back together if anything broke off.
@@ -685,6 +695,12 @@ function resetAircraft() {
   } else {
     const [gx, gz] = clubToWorld(RUNWAY.x - dir * run, RUNWAY.z + lane * 4);
     aircraft.resetOnGround(gx, gz, heading);
+  }
+  warm = true;
+  if (aircraft.engine && !running && aircraft.velocity.length() < 1) {
+    stopEngine(aircraft);
+    aircraft.engine.n = 0;
+    sayStart('');
   }
   osd.reset();
   challenges.onReset();
@@ -1037,6 +1053,9 @@ input.onAction = (code) => {
     case 'KeyQ':
       aircraft.cycleFlaps();
       break;
+    case 'KeyE':
+      if (aircraft.engine) challenges.say(switchEngine(aircraft));
+      break;
     case 'KeyP':
       if (!pausedBy.has('menu') && !pausedBy.has('start')) pauseFor('key', !paused);
       break;
@@ -1275,6 +1294,7 @@ function frame(now) {
   const ctl = input.update(dt);
   touch.setKeepAwake(aircraft.crashed || aircraft.inFoliage);
   touch.setFlaps(!!aircraft.def.flaps);
+  touch.setEngine(!!aircraft.def.engine);
   touch.setSticks(!input.gamepadName); // a plugged-in transmitter replaces the thumb sticks
   panel.tick();
 
@@ -1312,6 +1332,11 @@ function frame(now) {
     aircraft.update(dt);
     perf.mark('Smoke, wake and marks');
     smoke.update(dt, aircraft, wind, settings.smoke);
+    if (aircraft.engine) {
+      smoke.exhaust(dt, aircraft, wind);
+      if (aircraft.engine.state === 'stopped' && aircraft.controls.throttle > 0.3 && aircraft.onGround && !aircraft.crashed && !aircraft.propBroken
+        && aircraft.battery.used < aircraft.def.battery.capacity && performance.now() - startSaid > 8000) sayStart('The engine is off. Throttle down, then: ');
+    }
     wake.update(dt, aircraft, smokeLight.copy(world.hemi.color).multiplyScalar(world.hemi.intensity * 0.3)
       .add(sunLight.copy(world.sun.color).multiplyScalar(world.sun.intensity * 0.3)));
     if (smoke.mesh.visible) {

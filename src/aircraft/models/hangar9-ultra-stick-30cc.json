@@ -1,0 +1,30 @@
+{
+  "builder": "stick",
+  "id": "hangar9-ultra-stick-30cc",
+  "name": "Ultra Stick 30cc petrol 2.05m",
+  "summary": "Giant sport model with a real two-stroke petrol engine: 30 cc, 18x8 prop, 2051 mm, 5.9 kg. Start it with E: it ticks over, pulls gently at the brakes, takes a moment to pick up and burns its fuel. Flaps, aerobatic, forgiving, loud.",
+  "canopy": false,
+  "notes": {
+    "units": "Units: metres, kilograms, newtons, seconds; angles in degrees where the name ends in 'Deg'. 'tuning' holds built-in changes in the Tuning tab's terms (paste an Export's \"tuning\" here).",
+    "published": "Span, length, wing area, weight (5.4-6.35 kg), CG (102-133 mm behind the leading edge), prop sizes and throws: retailers' copies of Hangar 9's figures for HAN2365.",
+    "throws": "The high-rate throws (aileron 68 mm up and 55 down, elevator 55, rudder 70, flaps 55) as angles over the measured chords.",
+    "engine": "The DLE-30's: 1600 rpm idle, 8.5 kg static pull at 100 m. Estimated: 7300 rpm and 2.3 Nm on an 18x8, crank and prop inertia, the 470 ml tank."
+  },
+  "span": 2.051,
+  "cgFromLe": 0.128,
+  "mass": 5.9,
+  "inertia": [0.56, 1.2, 0.72],
+  "aeroDihedralDeg": 1,
+  "wingIncidenceDeg": 0,
+  "tailIncidenceDeg": -1.35,
+  "downThrustDeg": 9,
+  "rightThrustDeg": 0.5,
+  "bodyVolume": 0.026,
+  "pitchExpo": 0.35,
+  "rollTrim": 0.006,
+  "flapElevator": 0.1,
+  "throwsDeg": { "aileron": 45, "elevator": 32, "rudder": 27, "flap": 40 },
+  "prop": { "diameterIn": 18, "pitchIn": 8, "blades": 2, "rpm": 7300, "staticThrust": 80, "color": "#b88a52" },
+  "engine": { "cc": 30, "idleRpm": 1650, "torque": 2.3, "inertia": 0.0026, "tank": 470 },
+  "colors": { "main": "#c8202a", "white": "#f2f3f4", "dark": "#1b2a4a", "blue": "#2456b8" }
+}

@@ -1,5 +1,6 @@
 // A prop windmills in a glide with the throttle closed: it turns (seen and
-// heard) and drags, but the motor isn't driving it.
+// heard) and drags, but the motor isn't driving it. (A petrol engine ticks
+// over instead: tests/petrol.test.js.)
 import { describe, it, expect } from 'vitest';
 import { Vector3 } from 'three';
 import { Aircraft } from '../src/sim/aircraft.js';
@@ -7,7 +8,7 @@ import { AIRCRAFT } from '../src/aircraft/index.js';
 import { ground } from '../src/sim/terrain.js';
 
 describe('windmilling prop', () => {
-  for (const a of AIRCRAFT.filter((x) => !x.def.handLaunch)) {
+  for (const a of AIRCRAFT.filter((x) => !x.def.handLaunch && !x.def.engine)) {
     it(`${a.id}: glides with the throttle closed, prop turning and dragging`, () => {
       const ac = new Aircraft(a.def, { ground });
       ac.assistMode = 'off';

@@ -14,6 +14,7 @@
  */
 export const SWITCHES = {
   flaps: { label: 'Flaps', kind: 'follow', levels: ['Up', 'Half', 'Full'], key: 'KeyQ' },
+  engine: { label: 'Start or stop engine (petrol)', kind: 'press', key: 'KeyE' },
   smoke: { label: 'Smoke', kind: 'follow', levels: ['Off', 'On'], key: 'KeyB' },
   throttleCut: { label: 'Throttle cut (motor off)', kind: 'follow', levels: ['Off', 'Cut'] },
   rates: { label: 'Dual rates', kind: 'follow', levels: ['Full', 'Middle', 'Low'] },
