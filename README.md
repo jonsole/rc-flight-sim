@@ -735,8 +735,8 @@ and difficulty, with your name (start screen or *Menu → Challenges*), score an
 plane: each player's best counts, the top ten and your own place are shown, and
 *Share my scores* turns it off. Scores that can't be sent are kept and sent next
 time. The server is the multiplayer one (`server/src/scores.js`); its address is
-`SCORE_SERVER` in `src/net/config.js`, or else the one set under *Multiplayer →
-Advanced*. Scores come from the players' own browsers, so it only checks that
+built into the published game (`SCORE_SERVER` in `src/net/config.js`); a local
+copy uses the one set under *Multiplayer → Advanced*. Scores come from the players' own browsers, so it only checks that
 they're possible.
 
 Each challenge has three difficulty levels (*Easy*, *Normal*, *Hard*), set
