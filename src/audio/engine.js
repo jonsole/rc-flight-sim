@@ -137,7 +137,7 @@ export class EngineSound {
       dop = Math.min(1.5, Math.max(0.7, 343 / (343 - towards)));
     }
     this.airframe(aircraft, dop, fpv, listenerDistance, t);
-    this.petrol(aircraft, dop, t);
+    this.petrol(aircraft, dop, t, fpv ? 0 : listenerDistance);
     const rpm = aircraft.propBroken ? 0 : aircraft.rpm;
     const m = aircraft.def.motor;
     // The prop's tones (src/audio/propTones.js): its own, measured, if it has

@@ -29,7 +29,7 @@ export function bangLoop({ rate, uneven, bangs }, sampleRate) {
   const out = new Float32Array(n);
   const rnd = dice(7919 + rate);
   // What a bang rings: the silencer's box and pipes, and the bare metal.
-  const rings = [[92, 0.017, 1], [208, 0.011, 0.75], [470, 0.006, 0.5], [1150, 0.0028, 0.28], [2300, 0.0014, 0.14]];
+  const rings = [[92, 0.017, 0.8], [208, 0.011, 0.8], [470, 0.007, 0.9], [980, 0.0042, 0.75], [1750, 0.0026, 0.55], [2900, 0.0014, 0.3]];
   const long = Math.round(0.075 * sampleRate);
   for (let k = 0; k < bangs; k++) {
     // Ticking over, a rich two-stroke fires well, then poorly, then well.
@@ -82,10 +82,16 @@ export function twoStroke(ac) {
   const s = ac.engine;
   if (s && s.state !== 'running') return { rate, level: s.state === 'cranking' ? 0.12 : 0.1 * Math.min(1, x * 3), bright: 700 };
   const throttle = s ? s.carb : Math.min(1, x * x);
-  return { rate, level: 0.34 + 0.66 * Math.sqrt(throttle) * Math.min(1, 0.4 + 0.6 * x), bright: 900 + 4200 * throttle + 1400 * x };
+  return { rate, level: 0.5 + 0.5 * Math.sqrt(throttle) * Math.min(1, 0.4 + 0.6 * x), bright: 2600 + 3600 * throttle + 1400 * x };
 }
 
-/** @returns update(aircraft, doppler, t): plays through `out`. */
+/**
+ * It carries further than an electric model: as loud out to 16 m as those are
+ * at 6 (the distance the rest of the sound fades from, src/audio/engine.js).
+ */
+export const carries = (distance) => Math.min(16, Math.max(6, distance)) ** 0.8 / 6 ** 0.8;
+
+/** @returns update(aircraft, doppler, t, distance): plays through `out`. */
 export function twoStrokeSound(ctx, out) {
   let voices = null;
   const filter = ctx.createBiquadFilter();
@@ -93,8 +99,13 @@ export function twoStrokeSound(ctx, out) {
   filter.Q.value = 0.5;
   const gain = ctx.createGain();
   gain.gain.value = 0;
-  filter.connect(gain).connect(out);
-  return (aircraft, dop, t) => {
+  // Driven hard into a soft limit, as a loud exhaust is by the ear (or a
+  // microphone): every bang full and none clipped.
+  const limit = ctx.createWaveShaper();
+  limit.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(3.2 * (i / 1024 - 1)));
+  limit.oversample = '2x';
+  filter.connect(limit).connect(gain).connect(out);
+  return (aircraft, dop, t, distance = 0) => {
     const s = twoStroke(aircraft);
     if (!s) {
       if (voices) gain.gain.setTargetAtTime(0, t, 0.03);
@@ -120,6 +131,6 @@ export function twoStrokeSound(ctx, out) {
       v.g.gain.setTargetAtTime(mix[i], t, 0.04);
     });
     filter.frequency.setTargetAtTime(s.bright * dop, t, 0.05);
-    gain.gain.setTargetAtTime(1.1 * s.level, t, 0.03);
+    gain.gain.setTargetAtTime(1.35 * s.level * carries(distance), t, 0.03);
   };
 }

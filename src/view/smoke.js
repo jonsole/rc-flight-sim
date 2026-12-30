@@ -18,9 +18,16 @@ export const puffSize = (age) => 0.3 + 0.52 * age ** 0.85;
  */
 export const puffShare = (age) => Math.min(1, 0.52 / puffSize(age));
 
+// A petrol engine's exhaust: a thin jet from a pipe the width of a finger,
+// slowed at once by the air around it and gone in a couple of seconds.
+export const EXHAUST_LIFE = 1.7; // s
+export const exhaustSize = (age) => 0.035 + 0.2 * age ** 0.8; // m
+const JET = 0.22; // s: how quickly the air stops it
+const EXHAUST = 2; // added to a puff's seed: it's exhaust, and its rank is how thick it is
+
 const GLSL = /* glsl */ `
   attribute vec3 puffAt;
-  attribute vec3 puff; // age (s), rank (0-1: which go first), seed
+  attribute vec3 puff; // age (s), rank (0-1: which go first), seed (+2: exhaust, rank its thickness)
   varying vec2 puffUv;
   varying vec3 puffLook; // opacity, seed, age (0-1)
 `;
@@ -54,7 +61,8 @@ export class SmokeTrail {
     const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
     material.onBeforeCompile = (shader) => {
       shader.vertexShader = GLSL + shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
-        float size = 0.3 + 0.52 * pow(puff.x, 0.85);
+        bool exhaust = puff.z > 1.5;
+        float size = exhaust ? 0.035 + 0.2 * pow(puff.x, 0.8) : 0.3 + 0.52 * pow(puff.x, 0.85);
         float share = min(1.0, 0.52 / size);
         vec4 mvPosition = viewMatrix * vec4(puffAt, 1.0);
         float away = -mvPosition.z;
@@ -69,7 +77,11 @@ export class SmokeTrail {
         float some = 1.2 * pow(0.3 / size, 1.25) / share;
         some *= clamp((share - puff.y) / (0.25 * share), 0.0, 1.0);
         some *= (1.0 - life * life) * smoothstep(0.2, 0.8 + 0.6 * size, away);
-        puffLook = vec3(some, puff.z, life);`);
+        if (exhaust) {
+          life = puff.x / EXHAUST_LIFE;
+          some = puff.y * pow(0.035 / size, 0.55) * (1.0 - life) * (1.0 - life) * smoothstep(0.05, 0.3, away);
+        }
+        puffLook = vec3(some, puff.z, life);`.replaceAll('EXHAUST_LIFE', EXHAUST_LIFE.toFixed(1)));
       shader.fragmentShader = /* glsl */ `
         varying vec2 puffUv;
         varying vec3 puffLook;
@@ -121,16 +133,18 @@ export class SmokeTrail {
     const pos = this.position.array;
     const puff = this.puff.array;
     const calm = Math.exp(-dt / EDDY);
+    const slowed = Math.exp(-dt / JET);
     let n = 0;
     for (let i = 0; i < this.count; i++) {
       const t = puff[3 * i] + dt;
-      if (t >= LIFE || puffShare(t) <= puff[3 * i + 1]) continue;
+      const jet = puff[3 * i + 2] >= EXHAUST;
+      if (jet ? t >= EXHAUST_LIFE : t >= LIFE || puffShare(t) <= puff[3 * i + 1]) continue;
       puff[3 * n] = t;
       puff[3 * n + 1] = puff[3 * i + 1];
       puff[3 * n + 2] = puff[3 * i + 2];
       for (let j = 0; j < 3; j++) {
         const w = drift[3 * i + j];
-        const e = eddy[3 * i + j] * calm;
+        const e = eddy[3 * i + j] * (jet ? slowed : calm);
         drift[3 * n + j] = w;
         eddy[3 * n + j] = e;
         pos[3 * n + j] = pos[3 * i + j] + (w + e) * dt;
@@ -178,27 +192,38 @@ export class SmokeTrail {
     this.position.needsUpdate = this.puff.needsUpdate = true;
   }
 
-  /** A petrol engine's exhaust: a cloud as it fires up, a puff when it's opened up. (After update.) */
+  /** A petrol engine's exhaust: a wisp as it fires up, a puff when it's opened up. (After update.) */
   exhaust(dt, aircraft, wind) {
     const amount = exhaustSmoke(aircraft);
     if (!(amount > 0) || dt <= 0) {
       this.owed = 0;
       return;
     }
-    this.owed = Math.min(8, (this.owed ?? 0) + amount * 45 * dt);
     const pipe = this.source.fromArray(aircraft.def.engine.exhaust).applyQuaternion(aircraft.orientation).add(aircraft.position);
     const w = wind.at(pipe, aircraft.time, this.wind);
-    // Blown back by the prop.
-    const back = this.back.set(-0.35 * aircraft.propWash - 0.4, -0.5, 0).applyQuaternion(aircraft.orientation);
+    // Down out of the pipe, and swept back in the prop's wash.
+    const back = this.back.set(-0.3 * aircraft.propWash - 0.3, -1.2, 0).applyQuaternion(aircraft.orientation);
+    const v = aircraft.velocity;
+    // Close enough together to run into one jet, however fast it leaves them behind.
+    const past = Math.hypot(w.x + back.x - v.x, w.y + back.y - v.y, w.z + back.z - v.z);
+    const rate = Math.min(260, 25 + past / 0.05);
+    this.owed = (this.owed ?? 0) + rate * dt;
+    const steps = Math.min(20, Math.floor(this.owed));
+    this.owed = Math.min(1, this.owed - steps);
     let n = this.count;
-    for (; this.owed >= 1 && n < MAX; this.owed--, n++) {
-      this.made++;
-      this.position.setXYZ(n, pipe.x, pipe.y, pipe.z);
-      const r = () => 0.5 * this.#rnd();
-      [w.x, w.y + 0.12, w.z].forEach((v, j) => (this.drift[3 * n + j] = v));
-      [back.x + r(), back.y + r() + 0.2, back.z + r()].forEach((v, j) => (this.eddy[3 * n + j] = v));
-      // (Thin: old enough already to be on its way out.)
-      this.puff.setXYZ(n, LIFE * (0.45 + 0.25 * this.#rnd()), (this.made * 0.6180339887) % 1, this.#rnd() + 0.5);
+    for (let k = 0; k < steps && n < MAX; k++, n++) {
+      const age = (dt * (k + 0.5)) / steps; // let out since the last frame
+      const r = () => (0.25 + 0.05 * past) * this.#rnd();
+      const go = [back.x + r(), back.y + r(), back.z + r()];
+      const air = [w.x, w.y + 0.1, w.z];
+      const at = [pipe.x, pipe.y, pipe.z];
+      const by = [v.x, v.y, v.z];
+      for (let j = 0; j < 3; j++) {
+        this.drift[3 * n + j] = air[j];
+        this.eddy[3 * n + j] = go[j];
+        this.position.array[3 * n + j] = at[j] + (air[j] + go[j] - by[j]) * age;
+      }
+      this.puff.setXYZ(n, age, 0.75 * amount, EXHAUST + this.#rnd() + 0.5);
     }
     this.#show(n);
   }
